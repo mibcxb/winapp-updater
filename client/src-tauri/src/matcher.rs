@@ -1,8 +1,21 @@
 use crate::types::{CatalogEntry, LocalApp};
 
 const REMOVED_TOKENS: &[&str] = &[
-    "inc", "llc", "ltd", "corp", "corporation", "co", "gmbh", "limited",
-    "setup", "client", "official", "正式版", "客户端", "有限公司", "股份有限公司",
+    "inc",
+    "llc",
+    "ltd",
+    "corp",
+    "corporation",
+    "co",
+    "gmbh",
+    "limited",
+    "setup",
+    "client",
+    "official",
+    "正式版",
+    "客户端",
+    "有限公司",
+    "股份有限公司",
 ];
 
 pub fn normalize(raw: &str) -> String {
@@ -74,7 +87,11 @@ fn similarity(a: &str, b: &str) -> f64 {
 pub fn match_app<'a>(app: &LocalApp, entries: &'a [CatalogEntry]) -> Option<MatchResult<'a>> {
     let publisher = app.publisher.as_deref().map(normalize).unwrap_or_default();
     let name = normalize(&app.name);
-    let product = app.product_name.as_deref().map(normalize).unwrap_or_default();
+    let product = app
+        .product_name
+        .as_deref()
+        .map(normalize)
+        .unwrap_or_default();
     let exe = app
         .exe_path
         .as_ref()
@@ -111,7 +128,12 @@ pub fn match_app<'a>(app: &LocalApp, entries: &'a [CatalogEntry]) -> Option<Matc
             }
             if confidence.is_none() && publisher_match {
                 if let Some(exe_name) = &exe {
-                    if entry.match_info.exe_names.iter().any(|e| e.to_lowercase() == *exe_name) {
+                    if entry
+                        .match_info
+                        .exe_names
+                        .iter()
+                        .any(|e| e.to_lowercase() == *exe_name)
+                    {
                         confidence = Some(Confidence::Medium);
                     }
                 }
@@ -144,7 +166,10 @@ pub fn match_app<'a>(app: &LocalApp, entries: &'a [CatalogEntry]) -> Option<Matc
                     },
                 };
                 if better {
-                    best = Some(MatchResult { entry, confidence: level });
+                    best = Some(MatchResult {
+                        entry,
+                        confidence: level,
+                    });
                 }
             }
         }

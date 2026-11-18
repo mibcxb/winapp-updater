@@ -18,7 +18,8 @@ fn settings_roundtrip_is_atomic() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = load_settings(dir.path());
     s.catalog_url = "https://example.com/current/index.json".into();
-    s.skip_versions.insert("google/chrome".into(), vec!["131.0".into()]);
+    s.skip_versions
+        .insert("google/chrome".into(), vec!["131.0".into()]);
     save_settings(dir.path(), &s).unwrap();
     let loaded = load_settings(dir.path());
     assert_eq!(loaded.catalog_url, s.catalog_url);

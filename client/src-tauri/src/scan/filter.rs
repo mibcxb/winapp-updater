@@ -2,8 +2,13 @@ use std::collections::BTreeMap;
 
 const SYSTEM_PUBLISHERS: &[&str] = &["microsoft", "microsoft corporation", "windows", "oem"];
 const BUILTIN_NAMES: &[&str] = &[
-    "microsoft visual c++", ".net framework", "windows sdk", "windows software development kit",
-    "microsoft edge update", "microsoft edge webview2 runtime", "windows driver package",
+    "microsoft visual c++",
+    ".net framework",
+    "windows sdk",
+    "windows software development kit",
+    "microsoft edge update",
+    "microsoft edge webview2 runtime",
+    "windows driver package",
 ];
 
 pub fn is_kb_name(name: &str) -> bool {
@@ -24,7 +29,11 @@ fn path_is_system(value: &str) -> bool {
 }
 
 pub fn filter_key(values: &BTreeMap<String, String>) -> Option<&'static str> {
-    if values.get("SystemComponent").map(|v| v == "1").unwrap_or(false) {
+    if values
+        .get("SystemComponent")
+        .map(|v| v == "1")
+        .unwrap_or(false)
+    {
         return Some("system_component");
     }
     if values.get("ParentKeyName").is_some() {
@@ -32,7 +41,10 @@ pub fn filter_key(values: &BTreeMap<String, String>) -> Option<&'static str> {
     }
     if let Some(release) = values.get("ReleaseType") {
         let lower = release.to_lowercase();
-        if ["update", "hotfix", "security update", "servicepack"].iter().any(|r| lower.contains(r)) {
+        if ["update", "hotfix", "security update", "servicepack"]
+            .iter()
+            .any(|r| lower.contains(r))
+        {
             return Some("release_type");
         }
     }

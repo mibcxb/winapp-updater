@@ -50,7 +50,11 @@ pub fn parse(raw: &str) -> Option<Version> {
     let prerelease = ["alpha", "beta", "rc", "pre", "dev", "预览"]
         .iter()
         .any(|token| lower.contains(token));
-    Some(Version { nums: best, prerelease, raw: raw.to_string() })
+    Some(Version {
+        nums: best,
+        prerelease,
+        raw: raw.to_string(),
+    })
 }
 
 pub fn compare(a: &Version, b: &Version) -> Ordering {
