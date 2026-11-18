@@ -9,6 +9,7 @@ from app.crawl import Page
 
 MAX_PROMPT_TEXT = 12000
 MAX_PROMPT_LINKS = 200
+MAX_LINK_FIELD_CHARS = 500
 
 EXTRACT_SCHEMA = {
     "type": "object",
@@ -66,6 +67,11 @@ class OpenAiCompatibleClient:
         self.timeout_s = timeout_s
 
     def complete_json(self, system: str, user: str, schema: dict) -> dict:
+        """Request a JSON object completion from the model.
+
+        ``schema`` is advisory metadata for providers that support structured
+        output. It is not currently forwarded to the provider nor enforced here.
+        """
         payload = {
             "model": self.model,
             "temperature": 0,
@@ -75,17 +81,20 @@ class OpenAiCompatibleClient:
             ],
             "response_format": {"type": "json_object"},
         }
-        resp = httpx.post(
-            f"{self.base_url}/chat/completions",
-            headers={"Authorization": f"Bearer {self.api_key}"},
-            json=payload,
-            timeout=self.timeout_s,
-        )
-        resp.raise_for_status()
+        try:
+            resp = httpx.post(
+                f"{self.base_url}/chat/completions",
+                headers={"Authorization": f"Bearer {self.api_key}"},
+                json=payload,
+                timeout=self.timeout_s,
+            )
+            resp.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise LlmError(f"llm request failed: {exc}") from exc
         try:
             content = resp.json()["choices"][0]["message"]["content"]
             data = json.loads(content)
-        except (KeyError, IndexError, json.JSONDecodeError) as exc:
+        except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
             raise LlmOutputError(f"invalid llm response: {exc}") from exc
         if not isinstance(data, dict):
             raise LlmOutputError("llm response is not an object")
@@ -93,7 +102,10 @@ class OpenAiCompatibleClient:
 
 
 def _links_block(page: Page) -> str:
-    lines = [f"- {link.href} | {link.text}" for link in page.links[:MAX_PROMPT_LINKS]]
+    lines = [
+        f"- {link.href[:MAX_LINK_FIELD_CHARS]} | {link.text[:MAX_LINK_FIELD_CHARS]}"
+        for link in page.links[:MAX_PROMPT_LINKS]
+    ]
     return "\n".join(lines)
 
 
