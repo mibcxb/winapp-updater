@@ -1,156 +1,227 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
+  import type { UpdateReport } from "$lib/types";
 
-  let name = $state("");
-  let greetMsg = $state("");
+  let report: UpdateReport | null = null;
+  let busy = false;
+  let error = "";
+  let progress: Record<string, { received: number; total: number | null }> = {};
+  let settingsOpen = false;
+  let settings: any = null;
 
-  async function greet(event: Event) {
-    event.preventDefault();
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    greetMsg = await invoke("greet", { name });
+  function errorText(e: unknown) {
+    if (e && typeof e === "object" && "message" in e) {
+      return String((e as { message: unknown }).message);
+    }
+    return String(e);
+  }
+
+  onMount(async () => {
+    try {
+      settings = await invoke("get_settings");
+    } catch (e) {
+      error = errorText(e);
+    }
+    await listen<{ key: string; received: number; total: number | null }>(
+      "download://progress",
+      (event) => {
+        progress = { ...progress, [event.payload.key]: event.payload };
+      },
+    );
+    await listen<{ key: string; state: string }>("download://state", (event) => {
+      const { key, state } = event.payload;
+      if (state === "downloaded" || state === "failed") {
+        const next = { ...progress };
+        delete next[key];
+        progress = next;
+      }
+    });
+    await refresh(false);
+  });
+
+  async function refresh(force = true) {
+    busy = true;
+    error = "";
+    try {
+      report = await invoke<UpdateReport>("check_updates", { forceCatalogRefresh: force });
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function download(key: string) {
+    try {
+      await invoke("download_update", { key });
+      return true;
+    } catch (e) {
+      error = errorText(e);
+      return false;
+    }
+  }
+
+  async function install(key: string) {
+    try {
+      await invoke("install_update", { key });
+    } catch (e) {
+      error = errorText(e);
+    }
+  }
+
+  async function downloadAndInstall(key: string) {
+    if (await download(key)) {
+      await install(key);
+    }
+  }
+
+  function cancelDownload() {
+    invoke("cancel_download").catch((e) => (error = errorText(e)));
+  }
+
+  function openSite(url: string) {
+    invoke("open_url", { url }).catch((e) => (error = errorText(e)));
+  }
+
+  function searchSite(name: string) {
+    openSite(`https://www.bing.com/search?q=${encodeURIComponent(`${name} 官网`)}`);
+  }
+
+  async function skipVersion(key: string, version: string | null) {
+    if (!version) return;
+    try {
+      await invoke("skip_version", { key, version });
+      await refresh(false);
+    } catch (e) {
+      error = errorText(e);
+    }
+  }
+
+  async function unskipVersion(key: string) {
+    try {
+      await invoke("unskip_version", { key });
+      await refresh(false);
+    } catch (e) {
+      error = errorText(e);
+    }
+  }
+
+  function sizeText(bytes: number | null) {
+    if (!bytes) return "";
+    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  }
+
+  function confText(confidence: string) {
+    return confidence === "low" ? "（可能不是同一应用）" : "";
+  }
+
+  async function save() {
+    try {
+      await invoke("save_settings", { settings });
+      settingsOpen = false;
+      await refresh(false);
+    } catch (e) {
+      error = errorText(e);
+    }
   }
 </script>
 
-<main class="container">
-  <h1>Welcome to Tauri + Svelte</h1>
+<main>
+  <header>
+    <h1>应用更新检查</h1>
+    <div class="actions">
+      <button onclick={() => refresh(true)} disabled={busy}>{busy ? "检查中…" : "检查更新"}</button>
+      <button onclick={() => (settingsOpen = !settingsOpen)}>设置</button>
+    </div>
+  </header>
 
-  <div class="row">
-    <a href="https://vite.dev" target="_blank">
-      <img src="/vite.svg" class="logo vite" alt="Vite Logo" />
-    </a>
-    <a href="https://tauri.app" target="_blank">
-      <img src="/tauri.svg" class="logo tauri" alt="Tauri Logo" />
-    </a>
-    <a href="https://svelte.dev" target="_blank">
-      <img src="/svelte.svg" class="logo svelte-kit" alt="SvelteKit Logo" />
-    </a>
-  </div>
-  <p>Click on the Tauri, Vite, and SvelteKit logos to learn more.</p>
+  {#if report?.catalog_error}
+    <p class="banner">目录更新失败，正在使用缓存：{report.catalog_error}</p>
+  {/if}
+  {#if error}<p class="error">{error}</p>{/if}
 
-  <form class="row" onsubmit={greet}>
-    <input id="greet-input" placeholder="Enter a name..." bind:value={name} />
-    <button type="submit">Greet</button>
-  </form>
-  <p>{greetMsg}</p>
+  {#if settingsOpen && settings}
+    <section class="settings">
+      <label>目录地址 <input bind:value={settings.catalog_url} /></label>
+      <label><input type="checkbox" bind:checked={settings.auto_check_on_start} /> 启动时自动检查</label>
+      <label><input type="checkbox" bind:checked={settings.require_signature} /> 强制校验安装包数字签名</label>
+      <label>下载并发 <input type="number" min="1" max="4" bind:value={settings.download_concurrency} /></label>
+      <label><input type="checkbox" bind:checked={settings.opt_in_report} /> 匿名上报未识别应用（默认关闭）</label>
+      <button onclick={save}>保存</button>
+    </section>
+  {/if}
+
+  {#if report}
+    <section>
+      <h2>可更新（{report.updatable.length}）</h2>
+      {#each report.updatable as item (item.key)}
+        <div class="row">
+          <div>
+            <strong>{item.display_name}</strong> {confText(item.confidence)}
+            <div class="muted">{item.local_version ?? "?"} → {item.latest_version ?? "查看官网"} · {sizeText(item.size)}</div>
+          </div>
+          <div class="row-actions">
+            {#if item.download_type === "direct"}
+              {#if progress[item.key]}
+                <button onclick={cancelDownload}>取消</button>
+              {:else}
+                <button onclick={() => download(item.key)}>下载</button>
+              {/if}
+              <button onclick={() => downloadAndInstall(item.key)} disabled={progress[item.key] != null}>下载并安装</button>
+            {/if}
+            <button onclick={() => openSite(item.download_page)}>打开官网</button>
+            {#if item.latest_version}
+              <button onclick={() => skipVersion(item.key, item.latest_version)}>跳过</button>
+            {/if}
+          </div>
+          {#if progress[item.key]}
+            <progress value={progress[item.key].received} max={progress[item.key].total ?? undefined}></progress>
+          {/if}
+        </div>
+      {/each}
+
+      <h2>已是最新（{report.up_to_date.length}）</h2>
+      {#each report.up_to_date as item (item.key)}
+        <div class="row muted">{item.display_name} · {item.local_version}</div>
+      {/each}
+
+      <h2>未识别（{report.unidentified.length}）</h2>
+      {#each report.unidentified as item}
+        <div class="row">
+          <span>
+            {item.local.name}
+            <span class="muted">
+              {item.local.version ?? "?"}{#if item.local.publisher} · {item.local.publisher}{/if} · {item.reason}
+            </span>
+          </span>
+          <button onclick={() => searchSite(item.local.name)}>搜索官网</button>
+        </div>
+      {/each}
+
+      {#if report.skipped.length}
+        <h2>已跳过（{report.skipped.length}）</h2>
+        {#each report.skipped as item (item.key)}
+          <div class="row muted">{item.display_name} · {item.latest_version}
+            <button onclick={() => unskipVersion(item.key)}>取消跳过</button>
+          </div>
+        {/each}
+      {/if}
+    </section>
+  {/if}
 </main>
 
 <style>
-.logo.vite:hover {
-  filter: drop-shadow(0 0 2em #747bff);
-}
-
-.logo.svelte-kit:hover {
-  filter: drop-shadow(0 0 2em #ff3e00);
-}
-
-:root {
-  font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 400;
-
-  color: #0f0f0f;
-  background-color: #f6f6f6;
-
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-text-size-adjust: 100%;
-}
-
-.container {
-  margin: 0;
-  padding-top: 10vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  text-align: center;
-}
-
-.logo {
-  height: 6em;
-  padding: 1.5em;
-  will-change: filter;
-  transition: 0.75s;
-}
-
-.logo.tauri:hover {
-  filter: drop-shadow(0 0 2em #24c8db);
-}
-
-.row {
-  display: flex;
-  justify-content: center;
-}
-
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-
-a:hover {
-  color: #535bf2;
-}
-
-h1 {
-  text-align: center;
-}
-
-input,
-button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  color: #0f0f0f;
-  background-color: #ffffff;
-  transition: border-color 0.25s;
-  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.2);
-}
-
-button {
-  cursor: pointer;
-}
-
-button:hover {
-  border-color: #396cd8;
-}
-button:active {
-  border-color: #396cd8;
-  background-color: #e8e8e8;
-}
-
-input,
-button {
-  outline: none;
-}
-
-#greet-input {
-  margin-right: 5px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #f6f6f6;
-    background-color: #2f2f2f;
-  }
-
-  a:hover {
-    color: #24c8db;
-  }
-
-  input,
-  button {
-    color: #ffffff;
-    background-color: #0f0f0f98;
-  }
-  button:active {
-    background-color: #0f0f0f69;
-  }
-}
-
+  main { padding: 20px; font-family: "Microsoft YaHei", sans-serif; color: #1f2328; }
+  header { display: flex; justify-content: space-between; align-items: center; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  h2 { font-size: 15px; margin: 20px 0 8px; }
+  .row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid #eaecef; flex-wrap: wrap; }
+  .row-actions { display: flex; gap: 6px; }
+  .muted { color: #6a737d; font-size: 12px; }
+  .banner { background: #fff8e1; padding: 8px 12px; border-radius: 6px; }
+  .error { background: #ffebe9; padding: 8px 12px; border-radius: 6px; }
+  .settings { background: #f6f8fa; padding: 12px; border-radius: 8px; display: grid; gap: 8px; }
+  button { padding: 4px 10px; }
 </style>

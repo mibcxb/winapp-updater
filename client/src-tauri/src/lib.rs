@@ -1,5 +1,6 @@
 pub mod app_info;
 pub mod catalog;
+pub mod commands;
 pub mod download;
 pub mod error;
 pub mod install;
@@ -26,7 +27,22 @@ fn app_info() -> app_info::AppInfo {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet, app_info])
+        .manage(commands::AppState::new())
+        .invoke_handler(tauri::generate_handler![
+            greet,
+            app_info,
+            commands::get_settings,
+            commands::save_settings,
+            commands::scan_apps,
+            commands::check_updates,
+            commands::download_update,
+            commands::install_update,
+            commands::cancel_download,
+            commands::skip_version,
+            commands::unskip_version,
+            commands::open_url,
+            commands::get_catalog_status,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
