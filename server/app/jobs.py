@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select, text, update
+from sqlalchemy.orm import Session
+
+from app.models import JobRow, utcnow
+
+ACTIVE = ("queued", "running")
+
+
+def backoff_seconds(fail_streak: int) -> int:
+    return min(86400 * (2 ** max(fail_streak, 0)), 604800)
+
+
+def enqueue(
+    session: Session, job_type: str, key: str, run_after: datetime | None = None
+) -> int | None:
+    existing = session.scalar(
+        select(JobRow.id).where(
+            JobRow.type == job_type, JobRow.key == key, JobRow.status.in_(ACTIVE)
+        )
+    )
+    if existing is not None:
+        return None
+    job = JobRow(type=job_type, key=key, run_after=run_after or utcnow())
+    session.add(job)
+    session.commit()
+    return job.id
+
+
+def claim(session: Session, worker_id: str) -> JobRow | None:
+    if session.bind.dialect.name == "postgresql":
+        row = session.execute(
+            text(
+                """
+                UPDATE jobs SET status='running', locked_by=:worker, locked_at=now()
+                WHERE id = (
+                    SELECT id FROM jobs
+                    WHERE status='queued' AND run_after <= now()
+                    ORDER BY run_after
+                    LIMIT 1
+                    FOR UPDATE SKIP LOCKED
+                )
+                RETURNING id
+                """
+            ),
+            {"worker": worker_id},
+        ).first()
+        session.commit()
+        return session.get(JobRow, row.id) if row else None
+
+    job = session.scalar(
+        select(JobRow)
+        .where(JobRow.status == "queued", JobRow.run_after <= datetime.now(UTC))
+        .order_by(JobRow.run_after)
+        .limit(1)
+    )
+    if job is None:
+        return None
+    job.status = "running"
+    job.locked_by = worker_id
+    job.locked_at = utcnow()
+    job.attempts += 1
+    session.commit()
+    return job
+
+
+def complete(session: Session, job_id: int) -> None:
+    session.execute(
+        update(JobRow)
+        .where(JobRow.id == job_id)
+        .values(status="done", error=None, locked_by=None, locked_at=None)
+    )
+    session.commit()
+
+
+def fail(session: Session, job_id: int, error: str) -> int:
+    job = session.get(JobRow, job_id)
+    if job is None:
+        return 0
+    job.attempts += 1
+    job.status = "queued"  # 重新入队，由 run_after 实现指数退避
+    job.error = error[:2000]
+    job.locked_by = None
+    job.locked_at = None
+    job.run_after = datetime.now(UTC) + timedelta(seconds=backoff_seconds(job.attempts - 1))
+    session.commit()
+    return backoff_seconds(job.attempts - 1)
