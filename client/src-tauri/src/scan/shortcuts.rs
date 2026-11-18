@@ -1,0 +1,106 @@
+use std::collections::HashSet;
+use std::path::PathBuf;
+
+use serde::Deserialize;
+
+use crate::error::ScanError;
+use crate::types::{LocalApp, Source};
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ShortcutInfo {
+    pub name: String,
+    pub target: String,
+    #[serde(default)]
+    pub company: Option<String>,
+    #[serde(default)]
+    pub product: Option<String>,
+    #[serde(default)]
+    pub file_version: Option<String>,
+}
+
+pub fn parse_shortcuts_json(raw: &str) -> Vec<ShortcutInfo> {
+    let trimmed = raw.trim().trim_start_matches('\u{feff}');
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    if let Ok(items) = serde_json::from_str::<Vec<ShortcutInfo>>(trimmed) {
+        return items;
+    }
+    serde_json::from_str::<ShortcutInfo>(trimmed)
+        .map(|one| vec![one])
+        .unwrap_or_default()
+}
+
+pub fn build_portable_apps(
+    infos: Vec<ShortcutInfo>,
+    seen_exes: &HashSet<String>,
+) -> (Vec<LocalApp>, usize) {
+    let mut apps = Vec::new();
+    let mut skipped = 0;
+    for info in infos {
+        let company = info.company.clone().unwrap_or_default();
+        let version = info.file_version.clone().filter(|v| !v.trim().is_empty());
+        if company.is_empty() || company.to_lowercase().contains("microsoft") || version.is_none() {
+            skipped += 1;
+            continue;
+        }
+        if seen_exes.contains(&info.target.to_lowercase()) {
+            skipped += 1;
+            continue;
+        }
+        apps.push(LocalApp {
+            name: info
+                .product
+                .clone()
+                .filter(|p| !p.trim().is_empty())
+                .unwrap_or(info.name),
+            version,
+            publisher: Some(company),
+            product_name: info.product,
+            exe_path: Some(PathBuf::from(&info.target)),
+            source: Source::Shortcut,
+        });
+    }
+    (apps, skipped)
+}
+
+const SCRIPT: &str = r#"
+$ErrorActionPreference = 'SilentlyContinue'
+$shell = New-Object -ComObject WScript.Shell
+$dirs = @("$env:USERPROFILE\Desktop", "$env:PUBLIC\Desktop")
+$items = foreach ($dir in $dirs) {
+  if (Test-Path -LiteralPath $dir) {
+    Get-ChildItem -LiteralPath $dir -Filter *.lnk | ForEach-Object {
+      $target = $shell.CreateShortcut($_.FullName).TargetPath
+      if ($target -and (Test-Path -LiteralPath $target)) {
+        $vi = (Get-Item -LiteralPath $target).VersionInfo
+        [pscustomobject]@{
+          name = $_.BaseName
+          target = $target
+          company = $vi.CompanyName
+          product = $vi.ProductName
+          file_version = $vi.FileVersion
+        }
+      }
+    }
+  }
+}
+$items | ConvertTo-Json -Compress
+"#;
+
+#[cfg(windows)]
+pub fn scan_desktop_shortcuts() -> Result<Vec<ShortcutInfo>, ScanError> {
+    use std::process::Command;
+
+    let output = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        .output()
+        .map_err(|e| ScanError::Shortcut(e.to_string()))?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    Ok(parse_shortcuts_json(&text))
+}
+
+#[cfg(not(windows))]
+pub fn scan_desktop_shortcuts() -> Result<Vec<ShortcutInfo>, ScanError> {
+    Err(ScanError::Shortcut("windows only".into()))
+}
