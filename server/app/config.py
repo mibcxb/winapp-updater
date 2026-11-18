@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Settings:
+    database_url: str
+    llm_base_url: str
+    llm_api_key: str
+    llm_model: str
+    llm_timeout_s: float
+    search_provider: str
+    search_api_key: str
+    signing_key_id: str
+    signing_key_b64: str
+    storage_backend: str
+    storage_root: str
+    public_base_url: str
+    admin_token: str
+    evidence_dir: str
+    discovery_threshold: float
+    consecutive_hits_required: int
+    worker_concurrency: int
+    domain_rate_limit_s: float
+
+    @classmethod
+    def from_env(cls) -> Settings:
+        return cls(
+            database_url=os.getenv("DATABASE_URL", "sqlite+pysqlite:///./dev.db"),
+            llm_base_url=os.getenv("LLM_BASE_URL", ""),
+            llm_api_key=os.getenv("LLM_API_KEY", ""),
+            llm_model=os.getenv("LLM_MODEL", ""),
+            llm_timeout_s=float(os.getenv("LLM_TIMEOUT_S", "60")),
+            search_provider=os.getenv("SEARCH_PROVIDER", "fake"),
+            search_api_key=os.getenv("SEARCH_API_KEY", ""),
+            signing_key_id=os.getenv("SIGNING_KEY_ID", "dev"),
+            signing_key_b64=os.getenv("SIGNING_KEY_B64", ""),
+            storage_backend=os.getenv("STORAGE_BACKEND", "local"),
+            storage_root=os.getenv("STORAGE_ROOT", "./build/public"),
+            public_base_url=os.getenv("PUBLIC_BASE_URL", ""),
+            admin_token=os.getenv("ADMIN_TOKEN", "dev-token"),
+            evidence_dir=os.getenv("EVIDENCE_DIR", "./evidence"),
+            discovery_threshold=float(os.getenv("DISCOVERY_THRESHOLD", "0.60")),
+            consecutive_hits_required=int(os.getenv("CONSECUTIVE_HITS_REQUIRED", "2")),
+            worker_concurrency=int(os.getenv("WORKER_CONCURRENCY", "8")),
+            domain_rate_limit_s=float(os.getenv("DOMAIN_RATE_LIMIT_S", "2")),
+        )
