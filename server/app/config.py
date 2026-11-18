@@ -15,14 +15,17 @@ class Settings:
     search_api_key: str
     signing_key_id: str
     signing_key_b64: str
+    signing_key_path: str
     storage_backend: str
     storage_root: str
     public_base_url: str
     admin_token: str
     evidence_dir: str
+    evidence_retention_days: int
     discovery_threshold: float
     consecutive_hits_required: int
     worker_concurrency: int
+    max_jobs_per_minute: int
     domain_rate_limit_s: float
 
     @classmethod
@@ -37,13 +40,16 @@ class Settings:
             search_api_key=os.getenv("SEARCH_API_KEY", ""),
             signing_key_id=os.getenv("SIGNING_KEY_ID", "dev"),
             signing_key_b64=os.getenv("SIGNING_KEY_B64", ""),
+            signing_key_path=os.getenv("SIGNING_KEY_PATH", ""),
             storage_backend=os.getenv("STORAGE_BACKEND", "local"),
             storage_root=os.getenv("STORAGE_ROOT", "./build/public"),
             public_base_url=os.getenv("PUBLIC_BASE_URL", ""),
             admin_token=os.getenv("ADMIN_TOKEN", "dev-token"),
             evidence_dir=os.getenv("EVIDENCE_DIR", "./evidence"),
+            evidence_retention_days=int(os.getenv("EVIDENCE_RETENTION_DAYS", "30")),
             discovery_threshold=float(os.getenv("DISCOVERY_THRESHOLD", "0.60")),
             consecutive_hits_required=int(os.getenv("CONSECUTIVE_HITS_REQUIRED", "2")),
             worker_concurrency=int(os.getenv("WORKER_CONCURRENCY", "8")),
+            max_jobs_per_minute=int(os.getenv("MAX_JOBS_PER_MINUTE", "60")),
             domain_rate_limit_s=float(os.getenv("DOMAIN_RATE_LIMIT_S", "2")),
         )
