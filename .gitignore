@@ -1,0 +1,44 @@
+# --- OS ---
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# --- Node / frontend ---
+node_modules/
+client/dist/
+.pnpm-store/
+*.tsbuildinfo
+
+# --- Rust / Tauri ---
+target/
+client/src-tauri/gen/
+
+# --- local runtime data ---
+.env
+.env.*
+!.env.example
+*.log
+logs/
+evidence/
+downloads/
+*.part
+
+# --- signing keys (never commit) ---
+keys/
+*.pem
+*.key
+
+# --- superpowers SDD workspace ---
+.superpowers/
