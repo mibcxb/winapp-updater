@@ -31,3 +31,15 @@ fn builds_interactive_installer_commands() {
     assert!(joined.contains("/i"));
     assert!(!joined.contains("/qn"));
 }
+
+#[test]
+fn quotes_msi_path_with_spaces() {
+    let (_, args) = installer_command(Path::new(r"C:\Program Files\Demo App\setup.msi"), "msi");
+    let joined = args.join(" ");
+    assert!(joined.contains("msiexec"));
+    assert!(joined.contains("/i"));
+    assert!(joined.contains("\"C:\\Program Files\\Demo App\\setup.msi\""));
+    assert!(!joined.contains("/qn"));
+    assert!(!joined.contains("/quiet"));
+    assert!(!joined.contains("/silent"));
+}
