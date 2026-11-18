@@ -1,5 +1,6 @@
 pub mod app_info;
 pub mod error;
+pub mod matcher;
 pub mod state;
 pub mod types;
 pub mod version;
