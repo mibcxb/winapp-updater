@@ -9,6 +9,7 @@
   let error = "";
   let warning = "";
   let progress: Record<string, { received: number; total: number | null }> = {};
+  let installing: Record<string, boolean> = {};
   let settingsOpen = false;
   let settings: Settings | null = null;
   let appInfo: { name: string; version: string } | null = null;
@@ -91,12 +92,17 @@
   }
 
   async function install(key: string) {
+    installing = { ...installing, [key]: true };
     try {
       await invoke("install_update", { key });
       return true;
     } catch (e) {
       error = errorText(e);
       return false;
+    } finally {
+      const next = { ...installing };
+      delete next[key];
+      installing = next;
     }
   }
 
@@ -225,9 +231,14 @@
               {#if progress[item.key]}
                 <button onclick={cancelDownload}>取消</button>
               {:else}
-                <button onclick={() => download(item.key)}>下载</button>
+                <button onclick={() => download(item.key)} disabled={installing[item.key]}>下载</button>
               {/if}
-              <button onclick={() => downloadAndInstall(item.key)} disabled={progress[item.key] != null}>下载并安装</button>
+              <button
+                onclick={() => downloadAndInstall(item.key)}
+                disabled={progress[item.key] != null || installing[item.key]}
+              >
+                {installing[item.key] ? "安装中…" : "下载并安装"}
+              </button>
             {/if}
             <button onclick={() => openSite(item.download_page)}>打开官网</button>
             {#if item.latest_version}
