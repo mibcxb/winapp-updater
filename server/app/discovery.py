@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import ipaddress
 import re
 from urllib.parse import urlsplit
 
+from app.brand_map import BRAND_ALIASES
 from app.catalog_build import registrable_domain
 from app.search import SearchHit, SearchProvider
 
@@ -31,28 +33,48 @@ def _brand_tokens(app: dict) -> set[str]:
     names = [app.get("display_name", "")] + list(app.get("aliases") or [])
     tokens: set[str] = set()
     for name in names:
-        for token in re.split(r"[\s\-_/]+", name.lower()):
+        lowered = name.lower()
+        for token in re.split(r"[\s\-_/]+", lowered):
             token = token.strip()
-            if len(token) >= 3:
+            if len(token) >= 2:
                 tokens.add(token)
+        for brand, aliases in BRAND_ALIASES.items():
+            if brand.lower() in lowered:
+                tokens.update(aliases)
     return tokens
 
 
 def score_candidate(hit: SearchHit, app: dict, known_domains: set[str]) -> float:
-    parts = urlsplit(hit.url)
-    if parts.scheme != "https" or not parts.hostname:
+    try:
+        parts = urlsplit(hit.url)
+        port = parts.port
+        host = parts.hostname
+    except ValueError:
         return 0.0
-    host = parts.hostname.lower()
+    if parts.scheme != "https" or not host:
+        return 0.0
+    if parts.username or parts.password:
+        return 0.0
+    if port not in (None, 443):
+        return 0.0
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        return 0.0
+
+    host = host.lower()
     root = registrable_domain(host)
-    if root in BLACKLIST_HOSTS or any(root.endswith("." + b) for b in BLACKLIST_HOSTS):
+    if root in BLACKLIST_HOSTS:
         return 0.0
 
     score = 0.0
-    brand = _brand_tokens(app) | {t.replace(" ", "") for t in _brand_tokens(app)}
+    brand = _brand_tokens(app)
     domain_label = root.split(".")[0].replace("-", "")
-    if any(token.replace("-", "") in domain_label or domain_label in token for token in brand):
+    if any(token.replace("-", "") in domain_label for token in brand):
         score += 0.35
-    if root in known_domains or any(root.endswith("." + d) for d in known_domains):
+    if root in known_domains:
         score += 0.20
     score += 0.05
     text = f"{hit.title} {hit.snippet}".lower()
@@ -62,7 +84,7 @@ def score_candidate(hit: SearchHit, app: dict, known_domains: set[str]) -> float
         score += 0.05
     if any(word in text for word in ("关于", "联系我们", "备案", "official")):
         score += 0.10
-    return min(score, 1.0)
+    return score
 
 
 def pick_official_site(

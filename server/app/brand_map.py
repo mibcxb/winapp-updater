@@ -1,0 +1,27 @@
+from __future__ import annotations
+
+BRAND_ALIASES: dict[str, tuple[str, ...]] = {
+    "微信": ("weixin", "wechat"),
+    "企业微信": ("wecom", "weixin"),
+    "网易云音乐": ("netease", "music", "163"),
+    "QQ": ("qq",),
+    "钉钉": ("dingtalk", "dingding"),
+    "飞书": ("feishu", "lark"),
+    "百度": ("baidu",),
+    "迅雷": ("xunlei", "thunder"),
+    "搜狗": ("sogou",),
+    "腾讯会议": ("tencent", "meeting"),
+    "爱奇艺": ("iqiyi",),
+    "优酷": ("youku",),
+    "哔哩哔哩": ("bilibili",),
+    "抖音": ("douyin",),
+    "WPS": ("wps",),
+    "金山": ("kingsoft",),
+    "火绒": ("huorong",),
+    "向日葵": ("sunlogin",),
+    "剪映": ("jianying",),
+    "美图秀秀": ("meitu",),
+    "有道": ("youdao",),
+    "夸克": ("quark",),
+    "360": ("360",),
+}
