@@ -1,0 +1,14 @@
+- key: google/chrome
+  display_name: Google Chrome
+  aliases: [Chrome, 谷歌浏览器]
+  publisher_names: [Google LLC, Google Inc.]
+  product_names: [Google Chrome]
+  exe_names: [chrome.exe]
+  official_site: https://www.google.com/chrome/
+- key: mozilla/firefox
+  display_name: Mozilla Firefox
+  aliases: [Firefox, 火狐浏览器]
+  publisher_names: [Mozilla]
+  product_names: [Mozilla Firefox]
+  exe_names: [firefox.exe]
+  official_site: https://www.mozilla.org/firefox/

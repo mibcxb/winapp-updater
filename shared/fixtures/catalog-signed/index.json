@@ -1,0 +1,1 @@
+{"schema_version":1,"generated_at":"2026-11-18T04:03:04Z","sharding":{"algo":"sha256_prefix2","count":256},"stats":{"apps":2,"updatable":0},"shards":["shard-35.json","shard-4e.json"],"signature":{"alg":"ed25519","key_id":"test-2026-11","value":"yxRCQIf9uPc0hhtIXpqy/KQvtblv2jyCKY2gkS1jcsHJn10s9FKbm/auhxIHM2S3/ckmSSaTvv9FRPpFUvWTCQ=="}}
