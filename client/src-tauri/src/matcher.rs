@@ -90,7 +90,11 @@ pub fn match_app<'a>(app: &LocalApp, entries: &'a [CatalogEntry]) -> Option<Matc
             let mut confidence: Option<Confidence> = None;
             for entry_product in &entry.match_info.product_names {
                 let normalized_product = normalize(entry_product);
-                if publisher_match && (normalized_product == name || normalized_product == product) {
+                if publisher_match
+                    && !normalized_product.is_empty()
+                    && ((!name.is_empty() && normalized_product == name)
+                        || (!product.is_empty() && normalized_product == product))
+                {
                     confidence = Some(Confidence::High);
                 }
             }
@@ -98,6 +102,7 @@ pub fn match_app<'a>(app: &LocalApp, entries: &'a [CatalogEntry]) -> Option<Matc
                 for alias in &entry.aliases {
                     let normalized_alias = normalize(alias);
                     if !normalized_alias.is_empty()
+                        && !name.is_empty()
                         && (normalized_alias.contains(&name) || name.contains(&normalized_alias))
                     {
                         confidence = Some(Confidence::High);

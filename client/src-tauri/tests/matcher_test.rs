@@ -79,3 +79,24 @@ fn low_confidence_fuzzy_match_requires_same_publisher() {
     let result = match_app(&local, &entries).unwrap();
     assert_eq!(result.confidence, Confidence::Low);
 }
+
+#[test]
+fn empty_normalized_name_does_not_match_by_alias_containment() {
+    let entries = vec![entry("tencent/wechat", &["Tencent"], &["WeChat"], &["WeChat.exe"], &["微信"])];
+    let local = app("QQ2024", "Tencent", "QQ2024", "QQ.exe");
+    assert!(match_app(&local, &entries).is_none());
+}
+
+#[test]
+fn empty_normalized_entry_product_does_not_equal_empty_local_product() {
+    let entries = vec![entry("foo/versioned", &["Foo Inc."], &["2024"], &[], &[])];
+    let local = app("QQ2024", "Foo LLC", "QQ2024", "foo.exe");
+    assert!(match_app(&local, &entries).is_none());
+}
+
+#[test]
+fn fuzzy_similar_name_with_different_publisher_is_rejected() {
+    let entries = vec![entry("foo/editor", &["Foo Inc."], &["Foo Editor Pro"], &[], &[])];
+    let local = app("Foo Editor Pro X", "Bar Corp", "Foo Editor Pro X", "foo.exe");
+    assert!(match_app(&local, &entries).is_none());
+}
