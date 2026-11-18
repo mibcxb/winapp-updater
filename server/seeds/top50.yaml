@@ -1,14 +1,50 @@
-- key: google/chrome
-  display_name: Google Chrome
-  aliases: [Chrome, 谷歌浏览器]
-  publisher_names: [Google LLC, Google Inc.]
-  product_names: [Google Chrome]
-  exe_names: [chrome.exe]
-  official_site: https://www.google.com/chrome/
-- key: mozilla/firefox
-  display_name: Mozilla Firefox
-  aliases: [Firefox, 火狐浏览器]
-  publisher_names: [Mozilla]
-  product_names: [Mozilla Firefox]
-  exe_names: [firefox.exe]
-  official_site: https://www.mozilla.org/firefox/
+﻿- {key: google/chrome, display_name: Google Chrome, aliases: [Chrome, 谷歌浏览器], publisher_names: [Google LLC], product_names: [Google Chrome], exe_names: [chrome.exe], official_site: "https://www.google.com/chrome/"}
+- {key: mozilla/firefox, display_name: Mozilla Firefox, aliases: [Firefox, 火狐], publisher_names: [Mozilla], product_names: [Mozilla Firefox], exe_names: [firefox.exe], official_site: "https://www.mozilla.org/firefox/"}
+- {key: microsoft/edge, display_name: Microsoft Edge, aliases: [Edge, 微软浏览器], publisher_names: [Microsoft Corporation], product_names: [Microsoft Edge], exe_names: [msedge.exe], official_site: "https://www.microsoft.com/edge"}
+- {key: apple/itunes, display_name: iTunes, aliases: [iTunes], publisher_names: [Apple Inc.], product_names: [iTunes], official_site: "https://www.apple.com/itunes/"}
+- {key: tencent/wechat, display_name: 微信, aliases: [WeChat, Weixin], publisher_names: [Tencent], product_names: [WeChat], exe_names: [WeChat.exe], official_site: "https://weixin.qq.com/"}
+- {key: tencent/qq, display_name: QQ, aliases: [腾讯QQ], publisher_names: [Tencent], product_names: [QQ], exe_names: [QQ.exe], official_site: "https://im.qq.com/"}
+- {key: alibaba/dingtalk, display_name: 钉钉, aliases: [DingTalk], publisher_names: [钉钉(中国)信息技术有限公司], product_names: [DingTalk], official_site: "https://www.dingtalk.com/"}
+- {key: bytedance/feishu, display_name: 飞书, aliases: [Feishu, Lark], publisher_names: [北京飞书科技有限公司], product_names: [Feishu], official_site: "https://www.feishu.cn/"}
+- {key: alibaba/wangwang, display_name: 阿里旺旺, aliases: [AliWangWang], publisher_names: [Alibaba], product_names: [AliWangWang], official_site: "https://www.taobao.com/"}
+- {key: netease/cloudmusic, display_name: 网易云音乐, aliases: [NetEase CloudMusic], publisher_names: [NetEase], product_names: [网易云音乐], official_site: "https://music.163.com/"}
+- {key: tencent/qqmusic, display_name: QQ音乐, aliases: [QQ Music], publisher_names: [Tencent], product_names: [QQMusic], official_site: "https://y.qq.com/"}
+- {key: kugou/kugou, display_name: 酷狗音乐, aliases: [Kugou], publisher_names: [Kugou], product_names: [酷狗音乐], official_site: "https://www.kugou.com/"}
+- {key: iqiyi/iqiyi, display_name: 爱奇艺, aliases: [iQIYI], publisher_names: [iQIYI], product_names: [爱奇艺], official_site: "https://www.iqiyi.com/"}
+- {key: bilibili/bilibili, display_name: 哔哩哔哩, aliases: [Bilibili], publisher_names: [Bilibili], product_names: [哔哩哔哩], official_site: "https://www.bilibili.com/"}
+- {key: youku/youku, display_name: 优酷, aliases: [Youku], publisher_names: [Youku], product_names: [优酷], official_site: "https://www.youku.com/"}
+- {key: thunder/thunder, display_name: 迅雷, aliases: [Thunder, Xunlei], publisher_names: [Xunlei], product_names: [迅雷], official_site: "https://www.xunlei.com/"}
+- {key: kingsoft/wps, display_name: WPS Office, aliases: [WPS], publisher_names: [Kingsoft], product_names: [WPS Office], official_site: "https://www.wps.cn/"}
+- {key: kingsoft/youdao, display_name: 网易有道词典, aliases: [Youdao Dict], publisher_names: [NetEase], product_names: [有道词典], official_site: "https://dict.youdao.com/"}
+- {key: sogou/sogou-input, display_name: 搜狗输入法, aliases: [Sogou Pinyin], publisher_names: [Sogou], product_names: [搜狗输入法], official_site: "https://shurufa.sogou.com/"}
+- {key: baidu/baidu-input, display_name: 百度输入法, aliases: [Baidu IME], publisher_names: [Baidu], product_names: [百度输入法], official_site: "https://shurufa.baidu.com/"}
+- {key: iflytek/iflytek-input, display_name: 讯飞输入法, aliases: [iFlytek IME], publisher_names: [iFlytek], product_names: [讯飞输入法], official_site: "https://srf.xunfei.cn/"}
+- {key: 360/360se, display_name: 360安全浏览器, aliases: [360 Browser], publisher_names: ["360"], product_names: [360安全浏览器], official_site: "https://browser.360.cn/"}
+- {key: 2345/2345explorer, display_name: 2345加速浏览器, aliases: [2345 Explorer], publisher_names: ["2345"], product_names: [2345加速浏览器], official_site: "https://browser.2345.com/"}
+- {key: qq/qqbrowser, display_name: QQ浏览器, aliases: [QQ Browser], publisher_names: [Tencent], product_names: [QQ浏览器], official_site: "https://browser.qq.com/"}
+- {key: sogou/sogou-explorer, display_name: 搜狗高速浏览器, aliases: [Sogou Explorer], publisher_names: [Sogou], product_names: [搜狗高速浏览器], official_site: "https://ie.sogou.com/"}
+- {key: 7zip/7zip, display_name: 7-Zip, aliases: [7zip], publisher_names: [Igor Pavlov], product_names: [7-Zip], exe_names: [7zFM.exe], official_site: "https://www.7-zip.org/"}
+- {key: winrar/winrar, display_name: WinRAR, aliases: [WinRAR], publisher_names: [win.rar GmbH], product_names: [WinRAR], exe_names: [WinRAR.exe], official_site: "https://www.win-rar.com/"}
+- {key: videolan/vlc, display_name: VLC media player, aliases: [VLC], publisher_names: [VideoLAN], product_names: [VLC media player], exe_names: [vlc.exe], official_site: "https://www.videolan.org/vlc/"}
+- {key: obsproject/obs, display_name: OBS Studio, aliases: [OBS], publisher_names: [OBS Project], product_names: [OBS Studio], exe_names: [obs64.exe], official_site: "https://obsproject.com/"}
+- {key: audacity/audacity, display_name: Audacity, aliases: [Audacity], publisher_names: [Audacity Team], product_names: [Audacity], official_site: "https://www.audacityteam.org/"}
+- {key: gimp/gimp, display_name: GIMP, aliases: [GIMP], publisher_names: [GIMP Team], product_names: [GIMP], official_site: "https://www.gimp.org/"}
+- {key: inkscape/inkscape, display_name: Inkscape, aliases: [Inkscape], publisher_names: [Inkscape], product_names: [Inkscape], official_site: "https://inkscape.org/"}
+- {key: blender/blender, display_name: Blender, aliases: [Blender], publisher_names: [Blender Foundation], product_names: [Blender], official_site: "https://www.blender.org/"}
+- {key: notion/notion, display_name: Notion, aliases: [Notion], publisher_names: [Notion Labs, Inc.], product_names: [Notion], official_site: "https://www.notion.so/"}
+- {key: slack/slack, display_name: Slack, aliases: [Slack], publisher_names: [Slack Technologies], product_names: [Slack], official_site: "https://slack.com/"}
+- {key: zoom/zoom, display_name: Zoom, aliases: [Zoom Workplace], publisher_names: [Zoom Video Communications, Inc.], product_names: [Zoom], official_site: "https://zoom.us/"}
+- {key: discord/discord, display_name: Discord, aliases: [Discord], publisher_names: [Discord Inc.], product_names: [Discord], official_site: "https://discord.com/"}
+- {key: spotify/spotify, display_name: Spotify, aliases: [Spotify], publisher_names: [Spotify AB], product_names: [Spotify], official_site: "https://www.spotify.com/"}
+- {key: telegram/telegram, display_name: Telegram Desktop, aliases: [Telegram], publisher_names: [Telegram FZ-LLC], product_names: [Telegram Desktop], official_site: "https://telegram.org/"}
+- {key: openai/chatgpt, display_name: ChatGPT, aliases: [ChatGPT Desktop], publisher_names: [OpenAI], product_names: [ChatGPT], official_site: "https://openai.com/chatgpt/"}
+- {key: microsoft/vscode, display_name: Visual Studio Code, aliases: [VS Code, VSCode], publisher_names: [Microsoft Corporation], product_names: [Visual Studio Code], exe_names: [Code.exe], official_site: "https://code.visualstudio.com/"}
+- {key: git/git, display_name: Git, aliases: [Git for Windows], publisher_names: [The Git Development Community], product_names: [Git], official_site: "https://git-scm.com/"}
+- {key: python/python, display_name: Python, aliases: [Python 3], publisher_names: [Python Software Foundation], product_names: [Python], official_site: "https://www.python.org/"}
+- {key: nodejs/nodejs, display_name: Node.js, aliases: [Node], publisher_names: [OpenJS Foundation], product_names: [Node.js], official_site: "https://nodejs.org/"}
+- {key: docker/docker-desktop, display_name: Docker Desktop, aliases: [Docker], publisher_names: [Docker Inc.], product_names: [Docker Desktop], official_site: "https://www.docker.com/products/docker-desktop/"}
+- {key: jetbrains/intellij, display_name: IntelliJ IDEA, aliases: [IntelliJ], publisher_names: [JetBrains s.r.o.], product_names: [IntelliJ IDEA], official_site: "https://www.jetbrains.com/idea/"}
+- {key: jetbrains/pycharm, display_name: PyCharm, aliases: [PyCharm], publisher_names: [JetBrains s.r.o.], product_names: [PyCharm], official_site: "https://www.jetbrains.com/pycharm/"}
+- {key: adobe/acrobat-reader, display_name: Adobe Acrobat Reader, aliases: [Acrobat Reader], publisher_names: [Adobe Inc.], product_names: [Adobe Acrobat Reader], official_site: "https://get.adobe.com/reader/"}
+- {key: nvidia/geforce-experience, display_name: NVIDIA GeForce Experience, aliases: [GeForce Experience], publisher_names: [NVIDIA Corporation], product_names: [NVIDIA GeForce Experience], official_site: "https://www.nvidia.com/geforce/geforce-experience/"}
+- {key: realtek/audio-console, display_name: Realtek Audio Console, aliases: [Realtek], publisher_names: [Realtek Semiconductor Corp.], product_names: [Realtek Audio Console], official_site: "https://www.realtek.com/"}

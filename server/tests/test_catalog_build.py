@@ -442,7 +442,7 @@ def test_cli_builds_verifiable_catalog(tmp_path):
     assert result.returncode == 0, result.stderr
     index = json.loads((tmp_path / "index.json").read_text(encoding="utf-8"))
     assert verify_document(index, derive_test_key().verify_key, {KEY_ID})
-    assert index["stats"]["apps"] == 2
+    assert index["stats"]["apps"] == 50
 
 
 def test_cli_rejects_test_key_with_key_file(tmp_path):
