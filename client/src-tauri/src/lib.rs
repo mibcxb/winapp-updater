@@ -2,10 +2,12 @@ pub mod app_info;
 pub mod catalog;
 pub mod download;
 pub mod error;
+pub mod install;
 pub mod matcher;
 pub mod scan;
 pub mod state;
 pub mod types;
+pub mod verify;
 pub mod version;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
