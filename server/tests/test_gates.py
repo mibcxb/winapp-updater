@@ -1,0 +1,103 @@
+from app.extract import Candidate
+from app.gates import evaluate
+from app.urlguard import HeadInfo, UrlRejected
+
+
+def cand(**kw):
+    base = {
+        "version": "2.0",
+        "release_date": None,
+        "download_url": "https://demo.com/a.exe",
+        "arch": "x64",
+        "kind": "exe",
+        "size": 100,
+        "confidence": 0.9,
+        "source_url": "https://demo.com/download",
+        "evidence_quote": "2.0",
+    }
+    base.update(kw)
+    return Candidate(**base)
+
+
+def ok_validate(url, hosts):
+    return url
+
+
+def ok_head(url, hosts, **kw):
+    return HeadInfo(content_type="application/octet-stream", content_length=100, final_url=url)
+
+
+def html_head(url, hosts, **kw):
+    return HeadInfo(content_type="text/html", content_length=1000, final_url=url)
+
+
+def reject(url, hosts):
+    raise UrlRejected("bad host")
+
+
+def test_pass_produces_direct_download():
+    out = evaluate(cand(), "1.0", ["demo.com"], 2, 2, validate=ok_validate, head=ok_head)
+    assert out.publish is True
+    assert out.download_type == "direct"
+    assert out.status == "active"
+
+
+def test_source_host_mismatch_blocks_publish():
+    out = evaluate(cand(), "1.0", ["demo.com"], 2, 2, validate=reject, head=ok_head)
+    assert out.publish is False
+    assert "G1" in " ".join(out.reasons)
+
+
+def test_html_file_falls_back_to_landing():
+    out = evaluate(cand(), "1.0", ["demo.com"], 2, 2, validate=ok_validate, head=html_head)
+    assert out.publish is True
+    assert out.download_type == "landing"
+    assert out.status == "landing"
+
+
+def test_version_regression_marks_stale():
+    out = evaluate(
+        cand(version="1.0"), "2.0", ["demo.com"], 2, 2, validate=ok_validate, head=ok_head
+    )
+    assert out.publish is False
+    assert out.status == "stale"
+
+
+def test_uncomparable_versions_do_not_publish():
+    out = evaluate(
+        cand(version="build-latest"),
+        "2026.11",
+        ["demo.com"],
+        2,
+        2,
+        validate=ok_validate,
+        head=ok_head,
+    )
+    assert out.publish is False
+    assert out.status == "stale"
+
+
+def test_requires_consecutive_hits():
+    out = evaluate(cand(), "1.0", ["demo.com"], 2, 1, validate=ok_validate, head=ok_head)
+    assert out.publish is False
+
+
+def test_missing_version_is_landing():
+    out = evaluate(
+        cand(version=None, download_url=None),
+        None,
+        ["demo.com"],
+        2,
+        0,
+        validate=ok_validate,
+        head=ok_head,
+    )
+    assert out.publish is True
+    assert out.download_type == "landing"
+
+
+def test_missing_evidence_blocks_publish():
+    out = evaluate(
+        cand(evidence_quote=""), None, ["demo.com"], 2, 2, validate=ok_validate, head=ok_head
+    )
+    assert out.publish is False

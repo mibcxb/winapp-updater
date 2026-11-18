@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from app.extract import Candidate
+from app.urlguard import UrlRejected, head_check, validate_url
+from app.version_compare import compare_versions
+
+ALLOWED_CONTENT_TYPES = {
+    "application/octet-stream",
+    "application/x-msdownload",
+    "application/x-msi",
+    "application/vnd.microsoft.portable-executable",
+}
+
+
+@dataclass
+class GateOutcome:
+    publish: bool
+    status: str
+    download_type: str
+    reasons: list[str] = field(default_factory=list)
+
+
+def evaluate(
+    candidate: Candidate,
+    previous_version: str | None,
+    official_hosts: list[str],
+    required_hits: int,
+    hits: int,
+    validate=validate_url,
+    head=head_check,
+) -> GateOutcome:
+    reasons: list[str] = []
+    download_type = "landing"
+
+    try:
+        validate(candidate.source_url, official_hosts)
+    except UrlRejected as exc:
+        reasons.append(f"G1 source host: {exc}")
+        return GateOutcome(False, "stale", "landing", reasons)
+    if candidate.download_url:
+        try:
+            validate(candidate.download_url, official_hosts)
+        except UrlRejected as exc:
+            reasons.append(f"G1/G3 download url: {exc}")
+            return GateOutcome(False, "stale", "landing", reasons)
+
+    if not candidate.evidence_quote:
+        reasons.append("G7 missing evidence quote")
+        return GateOutcome(False, "stale", "landing", reasons)
+
+    if candidate.version is None:
+        if candidate.confidence < 0.0:
+            reasons.append("G5 invalid confidence")
+        return GateOutcome(True, "landing", "landing", reasons + ["G5 no version found"])
+
+    if previous_version:
+        try:
+            regression = compare_versions(candidate.version, previous_version) < 0
+        except ValueError:
+            reasons.append(f"G5 uncomparable {previous_version} vs {candidate.version}")
+            return GateOutcome(False, "stale", "landing", reasons)
+        if regression:
+            reasons.append(f"G5 version regression {previous_version} -> {candidate.version}")
+            return GateOutcome(False, "stale", "landing", reasons)
+
+    if hits < required_hits:
+        reasons.append(f"G6 needs {required_hits} consecutive hits, have {hits}")
+        return GateOutcome(False, "landing", "landing", reasons)
+
+    if candidate.download_url:
+        try:
+            info = head(candidate.download_url, official_hosts)
+        except UrlRejected as exc:
+            reasons.append(f"G4 head failed: {exc}")
+            return GateOutcome(True, "landing", "landing", reasons)
+        content_type = (info.content_type or "").lower()
+        if content_type in ALLOWED_CONTENT_TYPES or content_type == "":
+            download_type = "direct"
+            reasons.append("G4 direct file ok")
+        else:
+            reasons.append(f"G4 content-type {content_type} -> landing")
+
+    if candidate.kind is None and download_type == "direct":
+        reasons.append("G4 unknown file kind -> landing")
+        download_type = "landing"
+
+    status = "active" if download_type == "direct" else "landing"
+    return GateOutcome(True, status, download_type, reasons)
