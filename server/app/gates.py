@@ -50,11 +50,10 @@ def evaluate(
         reasons.append("G7 missing evidence quote")
         return GateOutcome(False, "stale", "landing", reasons)
 
-    if hits < required_hits:
-        reasons.append(f"G6 needs {required_hits} consecutive hits, have {hits}")
-        return GateOutcome(False, "landing", "landing", reasons)
-
     if candidate.version is None:
+        if hits < required_hits:
+            reasons.append(f"G6 needs {required_hits} consecutive hits, have {hits}")
+            return GateOutcome(False, "landing", "landing", reasons)
         return GateOutcome(True, "landing", "landing", reasons + ["G5 no version found"])
 
     if previous_version:
@@ -66,6 +65,10 @@ def evaluate(
         if regression:
             reasons.append(f"G5 version regression {previous_version} -> {candidate.version}")
             return GateOutcome(False, "stale", "landing", reasons)
+
+    if hits < required_hits:
+        reasons.append(f"G6 needs {required_hits} consecutive hits, have {hits}")
+        return GateOutcome(False, "landing", "landing", reasons)
 
     if candidate.download_url:
         try:

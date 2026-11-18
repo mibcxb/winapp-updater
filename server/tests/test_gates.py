@@ -77,6 +77,16 @@ def test_version_regression_marks_stale():
     assert out.status == "stale"
 
 
+def test_version_regression_takes_precedence_over_pending_hits():
+    out = evaluate(
+        cand(version="1.0"), "2.0", ["demo.com"], 2, 1, validate=ok_validate, head=ok_head
+    )
+    assert out.publish is False
+    assert out.status == "stale"
+    assert "G5" in " ".join(out.reasons)
+    assert "G6" not in " ".join(out.reasons)
+
+
 def test_uncomparable_versions_do_not_publish():
     out = evaluate(
         cand(version="build-latest"),
