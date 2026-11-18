@@ -1,5 +1,7 @@
 import base64
 
+import pytest
+
 from app.sign import canonical_bytes, derive_test_key, sign_document, verify_document
 
 
@@ -50,3 +52,9 @@ def test_verify_rejects_malformed_base64():
     doc = sign_document({"a": 1}, key, "test-2026-11")
     doc["signature"]["value"] = "not-base64!!"
     assert verify_document(doc, key.verify_key, {"test-2026-11"}) is False
+
+
+def test_sign_document_rejects_non_finite_numbers():
+    key = derive_test_key()
+    with pytest.raises(ValueError):
+        sign_document({"value": float("nan")}, key, "test-2026-11")

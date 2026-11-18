@@ -18,5 +18,5 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
       - run: ruff check app tests ../scripts
-      - run: ruff format --check app tests
+      - run: ruff format --check app tests ../scripts
       - run: pytest -v -m "not integration"

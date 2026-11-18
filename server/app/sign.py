@@ -17,7 +17,11 @@ def canonical_bytes(obj: Any) -> bytes:
         return value
 
     return json.dumps(
-        normalize(obj), ensure_ascii=False, separators=(",", ":"), sort_keys=True
+        normalize(obj),
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+        allow_nan=False,
     ).encode("utf-8")
 
 

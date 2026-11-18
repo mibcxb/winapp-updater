@@ -58,7 +58,22 @@
         "sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
         "signature_required": { "type": "boolean" },
         "install_args": { "type": ["string", "null"] }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "type": { "const": "direct" } },
+            "required": ["type"]
+          },
+          "then": {
+            "required": ["url", "kind"],
+            "properties": {
+              "url": { "type": "string", "format": "uri", "pattern": "^https://" },
+              "kind": { "enum": ["exe", "msi"] }
+            }
+          }
+        }
+      ]
     },
     "app": {
       "type": "object",
