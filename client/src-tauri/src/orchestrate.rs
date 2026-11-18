@@ -1,0 +1,134 @@
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+
+use crate::matcher::{match_app, Confidence};
+use crate::types::{Catalog, LocalApp};
+use crate::version::compare_str;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UpdatableItem {
+    pub key: String,
+    pub display_name: String,
+    pub local_name: String,
+    pub local_version: Option<String>,
+    pub latest_version: Option<String>,
+    pub download_type: String,
+    pub arch: Option<String>,
+    pub size: Option<u64>,
+    pub official_site: String,
+    pub download_page: String,
+    pub fallback_url: String,
+    pub confidence: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UnidentifiedItem {
+    pub local: LocalApp,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UpdateReport {
+    pub updatable: Vec<UpdatableItem>,
+    pub up_to_date: Vec<UpdatableItem>,
+    pub unidentified: Vec<UnidentifiedItem>,
+    pub skipped: Vec<UpdatableItem>,
+    pub catalog_generated_at: Option<String>,
+    pub catalog_error: Option<String>,
+}
+
+fn to_item(
+    app: &LocalApp,
+    entry: &crate::types::CatalogEntry,
+    confidence: Confidence,
+) -> UpdatableItem {
+    UpdatableItem {
+        key: entry.key.clone(),
+        display_name: entry.display_name.clone(),
+        local_name: app.name.clone(),
+        local_version: app.version.clone(),
+        latest_version: entry.latest.version.clone(),
+        download_type: entry.download.kind.clone(),
+        arch: entry.download.arch.clone(),
+        size: entry.download.size,
+        official_site: entry.official_site.clone(),
+        download_page: entry.download_page.clone(),
+        fallback_url: entry.fallback_url.clone(),
+        confidence: match confidence {
+            Confidence::High => "high",
+            Confidence::Medium => "medium",
+            Confidence::Low => "low",
+        }
+        .to_string(),
+    }
+}
+
+pub fn build_report(
+    apps: &[LocalApp],
+    catalog: &Catalog,
+    skip_versions: &BTreeMap<String, Vec<String>>,
+) -> UpdateReport {
+    let mut updatable = Vec::new();
+    let mut up_to_date = Vec::new();
+    let mut unidentified = Vec::new();
+    let mut skipped = Vec::new();
+
+    for app in apps {
+        let Some(result) = match_app(app, &catalog.entries) else {
+            unidentified.push(UnidentifiedItem {
+                local: app.clone(),
+                reason: "未在官方应用目录中找到匹配项".into(),
+            });
+            continue;
+        };
+        let entry = result.entry;
+        let item = to_item(app, entry, result.confidence);
+        let Some(latest) = entry.latest.version.clone() else {
+            if entry.download.kind == "landing" {
+                updatable.push(item);
+            } else {
+                unidentified.push(UnidentifiedItem {
+                    local: app.clone(),
+                    reason: "目录条目缺少版本信息".into(),
+                });
+            }
+            continue;
+        };
+        let Some(local_version) = app.version.clone() else {
+            unidentified.push(UnidentifiedItem {
+                local: app.clone(),
+                reason: "本机应用缺少版本信息".into(),
+            });
+            continue;
+        };
+        match compare_str(&local_version, &latest) {
+            None => unidentified.push(UnidentifiedItem {
+                local: app.clone(),
+                reason: format!("版本格式无法比较：{local_version} vs {latest}"),
+            }),
+            Some(Ordering::Less) => {
+                let is_skipped = skip_versions
+                    .get(&entry.key)
+                    .map(|list| list.iter().any(|v| v == &latest))
+                    .unwrap_or(false);
+                if is_skipped {
+                    skipped.push(item);
+                } else {
+                    updatable.push(item);
+                }
+            }
+            Some(_) => up_to_date.push(item),
+        }
+    }
+
+    UpdateReport {
+        updatable,
+        up_to_date,
+        unidentified,
+        skipped,
+        catalog_generated_at: Some(catalog.index.generated_at.clone()),
+        catalog_error: None,
+    }
+}

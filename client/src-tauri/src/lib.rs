@@ -4,6 +4,7 @@ pub mod download;
 pub mod error;
 pub mod install;
 pub mod matcher;
+pub mod orchestrate;
 pub mod scan;
 pub mod state;
 pub mod types;

@@ -1,0 +1,123 @@
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use client_lib::orchestrate::build_report;
+use client_lib::types::*;
+
+fn entry(key: &str, product: &str, publisher: &str, version: &str) -> CatalogEntry {
+    CatalogEntry {
+        key: key.into(),
+        display_name: product.into(),
+        aliases: vec![],
+        match_info: MatchInfo {
+            publisher_names: vec![publisher.into()],
+            product_names: vec![product.into()],
+            exe_names: vec![],
+            signer_subjects: vec![],
+        },
+        official_site: "https://demo.com/".into(),
+        download_page: "https://demo.com/download".into(),
+        latest: Latest {
+            version: Some(version.into()),
+            release_date: None,
+            confidence: 1.0,
+            source_url: "https://demo.com/".into(),
+            verified_at: "2026-11-18T00:00:00Z".into(),
+            consecutive_hits: 2,
+        },
+        download: DownloadInfo {
+            kind: "direct".into(),
+            url: Some("https://demo.com/a.exe".into()),
+            arch: Some("x64".into()),
+            file_kind: Some("exe".into()),
+            size: Some(10),
+            sha256: None,
+            signature_required: true,
+            install_args: None,
+        },
+        allowed_hosts: vec!["demo.com".into()],
+        fallback_url: "https://demo.com/".into(),
+        status: "active".into(),
+        updated_at: "2026-11-18T00:00:00Z".into(),
+    }
+}
+
+fn local(name: &str, version: &str, publisher: &str) -> LocalApp {
+    LocalApp {
+        name: name.into(),
+        version: Some(version.into()),
+        publisher: Some(publisher.into()),
+        product_name: Some(name.into()),
+        exe_path: Some(PathBuf::from(r"C:\Demo\demo.exe")),
+        source: Source::Registry,
+    }
+}
+
+fn catalog(entries: Vec<CatalogEntry>) -> Catalog {
+    Catalog {
+        index: CatalogIndex {
+            schema_version: 1,
+            generated_at: "2026-11-18T08:00:00Z".into(),
+            sharding: Sharding {
+                algo: "sha256_prefix2".into(),
+                count: 256,
+            },
+            stats: Stats {
+                apps: entries.len() as u64,
+                updatable: 1,
+            },
+            shards: vec!["shard-00.json".into()],
+            signature: Signature {
+                alg: "ed25519".into(),
+                key_id: "test".into(),
+                value: "x".into(),
+            },
+        },
+        entries,
+    }
+}
+
+#[test]
+fn groups_update_uptodate_unknown_and_skipped() {
+    let entries = vec![
+        entry("demo/app", "Demo App", "Demo Inc.", "2.0"),
+        entry("demo/other", "Other", "Other Inc.", "1.0"),
+    ];
+    let apps = vec![
+        local("Demo App", "1.0", "Demo Inc."),
+        local("Other", "5.0", "Other Inc."),
+        local("Mystery", "1.0", "Nobody"),
+    ];
+    let mut skip = BTreeMap::new();
+    skip.insert("demo/app".to_string(), vec!["2.0".to_string()]);
+    let report = build_report(&apps, &catalog(entries), &skip);
+    assert!(report.updatable.is_empty());
+    assert_eq!(report.skipped.len(), 1);
+    assert_eq!(report.up_to_date.len(), 1);
+    assert_eq!(report.unidentified.len(), 1);
+}
+
+#[test]
+fn reports_update_when_latest_is_newer() {
+    let report = build_report(
+        &[local("Demo App", "1.0", "Demo Inc.")],
+        &catalog(vec![entry("demo/app", "Demo App", "Demo Inc.", "2.0")]),
+        &BTreeMap::new(),
+    );
+    assert_eq!(report.updatable.len(), 1);
+    assert_eq!(report.updatable[0].latest_version.as_deref(), Some("2.0"));
+    assert_eq!(report.updatable[0].download_type, "direct");
+}
+
+#[test]
+fn incomparable_versions_go_to_unidentified() {
+    let mut e = entry("demo/app", "Demo App", "Demo Inc.", "latest");
+    e.latest.version = Some("latest".into());
+    let report = build_report(
+        &[local("Demo App", "1.0", "Demo Inc.")],
+        &catalog(vec![e]),
+        &BTreeMap::new(),
+    );
+    assert_eq!(report.unidentified.len(), 1);
+    assert!(report.unidentified[0].reason.contains("无法比较"));
+}
