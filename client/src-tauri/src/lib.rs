@@ -7,7 +7,7 @@ fn greet(name: &str) -> String {
 }
 
 #[tauri::command]
-fn app_info_cmd() -> app_info::AppInfo {
+fn app_info() -> app_info::AppInfo {
     app_info::app_info()
 }
 
@@ -15,7 +15,7 @@ fn app_info_cmd() -> app_info::AppInfo {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet, app_info_cmd])
+        .invoke_handler(tauri::generate_handler![greet, app_info])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
