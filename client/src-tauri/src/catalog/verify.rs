@@ -5,6 +5,24 @@ use serde_json::Value;
 use crate::error::CatalogError;
 use crate::types::KeyEntry;
 
+fn format_float_python(value: f64) -> String {
+    let scientific = format!("{:e}", value);
+    let (mantissa, exponent) = scientific
+        .split_once('e')
+        .expect("scientific format always contains an exponent");
+    let exponent: i32 = exponent.parse().expect("valid float exponent");
+    if (-4..16).contains(&exponent) {
+        let mut fixed = format!("{}", value);
+        if !fixed.contains('.') {
+            fixed.push_str(".0");
+        }
+        fixed
+    } else {
+        let sign = if exponent < 0 { '-' } else { '+' };
+        format!("{mantissa}e{sign}{:02}", exponent.unsigned_abs())
+    }
+}
+
 pub fn canonical_bytes(value: &Value) -> Vec<u8> {
     fn write(out: &mut String, value: &Value) {
         match value {
@@ -31,6 +49,15 @@ pub fn canonical_bytes(value: &Value) -> Vec<u8> {
                     write(out, item);
                 }
                 out.push(']');
+            }
+            Value::Number(number) => {
+                if number.is_f64() {
+                    out.push_str(&format_float_python(
+                        number.as_f64().expect("f64 number has f64 value"),
+                    ));
+                } else {
+                    out.push_str(&number.to_string());
+                }
             }
             other => out.push_str(&serde_json::to_string(other).unwrap()),
         }
@@ -87,6 +114,17 @@ mod tests {
         assert_eq!(
             String::from_utf8(canonical_bytes(&value)).unwrap(),
             r#"{"a":{"c":3,"d":2},"b":1,"名":"值"}"#
+        );
+    }
+
+    #[test]
+    fn canonical_matches_python_float_formatting() {
+        let value = serde_json::json!({
+            "a": 1e-5, "b": 1.2345e-5, "c": 1e16, "d": 1e15, "e": 1.0, "f": 0.0
+        });
+        assert_eq!(
+            String::from_utf8(canonical_bytes(&value)).unwrap(),
+            r#"{"a":1e-05,"b":1.2345e-05,"c":1e+16,"d":1000000000000000.0,"e":1.0,"f":0.0}"#
         );
     }
 }
