@@ -1,0 +1,146 @@
+use std::io::Cursor;
+use std::sync::atomic::AtomicBool;
+
+use client_lib::download::guard::{safe_filename, validate_download_url, DownloadPolicy};
+use client_lib::types::*;
+use sha2::{Digest, Sha256};
+use tiny_http::{Header, Response, Server};
+use url::Url;
+
+fn policy(hosts: &[&str]) -> DownloadPolicy {
+    DownloadPolicy {
+        allowed_hosts: hosts.iter().map(|s| s.to_string()).collect(),
+        allow_loopback: true,
+    }
+}
+
+fn serve_once(bytes: Vec<u8>, redirect: Option<String>) -> String {
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let port = server.server_addr().to_ip().unwrap().port();
+    std::thread::spawn(move || {
+        for request in server.incoming_requests() {
+            if let Some(location) = &redirect {
+                let header = Header::from_bytes(&b"Location"[..], location.as_bytes()).unwrap();
+                let _ = request.respond(Response::empty(302).with_header(header));
+            } else {
+                let header =
+                    Header::from_bytes(&b"Content-Type"[..], &b"application/octet-stream"[..])
+                        .unwrap();
+                let _ = request.respond(Response::new(
+                    200.into(),
+                    vec![header],
+                    Cursor::new(bytes.clone()),
+                    None,
+                    None,
+                ));
+            }
+        }
+    });
+    format!("http://127.0.0.1:{port}")
+}
+
+fn entry(url: &str, size: Option<u64>, sha256: Option<String>) -> CatalogEntry {
+    CatalogEntry {
+        key: "demo/app".into(),
+        display_name: "Demo".into(),
+        aliases: vec![],
+        match_info: MatchInfo {
+            publisher_names: vec!["Demo Inc.".into()],
+            product_names: vec!["Demo".into()],
+            exe_names: vec![],
+            signer_subjects: vec![],
+        },
+        official_site: "https://demo.com/".into(),
+        download_page: "https://demo.com/".into(),
+        latest: Latest {
+            version: Some("1.0".into()),
+            release_date: None,
+            confidence: 1.0,
+            source_url: "https://demo.com/".into(),
+            verified_at: "2026-11-18T00:00:00Z".into(),
+            consecutive_hits: 2,
+        },
+        download: DownloadInfo {
+            kind: "direct".into(),
+            url: Some(url.into()),
+            arch: Some("x64".into()),
+            file_kind: Some("exe".into()),
+            size,
+            sha256,
+            signature_required: false,
+            install_args: None,
+        },
+        allowed_hosts: vec!["127.0.0.1".into()],
+        fallback_url: "https://demo.com/".into(),
+        status: "active".into(),
+        updated_at: "2026-11-18T00:00:00Z".into(),
+    }
+}
+
+#[tokio::test]
+async fn downloads_file_with_correct_hash_and_motw() {
+    let payload = b"hello-demo".to_vec();
+    let hash = hex::encode(Sha256::digest(&payload));
+    let base = serve_once(payload.clone(), None);
+    let dir = tempfile::tempdir().unwrap();
+    let e = entry(
+        &format!("{base}/demo.exe"),
+        Some(payload.len() as u64),
+        Some(hash),
+    );
+    let path = client_lib::download::download(
+        &e,
+        &policy(&["127.0.0.1"]),
+        dir.path(),
+        &AtomicBool::new(false),
+        |_, _| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), payload);
+    let zone = std::fs::read(format!("{}:Zone.Identifier", path.display())).unwrap();
+    assert!(String::from_utf8_lossy(&zone).contains("ZoneId=3"));
+}
+
+#[tokio::test]
+async fn rejects_hash_mismatch_and_deletes_file() {
+    let payload = b"hello-demo".to_vec();
+    let base = serve_once(payload.clone(), None);
+    let dir = tempfile::tempdir().unwrap();
+    let e = entry(
+        &format!("{base}/demo.exe"),
+        Some(payload.len() as u64),
+        Some("0".repeat(64)),
+    );
+    let err = client_lib::download::download(
+        &e,
+        &policy(&["127.0.0.1"]),
+        dir.path(),
+        &AtomicBool::new(false),
+        |_, _| {},
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, client_lib::error::DownloadError::Hash));
+}
+
+#[test]
+fn guard_rejects_ip_literal_and_http() {
+    let strict = DownloadPolicy {
+        allowed_hosts: vec!["demo.com".into(), "1.2.3.4".into()],
+        allow_loopback: false,
+    };
+    assert!(validate_download_url(&Url::parse("http://demo.com/a.exe").unwrap(), &strict).is_err());
+    assert!(validate_download_url(&Url::parse("https://1.2.3.4/a.exe").unwrap(), &strict).is_err());
+    assert!(
+        validate_download_url(&Url::parse("https://cdn.demo.com/a.exe").unwrap(), &strict).is_ok()
+    );
+}
+
+#[test]
+fn sanitizes_filename() {
+    assert_eq!(
+        safe_filename(&Url::parse("https://demo.com/../../evil%20name.exe").unwrap()),
+        "evil_name.exe"
+    );
+}

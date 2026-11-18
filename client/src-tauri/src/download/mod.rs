@@ -1,0 +1,119 @@
+pub mod guard;
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use sha2::{Digest, Sha256};
+use url::Url;
+
+use crate::error::DownloadError;
+use crate::types::CatalogEntry;
+use guard::{safe_filename, validate_download_url, DownloadPolicy};
+
+pub use guard::{host_allowed, DownloadPolicy as Policy};
+
+pub fn mark_of_the_web(path: &Path) -> std::io::Result<()> {
+    let ads = format!("{}:Zone.Identifier", path.display());
+    std::fs::write(ads, "[ZoneTransfer]\r\nZoneId=3\r\n")
+}
+
+pub async fn download(
+    entry: &CatalogEntry,
+    policy: &DownloadPolicy,
+    dir: &Path,
+    cancel: &AtomicBool,
+    progress: impl Fn(u64, Option<u64>),
+) -> Result<PathBuf, DownloadError> {
+    let raw_url = entry
+        .download
+        .url
+        .as_deref()
+        .ok_or_else(|| DownloadError::Host("no url".into()))?;
+    let mut url = Url::parse(raw_url).map_err(|_| DownloadError::Host("bad url".into()))?;
+    validate_download_url(&url, policy)?;
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .connect_timeout(Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| DownloadError::Network(e.to_string()))?;
+
+    let mut response = client
+        .get(url.clone())
+        .send()
+        .await
+        .map_err(|e| DownloadError::Network(e.to_string()))?;
+    for _ in 0..5 {
+        if !response.status().is_redirection() {
+            break;
+        }
+        let location = response
+            .headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok())
+            .ok_or(DownloadError::Redirects)?;
+        url = url.join(location).map_err(|_| DownloadError::Redirects)?;
+        validate_download_url(&url, policy)?;
+        response = client
+            .get(url.clone())
+            .send()
+            .await
+            .map_err(|e| DownloadError::Network(e.to_string()))?;
+    }
+    if !response.status().is_success() {
+        return Err(DownloadError::Network(format!(
+            "status {}",
+            response.status()
+        )));
+    }
+
+    let total = response.content_length().or(entry.download.size);
+    std::fs::create_dir_all(dir)?;
+    let final_path = dir.join(safe_filename(&url));
+    let part_path = dir.join(format!("{}.part", safe_filename(&url)));
+    let mut file = std::fs::File::create(&part_path)?;
+    let mut hasher = Sha256::new();
+    let mut received: u64 = 0;
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        if cancel.load(Ordering::Relaxed) {
+            drop(file);
+            let _ = std::fs::remove_file(&part_path);
+            return Err(DownloadError::Cancelled);
+        }
+        let chunk = chunk.map_err(|e| DownloadError::Network(e.to_string()))?;
+        hasher.update(&chunk);
+        file.write_all(&chunk)?;
+        received += chunk.len() as u64;
+        progress(received, total);
+    }
+    file.sync_all()?;
+    drop(file);
+
+    if let Some(expected) = entry.download.size {
+        if expected != received {
+            let _ = std::fs::remove_file(&part_path);
+            return Err(DownloadError::Size {
+                expected,
+                actual: received,
+            });
+        }
+    }
+    if let Some(expected) = &entry.download.sha256 {
+        let digest = hex::encode(hasher.finalize());
+        if !digest.eq_ignore_ascii_case(expected) {
+            let _ = std::fs::remove_file(&part_path);
+            return Err(DownloadError::Hash);
+        }
+    }
+    let _ = std::fs::remove_file(&final_path);
+    std::fs::rename(&part_path, &final_path)?;
+    if let Err(err) = mark_of_the_web(&final_path) {
+        tracing::warn!(?err, "failed to set mark-of-the-web");
+    }
+    Ok(final_path)
+}

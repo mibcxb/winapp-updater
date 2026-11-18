@@ -1,5 +1,6 @@
 pub mod app_info;
 pub mod catalog;
+pub mod download;
 pub mod error;
 pub mod matcher;
 pub mod scan;
