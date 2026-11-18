@@ -38,6 +38,7 @@ class Deps:
 def _refresh_app(session: Session, app: AppRow, deps: Deps) -> None:
     known = {d for d in app.official_hosts}
     site = app.official_site
+    discovered = False
     if not site:
         site, _scored = discover(
             {
@@ -54,6 +55,17 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps) -> None:
             app.last_run_at = utcnow()
             session.commit()
             return
+        discovered = True
+
+    try:
+        deps.validate_url(site, [urlsplit(site).hostname or ""])
+    except UrlRejected:
+        app.status = "unresolved"
+        app.last_run_at = utcnow()
+        session.commit()
+        return
+
+    if discovered:
         app.official_site = site
         app.download_page = site
         app.official_hosts = [registrable_domain(urlsplit(site).hostname or "")]
@@ -107,6 +119,8 @@ def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
                 _refresh_app(session, app, deps)
         elif job.type == "publish":
             publish_catalog(session, deps.signing_key, deps.key_id, deps.storage)
+        else:
+            raise ValueError(f"unknown job type: {job.type}")
     except RobotsDisallowed:
         complete(session, job.id)
     except Exception as exc:  # noqa: BLE001

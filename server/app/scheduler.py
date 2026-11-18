@@ -31,9 +31,10 @@ def schedule_due(session: Session, now: datetime | None = None, limit: int = 100
     due = session.scalars(select(AppRow).where(AppRow.next_run_at <= now).limit(limit)).all()
     for app in due:
         job_type = "discover_site" if not app.official_site else "extract_release"
-        enqueue(session, job_type, app.key)
+        job_id = enqueue(session, job_type, app.key)
         app.next_run_at = compute_next_run(now, app.status, app.tier, app.fail_streak)
-        count += 1
+        if job_id is not None:
+            count += 1
     session.commit()
     return count
 
