@@ -1,6 +1,9 @@
+import pytest
+
 from app.extract import Candidate
 from app.gates import evaluate
 from app.urlguard import HeadInfo, UrlRejected
+from app.version_compare import compare_versions
 
 
 def cand(**kw):
@@ -31,6 +34,10 @@ def html_head(url, hosts, **kw):
     return HeadInfo(content_type="text/html", content_length=1000, final_url=url)
 
 
+def empty_head(url, hosts, **kw):
+    return HeadInfo(content_type="", content_length=100, final_url=url)
+
+
 def reject(url, hosts):
     raise UrlRejected("bad host")
 
@@ -50,6 +57,13 @@ def test_source_host_mismatch_blocks_publish():
 
 def test_html_file_falls_back_to_landing():
     out = evaluate(cand(), "1.0", ["demo.com"], 2, 2, validate=ok_validate, head=html_head)
+    assert out.publish is True
+    assert out.download_type == "landing"
+    assert out.status == "landing"
+
+
+def test_empty_content_type_falls_back_to_landing():
+    out = evaluate(cand(), "1.0", ["demo.com"], 2, 2, validate=ok_validate, head=empty_head)
     assert out.publish is True
     assert out.download_type == "landing"
     assert out.status == "landing"
@@ -88,7 +102,7 @@ def test_missing_version_is_landing():
         None,
         ["demo.com"],
         2,
-        0,
+        2,
         validate=ok_validate,
         head=ok_head,
     )
@@ -96,8 +110,42 @@ def test_missing_version_is_landing():
     assert out.download_type == "landing"
 
 
+def test_missing_version_still_requires_consecutive_hits():
+    out = evaluate(
+        cand(version=None, download_url=None),
+        None,
+        ["demo.com"],
+        2,
+        1,
+        validate=ok_validate,
+        head=ok_head,
+    )
+    assert out.publish is False
+
+
 def test_missing_evidence_blocks_publish():
     out = evaluate(
         cand(evidence_quote=""), None, ["demo.com"], 2, 2, validate=ok_validate, head=ok_head
     )
     assert out.publish is False
+
+
+def test_prerelease_numbers_order_ascending():
+    assert compare_versions("1.0-alpha5", "1.0-alpha6") < 0
+
+
+def test_prerelease_marker_ranks():
+    assert compare_versions("1.0-beta", "1.0-alpha") > 0
+
+
+def test_rc_is_lower_than_release():
+    assert compare_versions("1.0-rc1", "1.0") < 0
+
+
+def test_padded_numeric_versions_are_equal():
+    assert compare_versions("1.2.0", "1.2") == 0
+
+
+def test_uncomparable_versions_raise():
+    with pytest.raises(ValueError):
+        compare_versions("build-latest", "2026.11")

@@ -50,9 +50,11 @@ def evaluate(
         reasons.append("G7 missing evidence quote")
         return GateOutcome(False, "stale", "landing", reasons)
 
+    if hits < required_hits:
+        reasons.append(f"G6 needs {required_hits} consecutive hits, have {hits}")
+        return GateOutcome(False, "landing", "landing", reasons)
+
     if candidate.version is None:
-        if candidate.confidence < 0.0:
-            reasons.append("G5 invalid confidence")
         return GateOutcome(True, "landing", "landing", reasons + ["G5 no version found"])
 
     if previous_version:
@@ -65,10 +67,6 @@ def evaluate(
             reasons.append(f"G5 version regression {previous_version} -> {candidate.version}")
             return GateOutcome(False, "stale", "landing", reasons)
 
-    if hits < required_hits:
-        reasons.append(f"G6 needs {required_hits} consecutive hits, have {hits}")
-        return GateOutcome(False, "landing", "landing", reasons)
-
     if candidate.download_url:
         try:
             info = head(candidate.download_url, official_hosts)
@@ -76,7 +74,7 @@ def evaluate(
             reasons.append(f"G4 head failed: {exc}")
             return GateOutcome(True, "landing", "landing", reasons)
         content_type = (info.content_type or "").lower()
-        if content_type in ALLOWED_CONTENT_TYPES or content_type == "":
+        if content_type in ALLOWED_CONTENT_TYPES:
             download_type = "direct"
             reasons.append("G4 direct file ok")
         else:
