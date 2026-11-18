@@ -3,7 +3,7 @@ from __future__ import annotations
 import ipaddress
 import socket
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 import httpx
 
@@ -22,14 +22,25 @@ BLOCKED_NETWORKS = [
         "169.254.0.0/16",
         "172.16.0.0/12",
         "192.168.0.0/16",
+        "198.18.0.0/15",
+        "192.0.2.0/24",
+        "198.51.100.0/24",
+        "203.0.113.0/24",
         "224.0.0.0/4",
         "240.0.0.0/4",
+        "::/128",
         "::1/128",
+        "::ffff:0:0/96",
+        "64:ff9b::/96",
+        "2002::/16",
         "fc00::/7",
         "fe80::/10",
         "ff00::/8",
     )
 ]
+
+REDIRECT_STATUSES = (301, 302, 303, 307, 308)
+MAX_REDIRECTS = 5
 
 
 def host_allowed(host: str, allowed_hosts: list[str]) -> bool:
@@ -41,15 +52,52 @@ def host_allowed(host: str, allowed_hosts: list[str]) -> bool:
     return False
 
 
-def validate_url(url: str, allowed_hosts: list[str], resolver=socket.getaddrinfo) -> str:
-    parts = urlsplit(url)
+def _normalize_address(addr: ipaddress.IPv4Address | ipaddress.IPv6Address):
+    mapped = getattr(addr, "ipv4_mapped", None)
+    return mapped if mapped is not None else addr
+
+
+def _is_blocked(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    candidates = [addr, _normalize_address(addr)]
+    return any(candidate in network for candidate in candidates for network in BLOCKED_NETWORKS)
+
+
+def _resolve_public(
+    host: str, port: int | None, resolver
+) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+    try:
+        infos = resolver(host, port or 443, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise UrlRejected(f"dns failure: {host}") from exc
+    if not infos:
+        raise UrlRejected(f"no addresses: {host}")
+    addresses = []
+    for info in infos:
+        try:
+            addr = ipaddress.ip_address(info[4][0])
+        except ValueError as exc:
+            raise UrlRejected(f"invalid address: {info[4][0]}") from exc
+        if _is_blocked(addr):
+            raise UrlRejected(f"private address: {addr}")
+        addresses.append(_normalize_address(addr))
+    return addresses
+
+
+def _validated(
+    url: str, allowed_hosts: list[str], resolver
+) -> tuple[SplitResult, str, int | None, list]:
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+        host = parts.hostname
+    except ValueError as exc:
+        raise UrlRejected(f"invalid url: {url!r}") from exc
     if parts.scheme != "https":
         raise UrlRejected(f"scheme not allowed: {parts.scheme}")
     if parts.username or parts.password:
         raise UrlRejected("userinfo not allowed")
-    if parts.port not in (None, 443):
-        raise UrlRejected(f"port not allowed: {parts.port}")
-    host = parts.hostname
+    if port not in (None, 443):
+        raise UrlRejected(f"port not allowed: {port}")
     if not host:
         raise UrlRejected("missing host")
     try:
@@ -60,17 +108,25 @@ def validate_url(url: str, allowed_hosts: list[str], resolver=socket.getaddrinfo
         raise UrlRejected("ip literal not allowed")
     if not host_allowed(host, allowed_hosts):
         raise UrlRejected(f"host not allowed: {host}")
-    try:
-        infos = resolver(host, parts.port or 443, type=socket.SOCK_STREAM)
-    except OSError as exc:
-        raise UrlRejected(f"dns failure: {host}") from exc
-    if not infos:
-        raise UrlRejected(f"no addresses: {host}")
-    for info in infos:
-        addr = ipaddress.ip_address(info[4][0])
-        if any(addr in net for net in BLOCKED_NETWORKS):
-            raise UrlRejected(f"private address: {addr}")
+    addresses = _resolve_public(host, port, resolver)
+    return parts, host, port, addresses
+
+
+def validate_url(url: str, allowed_hosts: list[str], resolver=socket.getaddrinfo) -> str:
+    _validated(url, allowed_hosts, resolver)
     return url
+
+
+def pin_url(
+    url: str, allowed_hosts: list[str], resolver=socket.getaddrinfo
+) -> tuple[str, dict[str, str], dict[str, str]]:
+    _, host, port, addresses = _validated(url, allowed_hosts, resolver)
+    host_header = host if port in (None, 443) else f"{host}:{port}"
+    try:
+        pinned = str(httpx.URL(url).copy_with(host=str(addresses[0])))
+    except httpx.InvalidURL as exc:
+        raise UrlRejected(f"invalid url: {url!r}") from exc
+    return pinned, {"host": host_header}, {"sni_hostname": host}
 
 
 @dataclass
@@ -86,27 +142,49 @@ def head_check(
     resolver=socket.getaddrinfo,
     client_factory=httpx.Client,
 ) -> HeadInfo:
-    current = validate_url(url, allowed_hosts, resolver)
+    current = url
     client = client_factory()
+    redirects = 0
     try:
-        for _ in range(5):
-            resp = client.request("HEAD", current, follow_redirects=False, timeout=20)
-            if resp.status_code in (301, 302, 303, 307, 308):
+        while True:
+            pinned, headers, extensions = pin_url(current, allowed_hosts, resolver)
+            try:
+                resp = client.request(
+                    "HEAD",
+                    pinned,
+                    headers=headers,
+                    extensions=extensions,
+                    follow_redirects=False,
+                    timeout=20,
+                )
+            except (httpx.HTTPError, httpx.InvalidURL) as exc:
+                raise UrlRejected(f"request failed: {exc}") from exc
+            if resp.status_code in REDIRECT_STATUSES:
+                if redirects >= MAX_REDIRECTS:
+                    raise UrlRejected("too many redirects")
                 location = resp.headers.get("location")
                 if not location:
                     raise UrlRejected("redirect without location")
-                current = validate_url(
-                    str(httpx.URL(current).join(location)), allowed_hosts, resolver
-                )
+                try:
+                    next_url = str(httpx.URL(current).join(location))
+                except httpx.InvalidURL as exc:
+                    raise UrlRejected(f"invalid redirect: {location}") from exc
+                current = validate_url(next_url, allowed_hosts, resolver)
+                redirects += 1
                 continue
             if resp.status_code != 200:
                 raise UrlRejected(f"head status {resp.status_code}")
             length = resp.headers.get("content-length")
+            content_length = None
+            if length:
+                try:
+                    content_length = int(length)
+                except ValueError as exc:
+                    raise UrlRejected(f"invalid content-length: {length}") from exc
             return HeadInfo(
                 content_type=resp.headers.get("content-type", "").split(";")[0].strip(),
-                content_length=int(length) if length else None,
+                content_length=content_length,
                 final_url=current,
             )
-        raise UrlRejected("too many redirects")
     finally:
         client.close()
