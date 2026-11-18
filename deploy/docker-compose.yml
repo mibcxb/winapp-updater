@@ -35,5 +35,40 @@ services:
     ports:
       - "8080:80"
 
+  worker:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    command: ["python", "-m", "app.worker"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://app:app@db:5432/app
+      STORAGE_ROOT: /data/public
+      EVIDENCE_DIR: /data/evidence
+      SIGNING_KEY_B64: ${SIGNING_KEY_B64:-}
+      SIGNING_KEY_ID: ${SIGNING_KEY_ID:-dev}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      SEARCH_PROVIDER: ${SEARCH_PROVIDER:-bing}
+      SEARCH_API_KEY: ${SEARCH_API_KEY:-}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-dev-token}
+    volumes:
+      - ../build/public:/data/public
+      - ../build/evidence:/data/evidence
+    depends_on:
+      db:
+        condition: service_healthy
+
+  scheduler:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    command: ["python", "-m", "app.scheduler"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://app:app@db:5432/app
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   dbdata:

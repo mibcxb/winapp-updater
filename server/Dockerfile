@@ -4,6 +4,10 @@ WORKDIR /srv
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY server/pyproject.toml ./
 COPY server/app ./app
+COPY shared/schema ./shared/schema
+COPY server/seeds ./seeds
+COPY server/overrides ./overrides
+ENV SCHEMA_DIR=/srv/shared/schema
 RUN pip install --no-cache-dir .
 EXPOSE 8000
 CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]

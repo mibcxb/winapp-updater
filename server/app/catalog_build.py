@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -14,7 +15,9 @@ from nacl.signing import SigningKey
 
 from app.sign import sign_document
 
-SCHEMA_DIR = Path(__file__).resolve().parents[2] / "shared" / "schema"
+SCHEMA_DIR = Path(
+    os.environ.get("SCHEMA_DIR") or (Path(__file__).resolve().parents[2] / "shared" / "schema")
+)
 ALLOWED_ARCHES = {"x64", "x86", "arm64", "any"}
 ALLOWED_KINDS = {"exe", "msi"}
 SEED_FIELDS = {
