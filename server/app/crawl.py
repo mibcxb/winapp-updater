@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import ipaddress
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -12,7 +13,7 @@ from urllib.robotparser import RobotFileParser
 
 import httpx
 
-from app.urlguard import MAX_REDIRECTS, UrlRejected, validate_url
+from app.urlguard import MAX_REDIRECTS, REDIRECT_STATUSES, UrlRejected, validate_url
 
 MAX_TEXT_CHARS = 12000
 MAX_HTML_CHARS = 500_000
@@ -85,6 +86,49 @@ def _guard_navigation(
     return document_requests + 1
 
 
+def _request_host(url: str) -> str:
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+        host = parts.hostname
+    except ValueError as exc:
+        raise UrlRejected(f"invalid url: {url!r}") from exc
+    if parts.scheme != "https":
+        raise UrlRejected(f"scheme not allowed: {parts.scheme}")
+    if parts.username or parts.password:
+        raise UrlRejected("userinfo not allowed")
+    if port not in (None, 443):
+        raise UrlRejected(f"port not allowed: {port}")
+    if not host:
+        raise UrlRejected("missing host")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        raise UrlRejected("ip literal not allowed")
+    return host
+
+
+def _guard_request(
+    url: str,
+    validated_hosts: set[str],
+    validator: Callable[[str, list[str]], str] | None = None,
+) -> str:
+    validator = validator or validate_url
+    host = _request_host(url)
+    if host not in validated_hosts:
+        validator(url, [host])
+        validated_hosts.add(host)
+    return host
+
+
+def _guard_robots_hop(url: str, validator: Callable[[str, list[str]], str] | None = None) -> str:
+    validator = validator or validate_url
+    host = _request_host(url)
+    return validator(url, [host])
+
+
 class PlaywrightCrawler:
     def __init__(self, rate_limiter: DomainRateLimiter, screenshot_dir: Path):
         self.rate_limiter = rate_limiter
@@ -92,26 +136,48 @@ class PlaywrightCrawler:
         self.screenshot_dir.mkdir(parents=True, exist_ok=True)
         self._robots: dict[str, RobotFileParser | None] = {}
 
+    def _fetch_robots(self, origin: str) -> RobotFileParser | None:
+        current = f"{origin}/robots.txt"
+        redirects = 0
+        while True:
+            try:
+                response = httpx.get(
+                    current,
+                    headers={"User-Agent": BOT_USER_AGENT},
+                    follow_redirects=False,
+                    timeout=10,
+                )
+            except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError):
+                return None
+            if response.status_code in REDIRECT_STATUSES:
+                if redirects >= MAX_REDIRECTS:
+                    return None
+                location = response.headers.get("location")
+                if not location:
+                    return None
+                try:
+                    next_url = str(httpx.URL(current).join(location))
+                except httpx.InvalidURL:
+                    return None
+                try:
+                    next_url = _guard_robots_hop(next_url)
+                except UrlRejected:
+                    return None
+                current = next_url
+                redirects += 1
+                continue
+            if 200 <= response.status_code < 300:
+                parser = RobotFileParser()
+                parser.parse(response.text.splitlines())
+                return parser
+            return None
+
     def _check_robots(self, url: str) -> None:
         parts = urlsplit(url)
         origin = f"{parts.scheme}://{parts.netloc}"
         if origin not in self._robots:
             validate_url(origin, [parts.hostname or ""])
-            parser = RobotFileParser()
-            try:
-                response = httpx.get(
-                    f"{origin}/robots.txt",
-                    headers={"User-Agent": BOT_USER_AGENT},
-                    follow_redirects=True,
-                    timeout=10,
-                )
-                if 200 <= response.status_code < 300:
-                    parser.parse(response.text.splitlines())
-                else:
-                    parser = None
-            except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError):
-                parser = None
-            self._robots[origin] = parser
+            self._robots[origin] = self._fetch_robots(origin)
         parser = self._robots[origin]
         if parser is not None and not parser.can_fetch(BOT_NAME, url):
             raise RobotsDisallowed(f"robots.txt disallows {url}")
@@ -133,18 +199,23 @@ class PlaywrightCrawler:
                     extra_http_headers={"Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"},
                 )
                 document_requests = 0
+                validated_hosts: set[str] = set()
 
                 def _on_route(route) -> None:
                     nonlocal document_requests
                     request = route.request
-                    if request.resource_type == "document":
-                        try:
+                    try:
+                        if request.resource_type == "document":
                             document_requests = _guard_navigation(
                                 request.url, host, document_requests
                             )
-                        except UrlRejected:
-                            route.abort()
-                            return
+                        else:
+                            # DNS rebinding after this validation is a residual risk:
+                            # Playwright cannot pin Chromium's DNS without extra machinery.
+                            _guard_request(request.url, validated_hosts)
+                    except UrlRejected:
+                        route.abort()
+                        return
                     route.continue_()
 
                 page.route("**/*", _on_route)

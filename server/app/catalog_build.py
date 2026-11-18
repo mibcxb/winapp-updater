@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 import tldextract
 import yaml
-from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 from nacl.signing import SigningKey
 
 from app.sign import sign_document
@@ -242,6 +242,28 @@ def validate_catalog_files(files: dict[str, bytes]) -> None:
     for name, data in files.items():
         schema = index_schema if name == "index.json" else shard_schema
         Draft202012Validator(schema, format_checker=checker).validate(json.loads(data))
+
+
+_APP_VALIDATOR: Draft202012Validator | None = None
+
+
+def _app_validator() -> Draft202012Validator:
+    global _APP_VALIDATOR
+    if _APP_VALIDATOR is None:
+        shard_schema = _load_schema("catalog-shard.schema.json")
+        _APP_VALIDATOR = Draft202012Validator(
+            {"$ref": "#/$defs/app", "$defs": shard_schema["$defs"]},
+            format_checker=FormatChecker(),
+        )
+    return _APP_VALIDATOR
+
+
+def entry_is_valid(entry: dict) -> bool:
+    try:
+        _app_validator().validate(entry)
+    except ValidationError:
+        return False
+    return True
 
 
 def build_catalog_files(

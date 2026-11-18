@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from urllib.parse import urljoin, urlsplit
 
 from app.crawl import Crawler, Link, Page
@@ -120,9 +121,15 @@ def extract_release(app: dict, site_url: str, crawler: Crawler, llm: LlmClient) 
         confidence = 0.0
     confidence = float(confidence)
     release_date = data.get("release_date")
-    release_date = release_date if isinstance(release_date, str) and release_date else None
+    if isinstance(release_date, str) and release_date:
+        try:
+            date.fromisoformat(release_date)
+        except ValueError:
+            release_date = None
+    else:
+        release_date = None
     arch = data.get("arch")
-    arch = arch if isinstance(arch, str) and arch else None
+    arch = arch if isinstance(arch, str) and arch in {"x64", "x86", "arm64"} else None
     return Candidate(
         version=version,
         release_date=release_date,

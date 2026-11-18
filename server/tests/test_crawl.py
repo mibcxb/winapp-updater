@@ -10,6 +10,8 @@ from app.crawl import (
     PlaywrightCrawler,
     RobotsDisallowed,
     _guard_navigation,
+    _guard_request,
+    _guard_robots_hop,
     same_host,
 )
 from app.urlguard import MAX_REDIRECTS, UrlRejected
@@ -86,6 +88,66 @@ def test_guard_navigation_caps_redirects():
     assert seen == MAX_REDIRECTS + 1
     with pytest.raises(UrlRejected):
         _guard_navigation("https://example.com/", "example.com", seen, validator=validator)
+
+
+def _allow(url, hosts):
+    return url
+
+
+def test_guard_request_rejects_unsafe_subresources():
+    with pytest.raises(UrlRejected):
+        _guard_request("http://example.com/logo.png", set(), validator=_allow)
+    with pytest.raises(UrlRejected):
+        _guard_request("https://127.0.0.1/logo.png", set(), validator=_allow)
+
+
+def test_guard_request_allows_https_and_caches_host_validation():
+    calls = []
+
+    def validator(url, hosts):
+        calls.append((url, hosts))
+        return url
+
+    seen: set[str] = set()
+    first = _guard_request("https://cdn.example.com/a.png", seen, validator=validator)
+    second = _guard_request("https://cdn.example.com/b.png", seen, validator=validator)
+    assert first == second == "cdn.example.com"
+    assert calls == [("https://cdn.example.com/a.png", ["cdn.example.com"])]
+
+
+def test_guard_robots_hop_rejects_ip_literal_and_private_hosts():
+    with pytest.raises(UrlRejected):
+        _guard_robots_hop("https://127.0.0.1/robots.txt")
+
+    def reject_private(url, hosts):
+        raise UrlRejected("private address")
+
+    with pytest.raises(UrlRejected):
+        _guard_robots_hop("https://internal.example/robots.txt", validator=reject_private)
+
+
+def test_guard_robots_hop_allows_public_https():
+    url = "https://example.com/robots.txt"
+    assert _guard_robots_hop(url, validator=_allow) == url
+
+
+def test_robots_fetch_stops_after_five_redirects(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_get(url, **kwargs):
+        calls.append(url)
+        return SimpleNamespace(
+            status_code=302,
+            headers={"location": f"https://example.com/robots-{len(calls)}"},
+        )
+
+    monkeypatch.setattr("app.crawl.httpx.get", fake_get)
+    monkeypatch.setattr("app.crawl.validate_url", _allow)
+    crawler = PlaywrightCrawler(DomainRateLimiter(interval_s=0), tmp_path)
+
+    crawler._check_robots("https://example.com/")
+    assert crawler._robots["https://example.com"] is None
+    assert len(calls) == 6
 
 
 def test_same_host_compares_hostnames():

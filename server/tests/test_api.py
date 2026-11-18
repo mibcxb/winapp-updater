@@ -1,4 +1,5 @@
 import base64
+import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -75,6 +76,69 @@ def test_override_roundtrip(client):
     assert detail["override"]["note"] == "manual"
     assert detail["history"] == []
     assert client.delete("/api/apps/demo/app/override", headers=h).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("patch", "note"),
+    [
+        ({"status": "landing"}, ""),
+        ({"unexpected": True}, "manual"),
+        ({"official_site": "http://demo.com/"}, "manual"),
+        ({"official_site": "https://evil.com/"}, "manual"),
+        ({"download_page": "http://demo.com/download"}, "manual"),
+        ({"fallback_url": "https://evil.com/"}, "manual"),
+        ({"download": {"url": "https://evil.com/a.exe"}}, "manual"),
+        ({"allowed_hosts": []}, "manual"),
+        ({"allowed_hosts": ["evil.com"]}, "manual"),
+        ({"allowed_hosts": ["demo.com.evil.com"]}, "manual"),
+        ({"status": "bogus"}, "manual"),
+        ({"download": "landing"}, "manual"),
+        ({"download": {"type": "unavailable"}}, "manual"),
+    ],
+)
+def test_override_validation_rejects_invalid_patch(client, patch, note):
+    resp = client.put(
+        "/api/apps/demo/app/override",
+        headers={"X-Admin-Token": "secret"},
+        json={"patch": patch, "note": note},
+    )
+    assert resp.status_code == 400
+
+
+def test_override_deep_merges_into_published_entry(client, tmp_path):
+    h = {"X-Admin-Token": "secret"}
+    resp = client.put(
+        "/api/apps/demo/app/override",
+        headers=h,
+        json={
+            "patch": {
+                "display_name": "Demo Override",
+                "allowed_hosts": ["dl.demo.com"],
+                "download": {"type": "landing", "install_args": "/S"},
+                "latest": {"version": "8.8", "consecutive_hits": 4},
+                "latest_version": "9.9",
+                "match": {"exe_names": ["new.exe"]},
+            },
+            "note": "manual",
+        },
+    )
+    assert resp.status_code == 200
+    assert client.post("/api/publish", headers=h).status_code == 200
+
+    apps = [
+        app
+        for path in (tmp_path / "current").glob("shard-*.json")
+        for app in json.loads(path.read_text(encoding="utf-8"))["apps"]
+    ]
+    entry = next(app for app in apps if app["key"] == "demo/app")
+    assert entry["display_name"] == "Demo Override"
+    assert entry["allowed_hosts"] == ["dl.demo.com"]
+    assert entry["download"]["type"] == "landing"
+    assert entry["download"]["install_args"] == "/S"
+    assert entry["latest"]["version"] == "9.9"
+    assert entry["latest"]["consecutive_hits"] == 4
+    assert entry["match"]["exe_names"] == ["new.exe"]
+    assert entry["match"]["publisher_names"] == ["Demo Inc."]
 
 
 def test_publish_endpoint_writes_signed_catalog(client, tmp_path):

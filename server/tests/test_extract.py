@@ -258,6 +258,38 @@ def test_release_date_and_arch_require_strings():
     assert cand.arch is None
 
 
+def test_release_date_must_be_iso_date_and_arch_must_be_known():
+    page = Page(url="https://demo.com/", html="", text="最新版本 1.0", links=[])
+    crawler = FakeCrawler({page.url: page})
+
+    def run(release_date, arch):
+        return extract_release(
+            APP,
+            page.url,
+            crawler,
+            FakeLlm(
+                [
+                    {
+                        "version": "1.0",
+                        "download_url": None,
+                        "confidence": 0.5,
+                        "evidence_quote": "1.0",
+                        "release_date": release_date,
+                        "arch": arch,
+                    }
+                ]
+            ),
+        )
+
+    valid = run("2026-11-12", "arm64")
+    assert valid.release_date == "2026-11-12"
+    assert valid.arch == "arm64"
+
+    invalid = run("2026/11/12", "amd64")
+    assert invalid.release_date is None
+    assert invalid.arch is None
+
+
 def test_kind_inferred_from_msi_url():
     page = Page(
         url="https://demo.com/download/",

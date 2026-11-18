@@ -4,12 +4,15 @@ import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 
+import structlog
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.catalog_build import build_catalog_files
+from app.catalog_build import build_catalog_files, entry_is_valid
 from app.models import AppRow, OverrideRow, PublishRunRow, ReleaseRow
 from app.releases import entry_from_rows
+
+logger = structlog.get_logger("publish")
 
 
 class LocalStorage:
@@ -51,15 +54,28 @@ def publish_catalog(
     now = now or datetime.now(UTC)
     version = now.strftime("%Y%m%dT%H%M%SZ")
     entries = []
-    for app in session.scalars(select(AppRow).where(AppRow.status.in_(("active", "landing")))):
+    for app in session.scalars(
+        select(AppRow).where(AppRow.status.in_(("active", "landing", "stale")))
+    ):
         release = session.scalar(
             select(ReleaseRow)
-            .where(ReleaseRow.key == app.key)
+            .where(ReleaseRow.key == app.key, ReleaseRow.published.is_(True))
             .order_by(ReleaseRow.id.desc())
             .limit(1)
         )
+        if release is None:
+            has_any_release = (
+                session.scalar(select(ReleaseRow.id).where(ReleaseRow.key == app.key).limit(1))
+                is not None
+            )
+            if has_any_release or app.status not in ("active", "landing"):
+                continue
         override = session.get(OverrideRow, app.key)
-        entries.append(entry_from_rows(app, release, override))
+        entry = entry_from_rows(app, release, override)
+        if not entry_is_valid(entry):
+            logger.warning("catalog.entry_invalid", app_key=app.key)
+            continue
+        entries.append(entry)
     files = build_catalog_files(entries, signing_key, key_id, now)
     storage.publish(files, version)
     session.add(

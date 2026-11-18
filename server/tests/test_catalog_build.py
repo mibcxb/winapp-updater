@@ -11,6 +11,7 @@ from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 
 from app.catalog_build import (
     build_catalog_files,
+    entry_is_valid,
     load_seed_entries,
     normalize_entry,
     registrable_domain,
@@ -93,6 +94,14 @@ def test_catalog_files_match_schemas():
     )
     Draft202012Validator(index_schema).validate(json.loads(files["index.json"]))
     Draft202012Validator(shard_schema).validate(json.loads(files[shard_filename("google/chrome")]))
+
+
+def test_entry_is_valid_checks_single_app_schema():
+    entry = _entry("google/chrome", "Google Chrome", "https://www.google.com/chrome/")
+    assert entry_is_valid(entry) is True
+
+    invalid = {**entry, "allowed_hosts": []}
+    assert entry_is_valid(invalid) is False
 
 
 def test_seed_file_has_required_fields():

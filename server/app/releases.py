@@ -50,6 +50,15 @@ def _download_dict(candidate: Candidate, download_type: str | None = None) -> di
     }
 
 
+def _deep_merge(target: dict, patch: dict) -> None:
+    for field, value in patch.items():
+        current = target.get(field)
+        if isinstance(current, dict) and isinstance(value, dict):
+            _deep_merge(current, value)
+        else:
+            target[field] = value
+
+
 def entry_from_rows(app: AppRow, release: ReleaseRow | None, override: OverrideRow | None) -> dict:
     site = app.official_site or ""
     entry = {
@@ -85,7 +94,18 @@ def entry_from_rows(app: AppRow, release: ReleaseRow | None, override: OverrideR
         "updated_at": utcnow().isoformat().replace("+00:00", "Z"),
     }
     if override:
-        for field, value in override.patch.items():
-            if field in entry:
+        patch = override.patch or {}
+        for field, value in patch.items():
+            if field == "latest_version":
+                continue
+            if field in ("download", "latest", "match") and isinstance(value, dict):
+                target = entry.setdefault(field, {})
+                if isinstance(target, dict):
+                    _deep_merge(target, value)
+                else:
+                    entry[field] = value
+            elif field in entry:
                 entry[field] = value
+        if "latest_version" in patch:
+            entry.setdefault("latest", {})["version"] = patch["latest_version"]
     return entry

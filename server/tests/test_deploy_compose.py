@@ -1,0 +1,38 @@
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_compose_is_valid_and_wires_init_and_runtime_services():
+    compose = yaml.safe_load((ROOT / "deploy" / "docker-compose.yml").read_text(encoding="utf-8"))
+    services = compose["services"]
+
+    init = services["init"]
+    command = " ".join(init["command"])
+    assert "app.db" in command
+    assert "init_db" in command
+    assert init["depends_on"]["db"]["condition"] == "service_healthy"
+
+    for name in ("api", "worker", "scheduler"):
+        service = services[name]
+        assert service["depends_on"]["init"]["condition"] == "service_completed_successfully"
+        assert service["depends_on"]["db"]["condition"] == "service_healthy"
+        assert service["restart"] == "unless-stopped"
+
+    assert services["worker"]["shm_size"] == "1gb"
+
+    api_env = services["api"]["environment"]
+    for key in (
+        "ADMIN_TOKEN",
+        "SIGNING_KEY_B64",
+        "SIGNING_KEY_ID",
+        "STORAGE_ROOT",
+        "PUBLIC_BASE_URL",
+    ):
+        assert key in api_env
+    assert api_env["STORAGE_ROOT"] == "/srv/build/public"
+    assert any(
+        "../build/public:/srv/build/public" in volume for volume in services["api"]["volumes"]
+    )

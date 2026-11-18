@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
+from datetime import timedelta
 from urllib.parse import urlsplit
 
 import structlog
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.catalog_build import registrable_domain
@@ -13,11 +16,13 @@ from app.extract import extract_release
 from app.gates import evaluate
 from app.jobs import claim, complete, fail
 from app.llm import LlmClient
-from app.models import AppRow, JobRow, ReleaseRow, utcnow
+from app.models import AppRow, JobRow, OverrideRow, ReleaseRow, utcnow
 from app.publish import LocalStorage, publish_catalog
 from app.releases import upsert_release
 from app.search import SearchProvider
 from app.urlguard import UrlRejected, head_check, validate_url
+
+logger = structlog.get_logger("pipeline")
 
 
 @dataclass
@@ -36,8 +41,10 @@ class Deps:
 
 
 def _refresh_app(session: Session, app: AppRow, deps: Deps) -> None:
+    override = session.get(OverrideRow, app.key)
+    patch = (override.patch or {}) if override else {}
     known = {d for d in app.official_hosts}
-    site = app.official_site
+    site = patch.get("official_site") or app.official_site
     discovered = False
     if not site:
         site, _scored = discover(
@@ -71,58 +78,83 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps) -> None:
         app.official_hosts = [registrable_domain(urlsplit(site).hostname or "")]
         app.status = "landing"
 
-    try:
-        deps.validate_url(site, [urlsplit(site).hostname or ""])
-    except UrlRejected:
-        app.status = "unresolved"
-        app.last_run_at = utcnow()
-        session.commit()
-        return
-
     candidate = extract_release(
         {"display_name": app.display_name, "key": app.key, "aliases": app.aliases},
         site,
         deps.crawler,
         deps.llm,
     )
-    release = (
-        session.query(ReleaseRow)
-        .filter(ReleaseRow.key == app.key)
+    previous_published = session.scalar(
+        select(ReleaseRow)
+        .where(ReleaseRow.key == app.key, ReleaseRow.published.is_(True))
         .order_by(ReleaseRow.id.desc())
-        .first()
+        .limit(1)
     )
-    hits = (release.consecutive_hits + 1) if release and release.version == candidate.version else 1
+    latest_any = session.scalar(
+        select(ReleaseRow).where(ReleaseRow.key == app.key).order_by(ReleaseRow.id.desc()).limit(1)
+    )
+    hits = (
+        latest_any.consecutive_hits + 1
+        if latest_any and latest_any.version == candidate.version
+        else 1
+    )
     outcome = evaluate(
         candidate,
-        release.version if release else None,
+        previous_published.version if previous_published else None,
         app.official_hosts,
         deps.required_hits,
         hits,
         validate=deps.validate_url,
         head=deps.head_check,
     )
-    upsert_release(session, app.key, candidate, download_type=outcome.download_type)
-    app.status = outcome.status
+    status = patch["status"] if patch.get("status") else outcome.status
     app.last_run_at = utcnow()
     app.fail_streak = 0
+
+    if not outcome.persist:
+        app.status = status
+        session.commit()
+        return
+
+    row = upsert_release(session, app.key, candidate, download_type=outcome.download_type)
+    if outcome.publish:
+        row.published = True
+    app.status = status
     session.commit()
     if outcome.publish:
-        publish_catalog(session, deps.signing_key, deps.key_id, deps.storage)
+        version = publish_catalog(session, deps.signing_key, deps.key_id, deps.storage)
+        logger.info("catalog.published", catalog_version=version, app_key=app.key)
 
 
 def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
     structlog.contextvars.bind_contextvars(job_id=job.id, app_key=job.key)
+    started = time.monotonic()
+    logger.info("job.start", job_id=job.id, job_type=job.type, app_key=job.key)
     try:
         if job.type in ("refresh_app", "discover_site", "extract_release"):
             app = session.get(AppRow, job.key)
             if app is not None:
                 _refresh_app(session, app, deps)
+        elif job.type == "expire_stale":
+            cutoff = utcnow() - timedelta(days=7)
+            rows = session.scalars(
+                select(AppRow).where(
+                    AppRow.status.in_(("active", "landing")),
+                    AppRow.last_run_at < cutoff,
+                )
+            ).all()
+            for row in rows:
+                row.status = "stale"
+            session.commit()
         elif job.type == "publish":
-            publish_catalog(session, deps.signing_key, deps.key_id, deps.storage)
+            version = publish_catalog(session, deps.signing_key, deps.key_id, deps.storage)
+            logger.info("catalog.published", catalog_version=version, app_key=job.key)
         else:
             raise ValueError(f"unknown job type: {job.type}")
     except RobotsDisallowed:
+        logger.info("job.robots_disallowed", job_id=job.id)
         complete(session, job.id)
+        logger.info("job.complete", duration_ms=round((time.monotonic() - started) * 1000, 2))
     except Exception as exc:  # noqa: BLE001
         app = session.get(AppRow, job.key)
         if app is not None:
@@ -130,9 +162,11 @@ def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
             if app.fail_streak >= 5:
                 app.status = "stale"
             session.commit()
+        logger.warning("job.failed", error=str(exc), job_id=job.id)
         fail(session, job.id, str(exc))
     else:
         complete(session, job.id)
+        logger.info("job.complete", duration_ms=round((time.monotonic() - started) * 1000, 2))
     finally:
         structlog.contextvars.clear_contextvars()
 

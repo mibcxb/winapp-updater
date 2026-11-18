@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.models import JobRow, utcnow
 
 ACTIVE = ("queued", "running")
+MAX_ATTEMPTS = 5
 
 
 def backoff_seconds(fail_streak: int) -> int:
@@ -85,10 +86,10 @@ def fail(session: Session, job_id: int, error: str) -> int:
     if job is None:
         return 0
     job.attempts += 1
-    job.status = "queued"  # 重新入队，由 run_after 实现指数退避
     job.error = error[:2000]
     job.locked_by = None
     job.locked_at = None
     job.run_after = datetime.now(UTC) + timedelta(seconds=backoff_seconds(job.attempts - 1))
+    job.status = "failed" if job.attempts >= MAX_ATTEMPTS else "queued"
     session.commit()
     return backoff_seconds(job.attempts - 1)

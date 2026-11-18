@@ -54,6 +54,7 @@ def seed_app(session, with_release=True):
             ),
         )
         rel.consecutive_hits = 2
+        rel.published = True
         session.commit()
 
 
@@ -107,6 +108,46 @@ def test_release_retention_keeps_latest(tmp_path):
     for i in range(4):
         storage.publish({"index.json": b"{}"}, f"v{i}")
     assert storage.list_releases() == ["v2", "v3"]
+
+
+def test_publish_skips_invalid_entries(tmp_path):
+    session = make_session()
+    seed_app(session)
+    session.add(
+        AppRow(
+            key="bad/app",
+            display_name="Bad",
+            aliases=[],
+            publisher_names=[],
+            product_names=[],
+            exe_names=[],
+            official_site="",
+            official_hosts=[],
+            download_page=None,
+            status="active",
+            tier="normal",
+            next_run_at=datetime.now(UTC),
+            fail_streak=0,
+        )
+    )
+    session.commit()
+
+    publish_catalog(
+        session,
+        derive_test_key(),
+        "test-2026-11",
+        LocalStorage(tmp_path, keep=5),
+        now=datetime(2026, 11, 18, 8, 0, tzinfo=UTC),
+    )
+
+    index = json.loads((tmp_path / "current" / "index.json").read_text(encoding="utf-8"))
+    assert index["stats"]["apps"] == 1
+    keys = [
+        app["key"]
+        for path in (tmp_path / "current").glob("shard-*.json")
+        for app in json.loads(path.read_text(encoding="utf-8"))["apps"]
+    ]
+    assert keys == ["demo/app"]
 
 
 def test_upsert_release_honors_explicit_download_type():

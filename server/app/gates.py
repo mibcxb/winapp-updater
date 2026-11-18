@@ -20,6 +20,7 @@ class GateOutcome:
     status: str
     download_type: str
     reasons: list[str] = field(default_factory=list)
+    persist: bool = True
 
 
 def evaluate(
@@ -38,17 +39,17 @@ def evaluate(
         validate(candidate.source_url, official_hosts)
     except UrlRejected as exc:
         reasons.append(f"G1 source host: {exc}")
-        return GateOutcome(False, "stale", "landing", reasons)
+        return GateOutcome(False, "stale", "landing", reasons, persist=False)
     if candidate.download_url:
         try:
             validate(candidate.download_url, official_hosts)
         except UrlRejected as exc:
             reasons.append(f"G1/G3 download url: {exc}")
-            return GateOutcome(False, "stale", "landing", reasons)
+            return GateOutcome(False, "stale", "landing", reasons, persist=False)
 
     if not candidate.evidence_quote:
         reasons.append("G7 missing evidence quote")
-        return GateOutcome(False, "stale", "landing", reasons)
+        return GateOutcome(False, "stale", "landing", reasons, persist=False)
 
     if candidate.version is None:
         if hits < required_hits:
@@ -61,10 +62,10 @@ def evaluate(
             regression = compare_versions(candidate.version, previous_version) < 0
         except ValueError:
             reasons.append(f"G5 uncomparable {previous_version} vs {candidate.version}")
-            return GateOutcome(False, "stale", "landing", reasons)
+            return GateOutcome(False, "stale", "landing", reasons, persist=False)
         if regression:
             reasons.append(f"G5 version regression {previous_version} -> {candidate.version}")
-            return GateOutcome(False, "stale", "landing", reasons)
+            return GateOutcome(False, "stale", "landing", reasons, persist=False)
 
     if hits < required_hits:
         reasons.append(f"G6 needs {required_hits} consecutive hits, have {hits}")

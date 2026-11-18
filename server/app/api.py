@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import binascii
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
@@ -9,11 +10,80 @@ from sqlalchemy.orm import Session
 
 from app.jobs import enqueue
 from app.models import AppRow, AuditRow, EvidenceRow, JobRow, OverrideRow, PublishRunRow, ReleaseRow
+from app.urlguard import host_allowed
+
+OVERRIDE_FIELDS = {
+    "display_name",
+    "aliases",
+    "match",
+    "official_site",
+    "download_page",
+    "fallback_url",
+    "allowed_hosts",
+    "status",
+    "download",
+    "latest",
+    "latest_version",
+}
+OVERRIDE_STATUSES = {"active", "landing", "stale", "unresolved"}
+DOWNLOAD_TYPES = {"direct", "landing"}
 
 
 class OverrideBody(BaseModel):
     patch: dict
     note: str = ""
+
+
+def _bad_override(detail: str) -> None:
+    raise HTTPException(400, detail)
+
+
+def _validate_override_url(value: object, field: str, app: AppRow) -> None:
+    if not isinstance(value, str) or not value:
+        _bad_override(f"{field} must be an https URL")
+    try:
+        parts = urlsplit(value)
+        host = parts.hostname
+    except ValueError:
+        _bad_override(f"{field} is not a valid URL")
+    if parts.scheme != "https" or not host or parts.username or parts.password:
+        _bad_override(f"{field} must be an https URL with a host")
+    if not host_allowed(host, app.official_hosts or []):
+        _bad_override(f"{field} host is not allowed: {host}")
+
+
+def _validate_override_patch(app: AppRow, patch: dict) -> None:
+    unknown = set(patch) - OVERRIDE_FIELDS
+    if unknown:
+        _bad_override(f"unknown override fields: {', '.join(sorted(unknown))}")
+
+    for field in ("official_site", "download_page", "fallback_url"):
+        if field in patch:
+            _validate_override_url(patch[field], field, app)
+
+    if "allowed_hosts" in patch:
+        hosts = patch["allowed_hosts"]
+        if (
+            not isinstance(hosts, list)
+            or not hosts
+            or not all(isinstance(host, str) and host for host in hosts)
+        ):
+            _bad_override("allowed_hosts must be a non-empty list of strings")
+        for host in hosts:
+            if not host_allowed(host, app.official_hosts or []):
+                _bad_override(f"allowed_hosts entry is not allowed: {host}")
+
+    if "status" in patch and patch["status"] not in OVERRIDE_STATUSES:
+        _bad_override("status must be one of active, landing, stale, unresolved")
+
+    if "download" in patch:
+        download = patch["download"]
+        if not isinstance(download, dict):
+            _bad_override("download must be an object")
+        if "type" in download and download["type"] not in DOWNLOAD_TYPES:
+            _bad_override("download.type must be direct or landing")
+        if "url" in download:
+            _validate_override_url(download["url"], "download.url", app)
 
 
 def build_router(get_session, get_settings) -> APIRouter:
@@ -104,8 +174,12 @@ def build_router(get_session, get_settings) -> APIRouter:
 
     @router.put("/apps/{key:path}/override", dependencies=[Depends(auth)])
     def put_override(key: str, body: OverrideBody, session: Session = Depends(session_dep)):
-        if session.get(AppRow, key) is None:
+        app = session.get(AppRow, key)
+        if app is None:
             raise HTTPException(404, "not found")
+        if not body.note or not body.note.strip():
+            raise HTTPException(400, "note is required")
+        _validate_override_patch(app, body.patch)
         row = session.get(OverrideRow, key) or OverrideRow(key=key)
         row.patch = body.patch
         row.note = body.note

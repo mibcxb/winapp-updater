@@ -93,6 +93,36 @@ def test_claim_fail_backoff_tracks_fail_streak():
         assert s.get(JobRow, job_id).attempts == 2
 
 
+def test_fail_marks_job_failed_after_five_attempts():
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    init_db(engine)
+    with Session(engine) as s:
+        job_id = enqueue(s, "extract_release", "vendor/capped")
+
+        delays = []
+        for _ in range(4):
+            job = s.get(JobRow, job_id)
+            job.locked_by = "worker-1"
+            job.locked_at = datetime.now(UTC)
+            s.commit()
+            delays.append(fail(s, job_id, "boom"))
+            assert s.get(JobRow, job_id).status == "queued"
+
+        job = s.get(JobRow, job_id)
+        job.locked_by = "worker-1"
+        job.locked_at = datetime.now(UTC)
+        s.commit()
+        delays.append(fail(s, job_id, "boom"))
+
+        s.expire_all()
+        job = s.get(JobRow, job_id)
+        assert delays == [86400, 172800, 345600, 604800, 604800]
+        assert job.attempts == 5
+        assert job.status == "failed"
+        assert job.locked_by is None
+        assert job.locked_at is None
+
+
 def test_enqueue_rejects_duplicate_active_job(monkeypatch):
     engine = create_engine("sqlite+pysqlite:///:memory:")
     init_db(engine)

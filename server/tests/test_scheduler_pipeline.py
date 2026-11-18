@@ -6,11 +6,11 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.crawl import FakeCrawler, RobotsDisallowed
+from app.crawl import FakeCrawler, Page, RobotsDisallowed
 from app.db import init_db
 from app.jobs import backoff_seconds, enqueue
 from app.llm import FakeLlm
-from app.models import AppRow, JobRow
+from app.models import AppRow, JobRow, OverrideRow, ReleaseRow
 from app.pipeline import Deps, handle_job, run_once
 from app.publish import LocalStorage
 from app.scheduler import compute_next_run, schedule_due
@@ -118,13 +118,99 @@ def test_robots_disallowed_completes_job_without_fail_streak(session, tmp_path):
 
 
 def test_unknown_job_type_takes_failure_path(session, tmp_path):
-    job_id = enqueue(session, "expire_stale", "demo/app")
+    job_id = enqueue(session, "bogus_job", "demo/app")
 
     handle_job(session, session.get(JobRow, job_id), _deps(tmp_path))
 
     job = session.get(JobRow, job_id)
     assert job.status == "queued"
-    assert "unknown job type: expire_stale" in job.error
+    assert "unknown job type: bogus_job" in job.error
+
+
+def test_expire_stale_marks_only_old_active_and_landing_apps(session, tmp_path):
+    now = datetime.now(UTC)
+    old_active = _app("old/active", "https://old-active.com/")
+    old_active.status = "active"
+    old_active.last_run_at = now - timedelta(days=8)
+    old_landing = _app("old/landing", "https://old-landing.com/")
+    old_landing.last_run_at = now - timedelta(days=8)
+    recent = _app("recent/app", "https://recent.com/")
+    recent.last_run_at = now - timedelta(days=1)
+    old_unresolved = _app("old/unresolved", None)
+    old_unresolved.last_run_at = now - timedelta(days=8)
+    session.add_all([old_active, old_landing, recent, old_unresolved])
+    session.commit()
+
+    job_id = enqueue(session, "expire_stale", "catalog")
+    handle_job(session, session.get(JobRow, job_id), _deps(tmp_path))
+    session.expire_all()
+
+    assert session.get(AppRow, "old/active").status == "stale"
+    assert session.get(AppRow, "old/landing").status == "stale"
+    assert session.get(AppRow, "recent/app").status == "landing"
+    assert session.get(AppRow, "old/unresolved").status == "unresolved"
+    assert session.get(JobRow, job_id).status == "done"
+
+
+class ExplodingSearch:
+    def search(self, query, limit=10):
+        raise AssertionError("override official_site should skip discovery")
+
+
+def test_refresh_uses_override_site_without_discovery(session, tmp_path):
+    app = _app("demo/app", None)
+    app.official_hosts = ["override.com"]
+    session.add(app)
+    session.add(
+        OverrideRow(key="demo/app", patch={"official_site": "https://override.com/"}, note="manual")
+    )
+    session.commit()
+
+    page = Page(url="https://override.com/", html="", text="Demo App 官网", links=[])
+    deps = _deps(tmp_path, search=ExplodingSearch(), crawler=FakeCrawler({page.url: page}))
+    deps.llm = FakeLlm(
+        [
+            {
+                "version": "1.0",
+                "download_url": None,
+                "confidence": 0.9,
+                "evidence_quote": "1.0",
+            }
+        ]
+    )
+    job_id = enqueue(session, "refresh_app", "demo/app")
+
+    handle_job(session, session.get(JobRow, job_id), deps)
+
+    assert session.get(JobRow, job_id).status == "done"
+    release = session.query(ReleaseRow).one()
+    assert release.source_url == "https://override.com/"
+    assert session.get(AppRow, "demo/app").status == "landing"
+
+
+def test_override_status_takes_priority_over_gate_status(session, tmp_path):
+    session.add(_app("demo/app", "https://demo.com/"))
+    session.add(OverrideRow(key="demo/app", patch={"status": "stale"}, note="manual"))
+    session.commit()
+
+    page = Page(url="https://demo.com/", html="", text="Demo App 官网", links=[])
+    deps = _deps(tmp_path, crawler=FakeCrawler({page.url: page}))
+    deps.llm = FakeLlm(
+        [
+            {
+                "version": "1.0",
+                "download_url": None,
+                "confidence": 0.9,
+                "evidence_quote": "1.0",
+            }
+        ]
+    )
+    deps.required_hits = 1
+    job_id = enqueue(session, "refresh_app", "demo/app")
+
+    handle_job(session, session.get(JobRow, job_id), deps)
+
+    assert session.get(AppRow, "demo/app").status == "stale"
 
 
 def test_compute_next_run_uses_tier_ttl_with_jitter():

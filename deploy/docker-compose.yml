@@ -15,15 +15,39 @@ services:
     volumes:
       - dbdata:/var/lib/postgresql/data
 
+  init:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    command:
+      - python
+      - -c
+      - "from app.config import Settings; from app.db import init_db, make_engine; init_db(make_engine(Settings.from_env().database_url))"
+    environment:
+      DATABASE_URL: postgresql+psycopg://app:app@db:5432/app
+    depends_on:
+      db:
+        condition: service_healthy
+
   api:
     build:
       context: ..
       dockerfile: server/Dockerfile
+    restart: unless-stopped
     environment:
       DATABASE_URL: postgresql+psycopg://app:app@db:5432/app
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-dev-token}
+      SIGNING_KEY_B64: ${SIGNING_KEY_B64:-}
+      SIGNING_KEY_ID: ${SIGNING_KEY_ID:-dev}
+      STORAGE_ROOT: /srv/build/public
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080/current}
     ports:
       - "8000:8000"
+    volumes:
+      - ../build/public:/srv/build/public
     depends_on:
+      init:
+        condition: service_completed_successfully
       db:
         condition: service_healthy
 
@@ -40,6 +64,8 @@ services:
       context: ..
       dockerfile: server/Dockerfile
     command: ["python", "-m", "app.worker"]
+    restart: unless-stopped
+    shm_size: "1gb"
     environment:
       DATABASE_URL: postgresql+psycopg://app:app@db:5432/app
       STORAGE_ROOT: /data/public
@@ -56,6 +82,8 @@ services:
       - ../build/public:/data/public
       - ../build/evidence:/data/evidence
     depends_on:
+      init:
+        condition: service_completed_successfully
       db:
         condition: service_healthy
 
@@ -64,9 +92,12 @@ services:
       context: ..
       dockerfile: server/Dockerfile
     command: ["python", "-m", "app.scheduler"]
+    restart: unless-stopped
     environment:
       DATABASE_URL: postgresql+psycopg://app:app@db:5432/app
     depends_on:
+      init:
+        condition: service_completed_successfully
       db:
         condition: service_healthy
 
