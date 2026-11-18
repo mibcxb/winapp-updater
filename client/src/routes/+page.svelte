@@ -2,14 +2,17 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import type { UpdateReport } from "$lib/types";
+  import type { Settings, UpdateReport } from "$lib/types";
 
   let report: UpdateReport | null = null;
   let busy = false;
   let error = "";
+  let warning = "";
   let progress: Record<string, { received: number; total: number | null }> = {};
   let settingsOpen = false;
-  let settings: any = null;
+  let settings: Settings | null = null;
+  let appInfo: { name: string; version: string } | null = null;
+  let catalogStatus: { generated_at: string | null; key_id?: string } | null = null;
 
   function errorText(e: unknown) {
     if (e && typeof e === "object" && "message" in e) {
@@ -18,9 +21,26 @@
     return String(e);
   }
 
-  onMount(async () => {
+  async function loadSettings() {
     try {
-      settings = await invoke("get_settings");
+      settings = await invoke<Settings>("get_settings");
+    } catch (e) {
+      error = errorText(e);
+    }
+  }
+
+  async function loadCatalogStatus() {
+    try {
+      catalogStatus = await invoke("get_catalog_status");
+    } catch (e) {
+      error = errorText(e);
+    }
+  }
+
+  onMount(async () => {
+    await loadSettings();
+    try {
+      appInfo = await invoke<{ name: string; version: string }>("app_info");
     } catch (e) {
       error = errorText(e);
     }
@@ -38,7 +58,13 @@
         progress = next;
       }
     });
-    await refresh(false);
+    await listen<string>("log://warning", (event) => {
+      warning = event.payload;
+    });
+    await loadCatalogStatus();
+    if (settings?.auto_check_on_start) {
+      await refresh(false);
+    }
   });
 
   async function refresh(force = true) {
@@ -46,6 +72,7 @@
     error = "";
     try {
       report = await invoke<UpdateReport>("check_updates", { forceCatalogRefresh: force });
+      await loadCatalogStatus();
     } catch (e) {
       error = errorText(e);
     } finally {
@@ -66,14 +93,18 @@
   async function install(key: string) {
     try {
       await invoke("install_update", { key });
+      return true;
     } catch (e) {
       error = errorText(e);
+      return false;
     }
   }
 
   async function downloadAndInstall(key: string) {
     if (await download(key)) {
-      await install(key);
+      if (await install(key)) {
+        await refresh(false);
+      }
     }
   }
 
@@ -85,6 +116,10 @@
     invoke("open_url", { url }).catch((e) => (error = errorText(e)));
   }
 
+  function openLogDir() {
+    invoke("open_log_dir").catch((e) => (error = errorText(e)));
+  }
+
   function searchSite(name: string) {
     openSite(`https://www.bing.com/search?q=${encodeURIComponent(`${name} 官网`)}`);
   }
@@ -93,6 +128,7 @@
     if (!version) return;
     try {
       await invoke("skip_version", { key, version });
+      await loadSettings();
       await refresh(false);
     } catch (e) {
       error = errorText(e);
@@ -102,6 +138,7 @@
   async function unskipVersion(key: string) {
     try {
       await invoke("unskip_version", { key });
+      await loadSettings();
       await refresh(false);
     } catch (e) {
       error = errorText(e);
@@ -121,7 +158,7 @@
     try {
       await invoke("save_settings", { settings });
       settingsOpen = false;
-      await refresh(false);
+      await refresh(true);
     } catch (e) {
       error = errorText(e);
     }
@@ -140,6 +177,7 @@
   {#if report?.catalog_error}
     <p class="banner">目录更新失败，正在使用缓存：{report.catalog_error}</p>
   {/if}
+  {#if warning}<p class="banner">警告：{warning}</p>{/if}
   {#if error}<p class="error">{error}</p>{/if}
 
   {#if settingsOpen && settings}
@@ -149,6 +187,26 @@
       <label><input type="checkbox" bind:checked={settings.require_signature} /> 强制校验安装包数字签名</label>
       <label>下载并发 <input type="number" min="1" max="4" bind:value={settings.download_concurrency} /></label>
       <label><input type="checkbox" bind:checked={settings.opt_in_report} /> 匿名上报未识别应用（默认关闭）</label>
+      <div class="about">
+        <span class="muted">日志目录：%LOCALAPPDATA%\winapp-updater\logs</span>
+        <button onclick={openLogDir}>打开日志目录</button>
+      </div>
+      <div class="muted">
+        应用：{appInfo ? `${appInfo.name} ${appInfo.version}` : "未知"}
+        · 目录生成时间：{catalogStatus?.generated_at ?? "未知"}
+        {#if catalogStatus?.key_id}· 密钥 ID：{catalogStatus.key_id}{/if}
+      </div>
+      {#if Object.keys(settings.skip_versions).length}
+        <div>
+          <div class="muted">已跳过版本</div>
+          {#each Object.entries(settings.skip_versions) as [key, versions] (key)}
+            <div class="skip-row">
+              <span>{key}：{versions.join("、")}</span>
+              <button onclick={() => unskipVersion(key)}>取消跳过</button>
+            </div>
+          {/each}
+        </div>
+      {/if}
       <button onclick={save}>保存</button>
     </section>
   {/if}
@@ -200,14 +258,12 @@
         </div>
       {/each}
 
-      {#if report.skipped.length}
-        <h2>已跳过（{report.skipped.length}）</h2>
-        {#each report.skipped as item (item.key)}
-          <div class="row muted">{item.display_name} · {item.latest_version}
-            <button onclick={() => unskipVersion(item.key)}>取消跳过</button>
-          </div>
-        {/each}
-      {/if}
+      <h2>已跳过（{report.skipped.length}）</h2>
+      {#each report.skipped as item (item.key)}
+        <div class="row muted">{item.display_name} · {item.latest_version}
+          <button onclick={() => unskipVersion(item.key)}>取消跳过</button>
+        </div>
+      {/each}
     </section>
   {/if}
 </main>
@@ -223,5 +279,6 @@
   .banner { background: #fff8e1; padding: 8px 12px; border-radius: 6px; }
   .error { background: #ffebe9; padding: 8px 12px; border-radius: 6px; }
   .settings { background: #f6f8fa; padding: 12px; border-radius: 8px; display: grid; gap: 8px; }
+  .about, .skip-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   button { padding: 4px 10px; }
 </style>

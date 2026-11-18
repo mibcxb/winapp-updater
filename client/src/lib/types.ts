@@ -1,5 +1,16 @@
 export type Source = "registry" | "shortcut";
 
+export interface Settings {
+  schema_version: number;
+  catalog_url: string;
+  auto_check_on_start: boolean;
+  require_signature: boolean;
+  download_concurrency: number;
+  skip_versions: Record<string, string[]>;
+  opt_in_report: boolean;
+  last_check_at: string | null;
+}
+
 export interface LocalApp {
   name: string;
   version: string | null;

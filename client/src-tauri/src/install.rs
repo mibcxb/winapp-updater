@@ -11,7 +11,7 @@ pub fn installer_command(path: &Path, kind: &str) -> (String, Vec<String>) {
     let escaped = quote_ps(path);
     if kind == "msi" {
         let script = format!(
-            "Start-Process -FilePath msiexec.exe -ArgumentList '/i','\"{escaped}\"' -Verb RunAs"
+            "$ErrorActionPreference = 'Stop'; Start-Process -FilePath msiexec.exe -ArgumentList '/i','\"{escaped}\"' -Verb RunAs -Wait"
         );
         (
             "powershell".into(),
@@ -23,7 +23,8 @@ pub fn installer_command(path: &Path, kind: &str) -> (String, Vec<String>) {
             ],
         )
     } else {
-        let script = format!("Start-Process -FilePath '{escaped}' -Verb RunAs");
+        let script =
+            format!("$ErrorActionPreference = 'Stop'; Start-Process -FilePath '{escaped}' -Verb RunAs -Wait");
         (
             "powershell".into(),
             vec![

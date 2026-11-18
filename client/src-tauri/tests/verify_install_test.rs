@@ -23,13 +23,22 @@ fn builds_interactive_installer_commands() {
     assert_eq!(program, "powershell");
     let joined = args.join(" ");
     assert!(joined.contains("RunAs"));
+    assert!(joined.contains("-Wait"));
+    assert!(joined.contains("$ErrorActionPreference = 'Stop'"));
     assert!(joined.contains("C:\\Temp\\setup.exe"));
+    assert!(!joined.contains("/qn"));
+    assert!(!joined.contains("/quiet"));
+    assert!(!joined.contains("/silent"));
 
     let (_, args) = installer_command(Path::new(r"C:\Temp\setup.msi"), "msi");
     let joined = args.join(" ");
     assert!(joined.contains("msiexec"));
     assert!(joined.contains("/i"));
+    assert!(joined.contains("-Wait"));
+    assert!(joined.contains("$ErrorActionPreference = 'Stop'"));
     assert!(!joined.contains("/qn"));
+    assert!(!joined.contains("/quiet"));
+    assert!(!joined.contains("/silent"));
 }
 
 #[test]

@@ -41,6 +41,7 @@ pub fn run() {
             commands::skip_version,
             commands::unskip_version,
             commands::open_url,
+            commands::open_log_dir,
             commands::get_catalog_status,
         ])
         .run(tauri::generate_context!())

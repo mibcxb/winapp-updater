@@ -57,8 +57,12 @@ pub fn get_settings(state: State<'_, AppState>) -> Settings {
 
 #[tauri::command]
 pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<(), AppError> {
+    let catalog_url_changed = state.settings.lock().unwrap().catalog_url != settings.catalog_url;
     persist_settings(&state.data_dir, &settings)
         .map_err(|e| AppError::new("E_STATE", e.to_string()))?;
+    if catalog_url_changed {
+        *state.catalog.lock().unwrap() = None;
+    }
     *state.settings.lock().unwrap() = settings;
     Ok(())
 }
@@ -119,7 +123,9 @@ pub async fn check_updates(
                 Some(catalog)
             }
             Err(err) => {
-                catalog_error = Some(err.to_string());
+                let message = err.to_string();
+                let _ = app.emit("log://warning", &message);
+                catalog_error = Some(message);
                 catalog::load_cached(&cache_dir, &keyring).ok()
             }
         }
@@ -203,65 +209,77 @@ pub async fn download_update(
             return Err(AppError::new("E_DOWNLOAD", err.to_string()));
         }
     };
-    let _ = app.emit(
-        "download://state",
-        serde_json::json!({ "key": key, "state": "downloaded" }),
-    );
-
     if settings.require_signature || entry.download.signature_required {
         match verify_signature(&path) {
             Ok(SignatureStatus::Valid) => {}
             Ok(status) => {
                 let _ = std::fs::remove_file(&path);
+                let _ = app.emit(
+                    "download://state",
+                    serde_json::json!({ "key": key, "state": "failed" }),
+                );
                 return Err(AppError::new("E_DOWNLOAD_SIGNATURE", format!("{status:?}")));
             }
             Err(err) => {
                 let _ = std::fs::remove_file(&path);
+                let _ = app.emit(
+                    "download://state",
+                    serde_json::json!({ "key": key, "state": "failed" }),
+                );
                 return Err(AppError::new("E_DOWNLOAD_SIGNATURE", err.to_string()));
             }
         }
     }
+    let _ = app.emit(
+        "download://state",
+        serde_json::json!({ "key": key, "state": "downloaded" }),
+    );
     Ok(path.to_string_lossy().to_string())
 }
 
 #[tauri::command]
-pub fn install_update(state: State<'_, AppState>, key: String) -> Result<(), AppError> {
-    let catalog = state
-        .catalog
-        .lock()
-        .unwrap()
-        .clone()
-        .ok_or_else(|| AppError::new("E_INSTALL_LAUNCH", "catalog not loaded"))?;
-    let entry = catalog
-        .entries
-        .iter()
-        .find(|e| e.key == key)
-        .ok_or_else(|| AppError::new("E_INSTALL_LAUNCH", "entry not found"))?;
-    let version = entry
-        .latest
-        .version
-        .clone()
-        .unwrap_or_else(|| "unknown".into());
-    let dir = state
-        .data_dir
-        .join("downloads")
-        .join(entry.key.replace('/', "_"))
-        .join(&version);
-    let kind = entry
-        .download
-        .file_kind
-        .clone()
-        .unwrap_or_else(|| "exe".into());
-    let file = std::fs::read_dir(&dir)
-        .ok()
-        .and_then(|it| {
-            it.filter_map(|e| e.ok()).map(|e| e.path()).find(|p| {
-                let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                !name.ends_with(".part") && name.to_lowercase().ends_with(&format!(".{kind}"))
+pub async fn install_update(state: State<'_, AppState>, key: String) -> Result<(), AppError> {
+    let (file, kind) = {
+        let catalog = state
+            .catalog
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| AppError::new("E_INSTALL_LAUNCH", "catalog not loaded"))?;
+        let entry = catalog
+            .entries
+            .iter()
+            .find(|e| e.key == key)
+            .ok_or_else(|| AppError::new("E_INSTALL_LAUNCH", "entry not found"))?;
+        let version = entry
+            .latest
+            .version
+            .clone()
+            .unwrap_or_else(|| "unknown".into());
+        let dir = state
+            .data_dir
+            .join("downloads")
+            .join(entry.key.replace('/', "_"))
+            .join(&version);
+        let kind = entry
+            .download
+            .file_kind
+            .clone()
+            .unwrap_or_else(|| "exe".into());
+        let file = std::fs::read_dir(&dir)
+            .ok()
+            .and_then(|it| {
+                it.filter_map(|e| e.ok()).map(|e| e.path()).find(|p| {
+                    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                    !name.ends_with(".part") && name.to_lowercase().ends_with(&format!(".{kind}"))
+                })
             })
-        })
-        .ok_or_else(|| AppError::new("E_INSTALL_LAUNCH", "installer not downloaded"))?;
-    install::launch_installer(&file, &kind)
+            .ok_or_else(|| AppError::new("E_INSTALL_LAUNCH", "installer not downloaded"))?;
+        (file, kind)
+    };
+    tokio::task::spawn_blocking(move || install::launch_installer(&file, &kind))
+        .await
+        .map_err(|e| AppError::new("E_INSTALL_LAUNCH", e.to_string()))?
         .map_err(|e| AppError::new("E_INSTALL_LAUNCH", e.to_string()))
 }
 
@@ -300,6 +318,13 @@ pub fn open_url(url: String) -> Result<(), AppError> {
         return Err(AppError::new("E_SCHEME", "only https allowed"));
     }
     open::that(parsed.as_str()).map_err(|e| AppError::new("E_OPEN", e.to_string()))
+}
+
+#[tauri::command]
+pub fn open_log_dir() -> Result<(), AppError> {
+    let dir = data_dir().join("logs");
+    std::fs::create_dir_all(&dir).map_err(|e| AppError::new("E_OPEN", e.to_string()))?;
+    open::that(dir).map_err(|e| AppError::new("E_OPEN", e.to_string()))
 }
 
 #[tauri::command]
