@@ -138,6 +138,87 @@ fn guard_rejects_ip_literal_and_http() {
 }
 
 #[test]
+fn loopback_policy_rejects_cleartext_and_ports_on_non_loopback_hosts() {
+    let lax = DownloadPolicy {
+        allowed_hosts: vec!["demo.com".into()],
+        allow_loopback: true,
+    };
+    assert!(validate_download_url(&Url::parse("http://demo.com/a.exe").unwrap(), &lax).is_err());
+    assert!(
+        validate_download_url(&Url::parse("http://demo.com:8080/a.exe").unwrap(), &lax).is_err()
+    );
+    assert!(
+        validate_download_url(&Url::parse("https://demo.com:8080/a.exe").unwrap(), &lax).is_err()
+    );
+}
+
+#[test]
+fn guard_rejects_ipv6_literal_even_when_allowlisted() {
+    let strict = DownloadPolicy {
+        allowed_hosts: vec!["::1".into(), "[::1]".into()],
+        allow_loopback: false,
+    };
+    assert!(validate_download_url(&Url::parse("https://[::1]/a.exe").unwrap(), &strict).is_err());
+}
+
+#[tokio::test]
+async fn rejects_size_mismatch_and_deletes_part() {
+    let payload = b"hello-demo".to_vec();
+    let base = serve_once(payload.clone(), None);
+    let dir = tempfile::tempdir().unwrap();
+    let e = entry(
+        &format!("{base}/demo.exe"),
+        Some(payload.len() as u64 + 1),
+        None,
+    );
+    let err = client_lib::download::download(
+        &e,
+        &policy(&["127.0.0.1"]),
+        dir.path(),
+        &AtomicBool::new(false),
+        |_, _| {},
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, client_lib::error::DownloadError::Size { .. }));
+    assert_no_part_files(dir.path());
+}
+
+#[tokio::test]
+async fn rename_failure_removes_part_file() {
+    let payload = b"hello-demo".to_vec();
+    let hash = hex::encode(Sha256::digest(&payload));
+    let base = serve_once(payload.clone(), None);
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("demo.exe")).unwrap();
+    let e = entry(
+        &format!("{base}/demo.exe"),
+        Some(payload.len() as u64),
+        Some(hash),
+    );
+    let err = client_lib::download::download(
+        &e,
+        &policy(&["127.0.0.1"]),
+        dir.path(),
+        &AtomicBool::new(false),
+        |_, _| {},
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, client_lib::error::DownloadError::Io(_)));
+    assert_no_part_files(dir.path());
+}
+
+fn assert_no_part_files(dir: &std::path::Path) {
+    let leaked: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".part"))
+        .collect();
+    assert!(leaked.is_empty(), "part file leaked: {leaked:?}");
+}
+
+#[test]
 fn sanitizes_filename() {
     assert_eq!(
         safe_filename(&Url::parse("https://demo.com/../../evil%20name.exe").unwrap()),

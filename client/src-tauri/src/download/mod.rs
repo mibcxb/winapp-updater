@@ -15,6 +15,29 @@ use guard::{safe_filename, validate_download_url, DownloadPolicy};
 
 pub use guard::{host_allowed, DownloadPolicy as Policy};
 
+struct PartFile<'a> {
+    path: &'a Path,
+    armed: bool,
+}
+
+impl<'a> PartFile<'a> {
+    fn new(path: &'a Path) -> Self {
+        Self { path, armed: true }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for PartFile<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            let _ = std::fs::remove_file(self.path);
+        }
+    }
+}
+
 pub fn mark_of_the_web(path: &Path) -> std::io::Result<()> {
     let ads = format!("{}:Zone.Identifier", path.display());
     std::fs::write(ads, "[ZoneTransfer]\r\nZoneId=3\r\n")
@@ -36,8 +59,8 @@ pub async fn download(
     validate_download_url(&url, policy)?;
 
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(60))
         .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| DownloadError::Network(e.to_string()))?;
@@ -75,14 +98,13 @@ pub async fn download(
     std::fs::create_dir_all(dir)?;
     let final_path = dir.join(safe_filename(&url));
     let part_path = dir.join(format!("{}.part", safe_filename(&url)));
+    let mut part_file = PartFile::new(&part_path);
     let mut file = std::fs::File::create(&part_path)?;
     let mut hasher = Sha256::new();
     let mut received: u64 = 0;
     let mut stream = response.bytes_stream();
     while let Some(chunk) = stream.next().await {
         if cancel.load(Ordering::Relaxed) {
-            drop(file);
-            let _ = std::fs::remove_file(&part_path);
             return Err(DownloadError::Cancelled);
         }
         let chunk = chunk.map_err(|e| DownloadError::Network(e.to_string()))?;
@@ -96,7 +118,6 @@ pub async fn download(
 
     if let Some(expected) = entry.download.size {
         if expected != received {
-            let _ = std::fs::remove_file(&part_path);
             return Err(DownloadError::Size {
                 expected,
                 actual: received,
@@ -106,12 +127,12 @@ pub async fn download(
     if let Some(expected) = &entry.download.sha256 {
         let digest = hex::encode(hasher.finalize());
         if !digest.eq_ignore_ascii_case(expected) {
-            let _ = std::fs::remove_file(&part_path);
             return Err(DownloadError::Hash);
         }
     }
     let _ = std::fs::remove_file(&final_path);
     std::fs::rename(&part_path, &final_path)?;
+    part_file.disarm();
     if let Err(err) = mark_of_the_web(&final_path) {
         tracing::warn!(?err, "failed to set mark-of-the-web");
     }

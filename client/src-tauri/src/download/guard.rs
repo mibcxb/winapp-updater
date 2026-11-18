@@ -1,5 +1,4 @@
-use std::net::IpAddr;
-use url::Url;
+use url::{Host, Url};
 
 use crate::error::DownloadError;
 
@@ -9,36 +8,62 @@ pub struct DownloadPolicy {
     pub allow_loopback: bool,
 }
 
+fn normalize_host(host: &str) -> String {
+    let host = host.trim_end_matches('.');
+    let host = host
+        .strip_prefix('[')
+        .and_then(|inner| inner.strip_suffix(']'))
+        .unwrap_or(host);
+    host.to_lowercase()
+}
+
+fn is_loopback_ip(host: &Host<&str>) -> bool {
+    match host {
+        Host::Ipv4(ip) => ip.is_loopback(),
+        Host::Ipv6(ip) => ip.is_loopback(),
+        Host::Domain(_) => false,
+    }
+}
+
+fn normalized_host(host: &Host<&str>) -> String {
+    match host {
+        Host::Domain(domain) => normalize_host(domain),
+        Host::Ipv4(ip) => ip.to_string(),
+        Host::Ipv6(ip) => ip.to_string(),
+    }
+}
+
 pub fn host_allowed(host: &str, allowed_hosts: &[String]) -> bool {
-    let host = host.trim_end_matches('.').to_lowercase();
+    let host = normalize_host(host);
     allowed_hosts.iter().any(|allowed| {
-        let allowed = allowed.trim_end_matches('.').to_lowercase();
+        let allowed = normalize_host(allowed);
         host == allowed || host.ends_with(&format!(".{allowed}"))
     })
 }
 
 pub fn validate_download_url(url: &Url, policy: &DownloadPolicy) -> Result<(), DownloadError> {
-    if url.scheme() != "https" && !(policy.allow_loopback && url.scheme() == "http") {
+    let host = url
+        .host()
+        .ok_or_else(|| DownloadError::Host("missing host".into()))?;
+    let host_is_loopback_ip = policy.allow_loopback && is_loopback_ip(&host);
+
+    if url.scheme() != "https" && !(url.scheme() == "http" && host_is_loopback_ip) {
         return Err(DownloadError::Host(format!("scheme {}", url.scheme())));
     }
     if !url.username().is_empty() || url.password().is_some() {
         return Err(DownloadError::Host("userinfo".into()));
     }
     if let Some(port) = url.port() {
-        if port != 443 && !(policy.allow_loopback && port != 0) {
+        if port != 443 && !(host_is_loopback_ip && port != 0) {
             return Err(DownloadError::Host(format!("port {port}")));
         }
     }
-    let host = url
-        .host_str()
-        .ok_or_else(|| DownloadError::Host("missing host".into()))?;
-    if let Ok(ip) = host.parse::<IpAddr>() {
-        if !(policy.allow_loopback && ip.is_loopback()) {
-            return Err(DownloadError::Host("ip literal".into()));
-        }
+    if matches!(&host, Host::Ipv4(_) | Host::Ipv6(_)) && !host_is_loopback_ip {
+        return Err(DownloadError::Host("ip literal".into()));
     }
-    if !host_allowed(host, &policy.allowed_hosts) {
-        return Err(DownloadError::Host(host.to_string()));
+    let host = normalized_host(&host);
+    if !host_allowed(&host, &policy.allowed_hosts) {
+        return Err(DownloadError::Host(host));
     }
     Ok(())
 }
