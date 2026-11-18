@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "winapp-updater catalog shard",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "generated_at", "apps", "signature"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "apps": { "type": "array", "items": { "$ref": "#/$defs/app" } },
+    "signature": { "$ref": "#/$defs/signature" }
+  },
+  "$defs": {
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alg", "key_id", "value"],
+      "properties": {
+        "alg": { "const": "ed25519" },
+        "key_id": { "type": "string", "minLength": 1 },
+        "value": { "type": "string", "minLength": 1 }
+      }
+    },
+    "match": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["publisher_names", "product_names"],
+      "properties": {
+        "publisher_names": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "product_names": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "exe_names": { "type": "array", "items": { "type": "string" } },
+        "signer_subjects": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "latest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["confidence", "source_url", "verified_at", "consecutive_hits"],
+      "properties": {
+        "version": { "type": ["string", "null"] },
+        "release_date": { "type": ["string", "null"], "format": "date" },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "source_url": { "type": "string", "format": "uri" },
+        "verified_at": { "type": "string", "format": "date-time" },
+        "consecutive_hits": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "download": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "signature_required"],
+      "properties": {
+        "type": { "enum": ["direct", "landing", "unavailable"] },
+        "url": { "type": ["string", "null"], "format": "uri" },
+        "arch": { "type": ["string", "null"] },
+        "kind": { "enum": ["exe", "msi", null] },
+        "size": { "type": ["integer", "null"], "minimum": 1 },
+        "sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+        "signature_required": { "type": "boolean" },
+        "install_args": { "type": ["string", "null"] }
+      }
+    },
+    "app": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key", "display_name", "match", "official_site", "download_page",
+        "latest", "download", "allowed_hosts", "fallback_url", "status", "updated_at"
+      ],
+      "properties": {
+        "key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$" },
+        "display_name": { "type": "string", "minLength": 1 },
+        "aliases": { "type": "array", "items": { "type": "string" } },
+        "match": { "$ref": "#/$defs/match" },
+        "official_site": { "type": "string", "format": "uri" },
+        "download_page": { "type": "string", "format": "uri" },
+        "latest": { "$ref": "#/$defs/latest" },
+        "download": { "$ref": "#/$defs/download" },
+        "allowed_hosts": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "fallback_url": { "type": "string", "format": "uri" },
+        "status": { "enum": ["active", "landing", "stale", "unresolved"] },
+        "updated_at": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

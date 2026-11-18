@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-11-18T08:00:00Z",
+  "apps": [
+    {
+      "key": "google/chrome",
+      "display_name": "Google Chrome",
+      "aliases": ["Chrome", "谷歌浏览器"],
+      "match": {
+        "publisher_names": ["Google LLC"],
+        "product_names": ["Google Chrome"],
+        "exe_names": ["chrome.exe"]
+      },
+      "official_site": "https://www.google.com/chrome/",
+      "download_page": "https://www.google.com/chrome/",
+      "latest": {
+        "version": "131.0.6778.86",
+        "release_date": "2026-11-12",
+        "confidence": 0.95,
+        "source_url": "https://www.google.com/chrome/",
+        "verified_at": "2026-11-18T06:10:00Z",
+        "consecutive_hits": 2
+      },
+      "download": {
+        "type": "direct",
+        "url": "https://dl.google.com/chrome/install/standalone/ChromeStandaloneSetup64.exe",
+        "arch": "x64",
+        "kind": "exe",
+        "size": 112000000,
+        "sha256": null,
+        "signature_required": true,
+        "install_args": null
+      },
+      "allowed_hosts": ["google.com", "dl.google.com"],
+      "fallback_url": "https://www.google.com/chrome/",
+      "status": "active",
+      "updated_at": "2026-11-18T06:10:00Z"
+    }
+  ],
+  "signature": { "alg": "ed25519", "key_id": "test-2026-11", "value": "AAAA" }
+}

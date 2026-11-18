@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-11-18T08:00:00Z",
+  "sharding": { "algo": "sha256_prefix2", "count": 256 },
+  "stats": { "apps": 1, "updatable": 1 },
+  "shards": ["shard-00.json"],
+  "signature": { "alg": "ed25519", "key_id": "test-2026-11", "value": "AAAA" }
+}

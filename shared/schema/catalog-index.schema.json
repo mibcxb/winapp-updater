@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "winapp-updater catalog index",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "generated_at", "sharding", "stats", "shards", "signature"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "sharding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algo", "count"],
+      "properties": {
+        "algo": { "const": "sha256_prefix2" },
+        "count": { "const": 256 }
+      }
+    },
+    "stats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["apps", "updatable"],
+      "properties": {
+        "apps": { "type": "integer", "minimum": 0 },
+        "updatable": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "shards": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^shard-[0-9a-f]{2}\\.json$" }
+    },
+    "signature": { "$ref": "#/$defs/signature" }
+  },
+  "$defs": {
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alg", "key_id", "value"],
+      "properties": {
+        "alg": { "const": "ed25519" },
+        "key_id": { "type": "string", "minLength": 1 },
+        "value": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}
