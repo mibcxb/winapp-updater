@@ -7,7 +7,6 @@ from app.crawl import Crawler, Link, Page
 from app.llm import LlmClient, LlmOutputError, build_extract_prompt, build_pick_page_prompt
 
 DOWNLOAD_WORDS = ("下载", "download", "安装包", "setup")
-ARCH_HINTS = {"x64": ("x64", "64-bit", "64位", "win64"), "x86": ("x86", "32-bit", "32位", "win32")}
 
 
 @dataclass
@@ -53,6 +52,20 @@ def _resolve_url(raw: str | None, base_url: str) -> str | None:
     return url
 
 
+def _resolved_links(page: Page) -> set[str]:
+    return {urljoin(page.url, link.href) for link in page.links}
+
+
+def _is_grounded(page: Page, url: str, raw_url: str | None) -> bool:
+    if url in _resolved_links(page):
+        return True
+    text = page.text or ""
+    html = page.html or ""
+    if url in text or url in html:
+        return True
+    return raw_url is not None and (raw_url in text or raw_url in html)
+
+
 def _kind_from_url(url: str | None, hint: str | None) -> str | None:
     if hint in ("exe", "msi"):
         return hint
@@ -76,7 +89,7 @@ def extract_release(app: dict, site_url: str, crawler: Crawler, llm: LlmClient) 
         except LlmOutputError:
             choice = {}
         picked = _resolve_url(choice.get("download_page_url"), page.url)
-        if picked:
+        if picked and picked in _resolved_links(page):
             download_page = picked
         page = crawler.fetch(download_page)
 
@@ -89,22 +102,35 @@ def extract_release(app: dict, site_url: str, crawler: Crawler, llm: LlmClient) 
         except LlmOutputError:
             if attempt == 1:
                 raise
+    raw_quote = data.get("evidence_quote")
+    quote = raw_quote if isinstance(raw_quote, str) else ""
     version = data.get("version")
     version = version.strip() if isinstance(version, str) and version.strip() else None
+    if version is not None and version not in quote:
+        version = None
     raw_url = data.get("download_url") if isinstance(data.get("download_url"), str) else None
     download_url = _resolve_url(raw_url, page.url)
+    if download_url is not None and not _is_grounded(page, download_url, raw_url):
+        download_url = None
     size = data.get("size_bytes")
-    size = int(size) if isinstance(size, int) and 0 < size < 2 * 1024**3 else None
+    if isinstance(size, bool) or not isinstance(size, int) or not (0 < size < 2 * 1024**3):
+        size = None
     confidence = data.get("confidence", 0.0)
-    confidence = float(confidence) if isinstance(confidence, (int, float)) else 0.0
+    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
+        confidence = 0.0
+    confidence = float(confidence)
+    release_date = data.get("release_date")
+    release_date = release_date if isinstance(release_date, str) and release_date else None
+    arch = data.get("arch")
+    arch = arch if isinstance(arch, str) and arch else None
     return Candidate(
         version=version,
-        release_date=(data.get("release_date") or None),
+        release_date=release_date,
         download_url=download_url,
-        arch=(data.get("arch") or None),
+        arch=arch,
         kind=_kind_from_url(download_url, data.get("file_kind")),
         size=size,
         confidence=max(0.0, min(confidence, 1.0)),
         source_url=page.url,
-        evidence_quote=str(data.get("evidence_quote") or "")[:500],
+        evidence_quote=quote[:500],
     )

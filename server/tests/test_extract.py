@@ -99,3 +99,183 @@ def test_invalid_download_url_is_dropped():
     )
     cand = extract_release(APP, LANDING.url, crawler, llm)
     assert cand.download_url is None
+
+
+def test_hallucinated_version_not_in_evidence_is_dropped():
+    page = Page(url="https://demo.com/", html="", text="Demo App 官网", links=[])
+    crawler = FakeCrawler({page.url: page})
+    llm = FakeLlm(
+        [
+            {
+                "version": "9.9.9",
+                "download_url": None,
+                "confidence": 0.9,
+                "evidence_quote": "最新版本 1.0",
+            }
+        ]
+    )
+    cand = extract_release(APP, page.url, crawler, llm)
+    assert cand.version is None
+    assert cand.evidence_quote == "最新版本 1.0"
+
+
+def test_fabricated_download_url_is_dropped():
+    page = Page(url="https://demo.com/", html="", text="最新版本 1.0", links=[])
+    crawler = FakeCrawler({page.url: page})
+    llm = FakeLlm(
+        [
+            {
+                "version": "1.0",
+                "download_url": "https://demo.com/files/fake.exe",
+                "confidence": 0.9,
+                "evidence_quote": "最新版本 1.0",
+            }
+        ]
+    )
+    cand = extract_release(APP, page.url, crawler, llm)
+    assert cand.download_url is None
+    assert cand.kind is None
+
+
+def test_llm_pick_outside_page_links_is_ignored():
+    crawler = FakeCrawler({LANDING.url: LANDING, DOWNLOAD.url: DOWNLOAD})
+    llm = FakeLlm(
+        [
+            {"download_page_url": "https://evil.com/download"},
+            {
+                "version": "2.5.1",
+                "download_url": None,
+                "confidence": 0.9,
+                "evidence_quote": "最新版本 2.5.1",
+            },
+        ]
+    )
+    cand = extract_release(APP, LANDING.url, crawler, llm)
+    assert cand.source_url == DOWNLOAD.url
+    assert cand.version == "2.5.1"
+
+
+def test_size_is_bounded_and_rejects_bool():
+    page = Page(url="https://demo.com/", html="", text="最新版本 1.0", links=[])
+    crawler = FakeCrawler({page.url: page})
+    too_big = extract_release(
+        APP,
+        page.url,
+        crawler,
+        FakeLlm(
+            [
+                {
+                    "version": "1.0",
+                    "download_url": None,
+                    "size_bytes": 2 * 1024**3,
+                    "confidence": 0.5,
+                    "evidence_quote": "1.0",
+                }
+            ]
+        ),
+    )
+    boolean = extract_release(
+        APP,
+        page.url,
+        crawler,
+        FakeLlm(
+            [
+                {
+                    "version": "1.0",
+                    "download_url": None,
+                    "size_bytes": True,
+                    "confidence": 0.5,
+                    "evidence_quote": "1.0",
+                }
+            ]
+        ),
+    )
+    kept = extract_release(
+        APP,
+        page.url,
+        crawler,
+        FakeLlm(
+            [
+                {
+                    "version": "1.0",
+                    "download_url": None,
+                    "size_bytes": 1024,
+                    "confidence": 0.5,
+                    "evidence_quote": "1.0",
+                }
+            ]
+        ),
+    )
+    assert too_big.size is None
+    assert boolean.size is None
+    assert kept.size == 1024
+
+
+def test_confidence_is_clamped_and_rejects_bool():
+    page = Page(url="https://demo.com/", html="", text="最新版本 1.0", links=[])
+    crawler = FakeCrawler({page.url: page})
+
+    def run(confidence):
+        return extract_release(
+            APP,
+            page.url,
+            crawler,
+            FakeLlm(
+                [
+                    {
+                        "version": "1.0",
+                        "download_url": None,
+                        "confidence": confidence,
+                        "evidence_quote": "1.0",
+                    }
+                ]
+            ),
+        )
+
+    assert run(1.7).confidence == 1.0
+    assert run(-0.5).confidence == 0.0
+    assert run(0.42).confidence == 0.42
+    assert run(True).confidence == 0.0
+
+
+def test_release_date_and_arch_require_strings():
+    page = Page(url="https://demo.com/", html="", text="最新版本 1.0", links=[])
+    crawler = FakeCrawler({page.url: page})
+    llm = FakeLlm(
+        [
+            {
+                "version": "1.0",
+                "download_url": None,
+                "confidence": 0.5,
+                "evidence_quote": "1.0",
+                "release_date": 20240101,
+                "arch": 64,
+            }
+        ]
+    )
+    cand = extract_release(APP, page.url, crawler, llm)
+    assert cand.release_date is None
+    assert cand.arch is None
+
+
+def test_kind_inferred_from_msi_url():
+    page = Page(
+        url="https://demo.com/download/",
+        html="",
+        text="Installer",
+        links=[Link(href="/files/demo.msi", text="Installer MSI")],
+    )
+    crawler = FakeCrawler({page.url: page})
+    llm = FakeLlm(
+        [
+            {
+                "version": "1.0",
+                "download_url": "/files/demo.msi",
+                "confidence": 0.8,
+                "evidence_quote": "1.0",
+            }
+        ]
+    )
+    cand = extract_release(APP, page.url, crawler, llm)
+    assert cand.download_url == "https://demo.com/files/demo.msi"
+    assert cand.kind == "msi"
