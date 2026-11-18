@@ -1,4 +1,7 @@
 pub mod app_info;
+pub mod error;
+pub mod state;
+pub mod types;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
