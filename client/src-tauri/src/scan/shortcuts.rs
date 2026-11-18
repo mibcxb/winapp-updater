@@ -16,6 +16,8 @@ pub struct ShortcutInfo {
     pub product: Option<String>,
     #[serde(default)]
     pub file_version: Option<String>,
+    #[serde(default)]
+    pub product_version: Option<String>,
 }
 
 pub fn parse_shortcuts_json(raw: &str) -> Vec<ShortcutInfo> {
@@ -34,26 +36,43 @@ pub fn parse_shortcuts_json(raw: &str) -> Vec<ShortcutInfo> {
 pub fn build_portable_apps(
     infos: Vec<ShortcutInfo>,
     seen_exes: &HashSet<String>,
+    seen_names: &HashSet<String>,
 ) -> (Vec<LocalApp>, usize) {
     let mut apps = Vec::new();
     let mut skipped = 0;
+    let mut seen_names = seen_names.clone();
     for info in infos {
         let company = info.company.clone().unwrap_or_default();
-        let version = info.file_version.clone().filter(|v| !v.trim().is_empty());
+        let version = info
+            .file_version
+            .clone()
+            .filter(|v| !v.trim().is_empty())
+            .or_else(|| {
+                info.product_version
+                    .clone()
+                    .filter(|v| !v.trim().is_empty())
+            });
         if company.is_empty() || company.to_lowercase().contains("microsoft") || version.is_none() {
             skipped += 1;
             continue;
         }
-        if seen_exes.contains(&info.target.to_lowercase()) {
+        let resolved_name = info
+            .product
+            .clone()
+            .filter(|p| !p.trim().is_empty())
+            .unwrap_or_else(|| info.name.clone());
+        let normalized = crate::matcher::normalize(&resolved_name);
+        if seen_exes.contains(&info.target.to_lowercase())
+            || (!normalized.is_empty() && seen_names.contains(&normalized))
+        {
             skipped += 1;
             continue;
         }
+        if !normalized.is_empty() {
+            seen_names.insert(normalized);
+        }
         apps.push(LocalApp {
-            name: info
-                .product
-                .clone()
-                .filter(|p| !p.trim().is_empty())
-                .unwrap_or(info.name),
+            name: resolved_name,
             version,
             publisher: Some(company),
             product_name: info.product,
@@ -80,6 +99,7 @@ $items = foreach ($dir in $dirs) {
           company = $vi.CompanyName
           product = $vi.ProductName
           file_version = $vi.FileVersion
+          product_version = $vi.ProductVersion
         }
       }
     }
