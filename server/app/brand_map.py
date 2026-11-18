@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 BRAND_ALIASES: dict[str, tuple[str, ...]] = {
-    "微信": ("weixin", "wechat"),
-    "企业微信": ("wecom", "weixin"),
+    "微信": ("weixin", "wechat", "qq"),
+    "企业微信": ("wecom", "weixin", "qq"),
     "网易云音乐": ("netease", "music", "163"),
     "QQ": ("qq",),
     "钉钉": ("dingtalk", "dingding"),
@@ -18,7 +18,7 @@ BRAND_ALIASES: dict[str, tuple[str, ...]] = {
     "WPS": ("wps",),
     "金山": ("kingsoft",),
     "火绒": ("huorong",),
-    "向日葵": ("sunlogin",),
+    "向日葵": ("sunlogin", "oray"),
     "剪映": ("jianying",),
     "美图秀秀": ("meitu",),
     "有道": ("youdao",),

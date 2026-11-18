@@ -72,6 +72,14 @@ def test_chinese_brand_stays_low_on_unrelated_domain():
     assert score < 0.60
 
 
+def test_shared_parent_brand_resolves_on_official_domain():
+    app = {"display_name": "微信", "aliases": [], "publisher_names": []}
+    score = score_candidate(
+        hit("https://weixin.qq.com/", "微信官方下载", "下载最新版本"), app, set()
+    )
+    assert score >= 0.60
+
+
 def test_ip_literal_is_rejected():
     score = score_candidate(
         hit("https://93.184.216.34/download", "Google Chrome 下载", "下载"),
