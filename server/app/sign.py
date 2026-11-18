@@ -43,7 +43,8 @@ def verify_document(doc: dict, verify_key: VerifyKey, allowed_key_ids: set[str])
         return False
     if signature.get("alg") != "ed25519":
         return False
-    if signature.get("key_id") not in allowed_key_ids:
+    key_id = signature.get("key_id")
+    if not isinstance(key_id, str) or key_id not in allowed_key_ids:
         return False
     try:
         raw = base64.b64decode(signature["value"], validate=True)

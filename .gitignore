@@ -37,6 +37,7 @@ downloads/
 
 # --- signing keys (never commit) ---
 keys/
+.dev-keys/
 *.pem
 *.key
 
