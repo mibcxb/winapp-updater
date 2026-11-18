@@ -2603,6 +2603,24 @@ SEARCH_API_KEY=
 PUBLIC_BASE_URL=http://localhost:8080/current
 ```
 
+Docker 镜像（repo 根上下文）在 Plan 1 基础上补齐（否则 worker 内的目录构建读不到 schema/seed）：
+
+```dockerfile
+COPY shared/schema ./shared/schema
+COPY server/seeds ./seeds
+COPY server/overrides ./overrides
+ENV SCHEMA_DIR=/srv/shared/schema
+```
+
+同时把 `server/app/catalog_build.py` 的 schema 路径改为可配置：
+
+```python
+SCHEMA_DIR = Path(
+    os.environ.get("SCHEMA_DIR")
+    or (Path(__file__).resolve().parents[2] / "shared" / "schema")
+)
+```
+
 `server/app/log.py`（结构化日志，`worker/scheduler/api` 启动时调用）：
 
 ```python
@@ -3090,6 +3108,12 @@ Run（workdir `server`）：`.venv\Scripts\python -m pytest tests/test_seed_cove
 Expected: 1 passed
 Run（workdir `server`）：`.venv\Scripts\python -m pytest -v -m "not integration"`
 Expected: 全部通过
+
+种子扩充后必须重新生成并提交共享签名 fixture（Plan 1 的 seed→fixture 回归测试会校验这一点）：
+
+Run（repo 根）：
+`server\.venv\Scripts\python scripts\build_catalog.py --seeds server\seeds --out shared\fixtures\catalog-signed --test-key`
+`git add shared/fixtures/catalog-signed`
 
 - [ ] **Step 5: Commit**
 
