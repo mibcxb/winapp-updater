@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import JobRow, utcnow
@@ -26,7 +27,11 @@ def enqueue(
         return None
     job = JobRow(type=job_type, key=key, run_after=run_after or utcnow())
     session.add(job)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        return None
     return job.id
 
 
@@ -62,7 +67,6 @@ def claim(session: Session, worker_id: str) -> JobRow | None:
     job.status = "running"
     job.locked_by = worker_id
     job.locked_at = utcnow()
-    job.attempts += 1
     session.commit()
     return job
 

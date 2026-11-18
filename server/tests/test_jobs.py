@@ -1,4 +1,5 @@
 import os
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -40,6 +41,7 @@ def test_claim_and_complete_on_sqlite():
         assert claimed.id == job_id
         assert claimed.status == "running"
         assert claimed.locked_by == "worker-1"
+        assert claimed.attempts == 0
         assert claim(s, "worker-2") is None
 
         complete(s, job_id)
@@ -70,6 +72,42 @@ def test_fail_requeues_with_backoff():
         assert claim(s, "worker-1") is None
 
 
+def test_claim_fail_backoff_tracks_fail_streak():
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    init_db(engine)
+    with Session(engine) as s:
+        job_id = enqueue(s, "extract_release", "vendor/streak")
+
+        assert claim(s, "worker-1") is not None
+        assert fail(s, job_id, "boom") == 86400
+        s.expire_all()
+        assert s.get(JobRow, job_id).attempts == 1
+
+        job = s.get(JobRow, job_id)
+        job.run_after = datetime.now(UTC) - timedelta(seconds=1)
+        s.commit()
+
+        assert claim(s, "worker-2") is not None
+        assert fail(s, job_id, "boom again") == 172800
+        s.expire_all()
+        assert s.get(JobRow, job_id).attempts == 2
+
+
+def test_enqueue_rejects_duplicate_active_job(monkeypatch):
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    init_db(engine)
+    with Session(engine) as s:
+        s.add(JobRow(type="publish", key="catalog", status="queued"))
+        s.commit()
+
+        # Simulate a race: the pre-check misses the row already inserted directly.
+        monkeypatch.setattr(Session, "scalar", lambda *_args, **_kwargs: None)
+        assert enqueue(s, "publish", "catalog") is None
+
+    with Session(engine) as s:
+        assert s.query(JobRow).count() == 1
+
+
 @pytest.mark.integration
 def test_claim_is_exclusive_on_postgres():
     url = os.environ.get("DATABASE_URL", "")
@@ -77,12 +115,22 @@ def test_claim_is_exclusive_on_postgres():
         pytest.skip("set DATABASE_URL to a postgres database")
     engine = create_engine(url)
     init_db(engine)
+    key = f"catalog-{uuid.uuid4().hex}"
+    run_after = datetime.now(UTC) - timedelta(seconds=1)
     with Session(engine) as s:
-        s.query(JobRow).delete()
-        s.commit()
-        enqueue(s, "publish", "catalog", run_after=datetime.now(UTC) - timedelta(seconds=1))
+        enqueue(s, "publish", key, run_after=run_after)
+
+    # claim() commits immediately, so exclusivity comes from status='running',
+    # not from a row lock held by the first session.
     with Session(engine) as a, Session(engine) as b:
         job_a = claim(a, "w1")
         job_b = claim(b, "w2")
         assert job_a is not None
-        assert job_b is None or job_b.id != job_a.id
+        assert job_a.key == key
+        assert job_a.status == "running"
+        assert job_a.locked_by == "w1"
+        assert job_b is None
+
+    with Session(engine) as s:
+        s.query(JobRow).filter(JobRow.key == key).delete()
+        s.commit()
