@@ -98,7 +98,9 @@ def entry_from_rows(app: AppRow, release: ReleaseRow | None, override: OverrideR
         for field, value in patch.items():
             if field == "latest_version":
                 continue
-            if field in ("download", "latest", "match") and isinstance(value, dict):
+            if field in ("download", "latest", "match"):
+                if not isinstance(value, dict):
+                    continue
                 target = entry.setdefault(field, {})
                 if isinstance(target, dict):
                     _deep_merge(target, value)
@@ -106,6 +108,7 @@ def entry_from_rows(app: AppRow, release: ReleaseRow | None, override: OverrideR
                     entry[field] = value
             elif field in entry:
                 entry[field] = value
-        if "latest_version" in patch:
-            entry.setdefault("latest", {})["version"] = patch["latest_version"]
+        latest = entry.get("latest")
+        if "latest_version" in patch and isinstance(latest, dict):
+            latest["version"] = patch["latest_version"]
     return entry

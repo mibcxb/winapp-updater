@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.db import init_db
 from app.extract import Candidate
-from app.models import AppRow, ReleaseRow
+from app.models import AppRow, OverrideRow, ReleaseRow
 from app.publish import LocalStorage, entry_from_rows, publish_catalog
 from app.releases import upsert_release
 from app.sign import derive_test_key, verify_document
@@ -81,6 +81,22 @@ def test_entry_from_rows_builds_schema_entry():
     assert entry["download"]["type"] == "direct"
     assert entry["latest"]["version"] == "2.0"
     assert entry["allowed_hosts"] == ["demo.com"]
+
+
+def test_entry_from_rows_ignores_non_dict_latest_override():
+    session = make_session()
+    seed_app(session)
+    app = session.get(AppRow, "demo/app")
+    release = session.query(ReleaseRow).one()
+    override = OverrideRow(
+        key="demo/app",
+        patch={"latest": "oops", "latest_version": "9.9"},
+        note="legacy",
+    )
+    entry = entry_from_rows(app, release, override)
+    assert isinstance(entry["latest"], dict)
+    assert entry["latest"]["version"] == "9.9"
+    assert entry["latest"]["confidence"] == 0.9
 
 
 def test_publish_writes_current_and_rollback(tmp_path):

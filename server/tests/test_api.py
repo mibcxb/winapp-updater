@@ -94,6 +94,8 @@ def test_override_roundtrip(client):
         ({"status": "bogus"}, "manual"),
         ({"download": "landing"}, "manual"),
         ({"download": {"type": "unavailable"}}, "manual"),
+        ({"match": "oops"}, "manual"),
+        ({"latest": "oops", "latest_version": "9.9"}, "manual"),
     ],
 )
 def test_override_validation_rejects_invalid_patch(client, patch, note):

@@ -76,6 +76,10 @@ def _validate_override_patch(app: AppRow, patch: dict) -> None:
     if "status" in patch and patch["status"] not in OVERRIDE_STATUSES:
         _bad_override("status must be one of active, landing, stale, unresolved")
 
+    for field in ("latest", "match"):
+        if field in patch and not isinstance(patch[field], dict):
+            _bad_override(f"{field} must be an object")
+
     if "download" in patch:
         download = patch["download"]
         if not isinstance(download, dict):
