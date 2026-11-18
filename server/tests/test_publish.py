@@ -1,0 +1,126 @@
+import json
+from datetime import UTC, datetime
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.db import init_db
+from app.extract import Candidate
+from app.models import AppRow, ReleaseRow
+from app.publish import LocalStorage, entry_from_rows, publish_catalog
+from app.releases import upsert_release
+from app.sign import derive_test_key, verify_document
+
+
+def make_session():
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    init_db(engine)
+    return Session(engine)
+
+
+def seed_app(session, with_release=True):
+    session.add(
+        AppRow(
+            key="demo/app",
+            display_name="Demo",
+            aliases=[],
+            publisher_names=["Demo Inc."],
+            product_names=["Demo"],
+            exe_names=["demo.exe"],
+            official_site="https://demo.com/",
+            official_hosts=["demo.com"],
+            download_page="https://demo.com/download",
+            status="active",
+            tier="normal",
+            next_run_at=datetime.now(UTC),
+            fail_streak=0,
+        )
+    )
+    session.commit()
+    if with_release:
+        rel = upsert_release(
+            session,
+            "demo/app",
+            Candidate(
+                version="2.0",
+                release_date=None,
+                download_url="https://demo.com/a.exe",
+                arch="x64",
+                kind="exe",
+                size=100,
+                confidence=0.9,
+                source_url="https://demo.com/download",
+                evidence_quote="2.0",
+            ),
+        )
+        rel.consecutive_hits = 2
+        session.commit()
+
+
+def test_upsert_release_counts_consecutive_hits():
+    session = make_session()
+    seed_app(session, with_release=False)
+    c = Candidate("2.0", None, None, None, None, None, 0.5, "https://demo.com/", "2.0")
+    r1 = upsert_release(session, "demo/app", c)
+    assert r1.consecutive_hits == 1
+    r2 = upsert_release(session, "demo/app", c)
+    assert r2.consecutive_hits == 2
+    c2 = Candidate("3.0", None, None, None, None, None, 0.5, "https://demo.com/", "3.0")
+    r3 = upsert_release(session, "demo/app", c2)
+    assert r3.consecutive_hits == 1
+
+
+def test_entry_from_rows_builds_schema_entry():
+    session = make_session()
+    seed_app(session)
+    app = session.get(AppRow, "demo/app")
+    release = session.query(ReleaseRow).one()
+    entry = entry_from_rows(app, release, None)
+    assert entry["key"] == "demo/app"
+    assert entry["download"]["type"] == "direct"
+    assert entry["latest"]["version"] == "2.0"
+    assert entry["allowed_hosts"] == ["demo.com"]
+
+
+def test_publish_writes_current_and_rollback(tmp_path):
+    session = make_session()
+    seed_app(session)
+    storage = LocalStorage(tmp_path, keep=5)
+    key = derive_test_key()
+    v1 = publish_catalog(
+        session, key, "test-2026-11", storage, now=datetime(2026, 11, 18, 8, 0, tzinfo=UTC)
+    )
+    index = json.loads((tmp_path / "current" / "index.json").read_text(encoding="utf-8"))
+    assert verify_document(index, key.verify_key, {"test-2026-11"})
+    assert index["stats"]["apps"] == 1
+    v2 = publish_catalog(
+        session, key, "test-2026-11", storage, now=datetime(2026, 11, 18, 9, 0, tzinfo=UTC)
+    )
+    assert v1 != v2
+    storage.promote(v1)
+    promoted = json.loads((tmp_path / "current" / "index.json").read_text(encoding="utf-8"))
+    assert promoted["generated_at"].startswith("2026-11-18T08:00")
+
+
+def test_release_retention_keeps_latest(tmp_path):
+    storage = LocalStorage(tmp_path, keep=2)
+    for i in range(4):
+        storage.publish({"index.json": b"{}"}, f"v{i}")
+    assert storage.list_releases() == ["v2", "v3"]
+
+
+def test_upsert_release_honors_explicit_download_type():
+    session = make_session()
+    seed_app(session, with_release=False)
+    c = Candidate(
+        "2.0", None, "https://demo.com/a.exe", None, None, None, 0.5, "https://demo.com/", "2.0"
+    )
+    rel = upsert_release(session, "demo/app", c, download_type="landing")
+    assert rel.download["type"] == "landing"
+    assert rel.download["url"] == "https://demo.com/a.exe"
+
+    c2 = Candidate(
+        "3.0", None, "https://demo.com/b.exe", None, None, None, 0.5, "https://demo.com/", "3.0"
+    )
+    rel2 = upsert_release(session, "demo/app", c2)
+    assert rel2.download["type"] == "direct"
