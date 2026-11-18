@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import binascii
+
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select
@@ -18,7 +20,8 @@ def build_router(get_session, get_settings) -> APIRouter:
     router = APIRouter(prefix="/api")
 
     def auth(x_admin_token: str = Header(default="")) -> None:
-        if x_admin_token != get_settings().admin_token:
+        expected = get_settings().admin_token
+        if not expected or x_admin_token != expected:
             raise HTTPException(status_code=401, detail="bad token")
 
     def session_dep() -> Session:
@@ -159,6 +162,7 @@ def build_router(get_session, get_settings) -> APIRouter:
     def publish_now(session: Session = Depends(session_dep)):
         import base64
 
+        from nacl.exceptions import CryptoError
         from nacl.signing import SigningKey
 
         from app.publish import LocalStorage, publish_catalog
@@ -166,7 +170,10 @@ def build_router(get_session, get_settings) -> APIRouter:
         cfg = get_settings()
         if not cfg.signing_key_b64:
             raise HTTPException(400, "SIGNING_KEY_B64 not configured")
-        key = SigningKey(base64.b64decode(cfg.signing_key_b64))
+        try:
+            key = SigningKey(base64.b64decode(cfg.signing_key_b64))
+        except (ValueError, TypeError, binascii.Error, CryptoError) as exc:
+            raise HTTPException(400, "invalid SIGNING_KEY_B64") from exc
         version = publish_catalog(session, key, cfg.signing_key_id, LocalStorage(cfg.storage_root))
         session.add(AuditRow(actor="api", action="publish", detail={"version": version}))
         session.commit()

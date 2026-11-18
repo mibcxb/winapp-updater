@@ -11,10 +11,7 @@ from app.main import create_app
 from app.models import AppRow
 
 
-@pytest.fixture()
-def client(monkeypatch, tmp_path):
-    monkeypatch.setenv("SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii"))
-    monkeypatch.setenv("SIGNING_KEY_ID", "test-2026-11")
+def _demo_engine():
     engine = create_engine(
         "sqlite+pysqlite:///:memory:",
         connect_args={"check_same_thread": False},
@@ -39,7 +36,14 @@ def client(monkeypatch, tmp_path):
             )
         )
         s.commit()
-    app = create_app(engine=engine, admin_token="secret", storage_root=str(tmp_path))
+    return engine
+
+
+@pytest.fixture()
+def client(monkeypatch, tmp_path):
+    monkeypatch.setenv("SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii"))
+    monkeypatch.setenv("SIGNING_KEY_ID", "test-2026-11")
+    app = create_app(engine=_demo_engine(), admin_token="secret", storage_root=str(tmp_path))
     return TestClient(app)
 
 
@@ -86,3 +90,19 @@ def test_job_evidence_endpoint(client):
     resp = client.get(f"/api/jobs/{job_id}/evidence", headers=h)
     assert resp.status_code == 200
     assert resp.json()["items"] == []
+
+
+def test_empty_admin_token_fails_closed(monkeypatch, tmp_path):
+    monkeypatch.setenv("ADMIN_TOKEN", "")
+    app = create_app(engine=_demo_engine(), admin_token="", storage_root=str(tmp_path))
+    client = TestClient(app)
+    assert client.get("/api/apps").status_code == 401
+    assert client.get("/api/apps", headers={"X-Admin-Token": ""}).status_code == 401
+
+
+def test_invalid_signing_key_returns_400(monkeypatch, tmp_path):
+    monkeypatch.setenv("SIGNING_KEY_B64", "not-base64")
+    app = create_app(engine=_demo_engine(), admin_token="secret", storage_root=str(tmp_path))
+    client = TestClient(app)
+    resp = client.post("/api/publish", headers={"X-Admin-Token": "secret"})
+    assert resp.status_code == 400
