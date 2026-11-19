@@ -84,6 +84,8 @@ pub fn build_portable_apps(
 }
 
 const SCRIPT: &str = r#"
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+$OutputEncoding = [Console]::OutputEncoding
 $ErrorActionPreference = 'SilentlyContinue'
 $shell = New-Object -ComObject WScript.Shell
 $dirs = @("$env:USERPROFILE\Desktop", "$env:PUBLIC\Desktop")

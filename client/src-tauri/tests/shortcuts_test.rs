@@ -82,3 +82,18 @@ fn dedupes_two_shortcuts_for_same_normalized_product() {
     assert_eq!(apps.len(), 1);
     assert_eq!(skipped, 1);
 }
+
+#[test]
+fn preserves_non_ascii_names_and_publisher() {
+    let info = parse_shortcuts_json(
+        r#"[{"name":"微信","target":"C:\\Program Files\\Tencent\\WeChat\\WeChat.exe","company":"腾讯","product":"微信","file_version":"3.9.0.1"}]"#,
+    );
+    let (apps, skipped) = build_portable_apps(info, &HashSet::new(), &HashSet::new());
+    assert_eq!(skipped, 0);
+    assert_eq!(apps.len(), 1);
+    let app = &apps[0];
+    assert_eq!(app.name, "微信");
+    assert_eq!(app.product_name.as_deref(), Some("微信"));
+    assert_eq!(app.publisher.as_deref(), Some("腾讯"));
+    assert_eq!(app.version.as_deref(), Some("3.9.0.1"));
+}
