@@ -107,6 +107,10 @@ fn reports_update_when_latest_is_newer() {
     assert_eq!(report.updatable.len(), 1);
     assert_eq!(report.updatable[0].latest_version.as_deref(), Some("2.0"));
     assert_eq!(report.updatable[0].download_type, "direct");
+    assert_eq!(
+        report.updatable[0].download_url.as_deref(),
+        Some("https://demo.com/a.exe")
+    );
 }
 
 #[test]

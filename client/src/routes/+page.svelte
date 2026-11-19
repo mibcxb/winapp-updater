@@ -222,12 +222,22 @@
       <h2>可更新（{report.updatable.length}）</h2>
       {#each report.updatable as item (item.key)}
         <div class="row">
-          <div>
-            <strong>{item.display_name}</strong> {confText(item.confidence)}
-            <div class="muted">{item.local_version ?? "?"} → {item.latest_version ?? "查看官网"} · {sizeText(item.size)}</div>
+          <div class="app-main">
+            <div class="name-line">
+              <strong>{item.display_name}</strong>
+              {confText(item.confidence)}
+              {#if item.download_url}<span class="tag ok">可直下</span>{/if}
+            </div>
+            <div class="versions">
+              <span>当前版本 <b>{item.local_version ?? "未知"}</b></span>
+              <span class="arrow">→</span>
+              <span>最新版本 <b>{item.latest_version ?? "需到官网查看"}</b></span>
+              {#if item.arch}<span class="tag">{item.arch}</span>{/if}
+              {#if item.size}<span class="tag">{sizeText(item.size)}</span>{/if}
+            </div>
           </div>
           <div class="row-actions">
-            {#if item.download_type === "direct"}
+            {#if item.download_url}
               {#if progress[item.key]}
                 <button onclick={cancelDownload}>取消</button>
               {:else}
@@ -239,8 +249,11 @@
               >
                 {installing[item.key] ? "安装中…" : "下载并安装"}
               </button>
+            {:else}
+              <button onclick={() => openSite(item.download_page || item.official_site)}>
+                {item.latest_version ? "打开下载页" : "打开官网"}
+              </button>
             {/if}
-            <button onclick={() => openSite(item.download_page)}>打开官网</button>
             {#if item.latest_version}
               <button onclick={() => skipVersion(item.key, item.latest_version)}>跳过</button>
             {/if}
@@ -253,7 +266,10 @@
 
       <h2>已是最新（{report.up_to_date.length}）</h2>
       {#each report.up_to_date as item (item.key)}
-        <div class="row muted">{item.display_name} · {item.local_version}</div>
+        <div class="row muted">
+          <span>{item.display_name}</span>
+          <span>当前版本 {item.local_version ?? "未知"} · 最新版本 {item.latest_version ?? item.local_version ?? "未知"}</span>
+        </div>
       {/each}
 
       <h2>未识别（{report.unidentified.length}）</h2>
@@ -271,7 +287,8 @@
 
       <h2>已跳过（{report.skipped.length}）</h2>
       {#each report.skipped as item (item.key)}
-        <div class="row muted">{item.display_name} · {item.latest_version}
+        <div class="row muted">
+          <span>{item.display_name} · 当前版本 {item.local_version ?? "未知"} · 已跳过 {item.latest_version ?? "未知"}</span>
           <button onclick={() => unskipVersion(item.key)}>取消跳过</button>
         </div>
       {/each}
@@ -285,7 +302,14 @@
   h1 { font-size: 20px; margin: 0 0 12px; }
   h2 { font-size: 15px; margin: 20px 0 8px; }
   .row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid #eaecef; flex-wrap: wrap; }
-  .row-actions { display: flex; gap: 6px; }
+  .app-main { min-width: 0; }
+  .name-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .versions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; color: #57606a; font-size: 13px; }
+  .versions b { color: #1f2328; font-weight: 600; }
+  .arrow { color: #8c959f; }
+  .row-actions { display: flex; gap: 6px; align-items: center; }
+  .tag { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: #eef1f4; color: #57606a; }
+  .tag.ok { background: #dafbe1; color: #1a7f37; }
   .muted { color: #6a737d; font-size: 12px; }
   .banner { background: #fff8e1; padding: 8px 12px; border-radius: 6px; }
   .error { background: #ffebe9; padding: 8px 12px; border-radius: 6px; }

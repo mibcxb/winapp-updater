@@ -27,6 +27,7 @@ export interface UpdatableItem {
   local_version: string | null;
   latest_version: string | null;
   download_type: "direct" | "landing" | "unavailable";
+  download_url: string | null;
   arch: string | null;
   size: number | null;
   official_site: string;
