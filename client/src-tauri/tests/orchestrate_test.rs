@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use client_lib::orchestrate::build_report;
+use client_lib::orchestrate::{build_report, build_scan_only_report};
 use client_lib::types::*;
 
 fn entry(key: &str, product: &str, publisher: &str, version: &str) -> CatalogEntry {
@@ -111,6 +111,18 @@ fn reports_update_when_latest_is_newer() {
         report.updatable[0].download_url.as_deref(),
         Some("https://demo.com/a.exe")
     );
+}
+
+#[test]
+fn scan_only_report_lists_all_apps_as_unidentified() {
+    let apps = vec![local("Mystery", "1.0", "Nobody")];
+    let report = build_scan_only_report(&apps, Some("network down".into()));
+    assert!(report.updatable.is_empty());
+    assert!(report.up_to_date.is_empty());
+    assert_eq!(report.unidentified.len(), 1);
+    assert_eq!(report.unidentified[0].local.name, "Mystery");
+    assert_eq!(report.catalog_error.as_deref(), Some("network down"));
+    assert!(report.catalog_generated_at.is_none());
 }
 
 #[test]

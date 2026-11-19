@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use crate::matcher::{match_app, Confidence};
+use crate::matcher::{Confidence, Matcher};
 use crate::types::{Catalog, LocalApp};
 use crate::version::compare_str;
 
@@ -67,6 +67,23 @@ fn to_item(
     }
 }
 
+pub fn build_scan_only_report(apps: &[LocalApp], error: Option<String>) -> UpdateReport {
+    UpdateReport {
+        updatable: Vec::new(),
+        up_to_date: Vec::new(),
+        unidentified: apps
+            .iter()
+            .map(|app| UnidentifiedItem {
+                local: app.clone(),
+                reason: "目录不可用，仅显示已安装应用".into(),
+            })
+            .collect(),
+        skipped: Vec::new(),
+        catalog_generated_at: None,
+        catalog_error: error,
+    }
+}
+
 pub fn build_report(
     apps: &[LocalApp],
     catalog: &Catalog,
@@ -77,8 +94,9 @@ pub fn build_report(
     let mut unidentified = Vec::new();
     let mut skipped = Vec::new();
 
+    let matcher = Matcher::new(&catalog.entries);
     for app in apps {
-        let Some(result) = match_app(app, &catalog.entries) else {
+        let Some(result) = matcher.match_app(app) else {
             unidentified.push(UnidentifiedItem {
                 local: app.clone(),
                 reason: "未在官方应用目录中找到匹配项".into(),

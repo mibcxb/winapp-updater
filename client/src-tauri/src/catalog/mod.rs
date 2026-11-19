@@ -2,15 +2,20 @@ pub mod verify;
 
 use std::collections::HashSet;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::error::CatalogError;
 use crate::types::{Catalog, CatalogEntry, CatalogIndex, CatalogShard, KeyEntry};
 pub use verify::verify_signed;
 
 const BUILTIN_KEYRING: &str = include_str!("../../keys.dev.json");
+const CURRENT_POINTER: &str = "current";
+const GENERATIONS_DIR: &str = "generations";
+const KEEP_GENERATIONS: usize = 2;
 
 fn valid_shard_name(name: &str) -> bool {
     if name.is_empty() || name.len() > 128 {
@@ -36,6 +41,75 @@ fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), CatalogError
     tmp.as_file_mut().sync_all()?;
     tmp.persist(dir.join(name)).map_err(|e| e.error)?;
     Ok(())
+}
+
+fn valid_generation_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && name != "."
+        && name != ".."
+        && !name.contains("..")
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+fn generation_name(index_bytes: &[u8]) -> String {
+    let digest = Sha256::digest(index_bytes);
+    format!("gen-{}", &hex::encode(digest)[..16])
+}
+
+fn read_pointer(dir: &Path) -> Option<String> {
+    let raw = std::fs::read_to_string(dir.join(CURRENT_POINTER)).ok()?;
+    let name = raw.trim();
+    valid_generation_name(name).then(|| name.to_string())
+}
+
+pub fn cache_timestamp(dir: &Path) -> Option<SystemTime> {
+    let pointer = dir.join(CURRENT_POINTER);
+    let path = if pointer.exists() {
+        pointer
+    } else {
+        dir.join("index.json")
+    };
+    std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+}
+
+fn prune_generations(dir: &Path, current: &str) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut generations: Vec<(SystemTime, PathBuf)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !entry.file_type().ok()?.is_dir() || !valid_generation_name(&name) {
+                return None;
+            }
+            let modified = entry.metadata().ok()?.modified().ok()?;
+            Some((modified, path))
+        })
+        .collect();
+    generations.sort_by_key(|generation| std::cmp::Reverse(generation.0));
+
+    let mut kept_others = 0;
+    for (_, path) in generations {
+        let is_current = path
+            .file_name()
+            .map(|name| name.to_string_lossy() == current)
+            .unwrap_or(false);
+        if is_current {
+            continue;
+        }
+        if kept_others + 1 < KEEP_GENERATIONS {
+            kept_others += 1;
+        } else {
+            let _ = std::fs::remove_dir_all(&path);
+        }
+    }
 }
 
 pub fn keyring() -> Vec<KeyEntry> {
@@ -88,7 +162,7 @@ fn read_index(dir: &Path) -> Result<Value, CatalogError> {
     Ok(serde_json::from_slice(&bytes)?)
 }
 
-pub fn load_cached(dir: &Path, keyring: &[KeyEntry]) -> Result<Catalog, CatalogError> {
+fn load_from_dir(dir: &Path, keyring: &[KeyEntry]) -> Result<Catalog, CatalogError> {
     let index_value = read_index(dir)?;
     parse_signed(&index_value, keyring)?;
     let index = parse_index(&index_value)?;
@@ -104,26 +178,63 @@ pub fn load_cached(dir: &Path, keyring: &[KeyEntry]) -> Result<Catalog, CatalogE
     Ok(Catalog { index, entries })
 }
 
+pub fn load_cached(dir: &Path, keyring: &[KeyEntry]) -> Result<Catalog, CatalogError> {
+    if let Some(generation) = read_pointer(dir) {
+        let generation_dir = dir.join(GENERATIONS_DIR).join(generation);
+        match load_from_dir(&generation_dir, keyring) {
+            Ok(catalog) => return Ok(catalog),
+            Err(err) => {
+                // A flat cache from an older client version is still usable if
+                // the pointer target is damaged.
+                if dir.join("index.json").exists() {
+                    if let Ok(catalog) = load_from_dir(dir, keyring) {
+                        return Ok(catalog);
+                    }
+                }
+                return Err(err);
+            }
+        }
+    }
+    load_from_dir(dir, keyring)
+}
+
+async fn get_bytes(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, CatalogError> {
+    let mut last = String::new();
+    for attempt in 0u32..3 {
+        match client.get(url).send().await {
+            Ok(response) => {
+                let status = response.status();
+                if status.is_success() {
+                    match response.bytes().await {
+                        Ok(bytes) => return Ok(bytes.to_vec()),
+                        Err(err) => last = err.to_string(),
+                    }
+                } else if status.is_server_error() || status.as_u16() == 429 {
+                    last = format!("status {status}");
+                } else {
+                    return Err(CatalogError::Network(format!("status {status}")));
+                }
+            }
+            Err(err) => last = err.to_string(),
+        }
+        if attempt < 2 {
+            tokio::time::sleep(Duration::from_millis(300 * 2u64.pow(attempt))).await;
+        }
+    }
+    Err(CatalogError::Network(last))
+}
+
 pub async fn fetch_catalog(
     base_url: &str,
     keyring: &[KeyEntry],
     cache_dir: &Path,
 ) -> Result<Catalog, CatalogError> {
     let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
+        .timeout(Duration::from_secs(15))
         .build()
         .map_err(|e| CatalogError::Network(e.to_string()))?;
     let base = base_url.trim_end_matches('/');
-    let bytes = client
-        .get(format!("{base}/index.json"))
-        .send()
-        .await
-        .map_err(|e| CatalogError::Network(e.to_string()))?
-        .error_for_status()
-        .map_err(|e| CatalogError::Network(e.to_string()))?
-        .bytes()
-        .await
-        .map_err(|e| CatalogError::Network(e.to_string()))?;
+    let bytes = get_bytes(&client, &format!("{base}/index.json")).await?;
     let index_value: Value = serde_json::from_slice(&bytes)?;
     parse_signed(&index_value, keyring)?;
     let index = parse_index(&index_value)?;
@@ -140,16 +251,7 @@ pub async fn fetch_catalog(
     let mut shard_values: Vec<(String, Vec<u8>)> = Vec::new();
     let mut entries = Vec::new();
     for name in &index.shards {
-        let bytes = client
-            .get(format!("{base}/{name}"))
-            .send()
-            .await
-            .map_err(|e| CatalogError::Network(e.to_string()))?
-            .error_for_status()
-            .map_err(|e| CatalogError::Network(e.to_string()))?
-            .bytes()
-            .await
-            .map_err(|e| CatalogError::Network(e.to_string()))?;
+        let bytes = get_bytes(&client, &format!("{base}/{name}")).await?;
         let value: Value = serde_json::from_slice(&bytes)?;
         parse_signed(&value, keyring)?;
         let shard = parse_shard(&value)?;
@@ -158,11 +260,19 @@ pub async fn fetch_catalog(
         shard_values.push((name.clone(), bytes.to_vec()));
     }
 
-    std::fs::create_dir_all(cache_dir)?;
+    let generations_dir = cache_dir.join(GENERATIONS_DIR);
+    std::fs::create_dir_all(&generations_dir)?;
+    let generation = generation_name(&bytes);
+    let generation_dir = generations_dir.join(&generation);
+    std::fs::create_dir_all(&generation_dir)?;
     for (name, data) in &shard_values {
-        write_atomic(cache_dir, name, data)?;
+        write_atomic(&generation_dir, name, data)?;
     }
-    write_atomic(cache_dir, "index.json", &bytes)?;
+    write_atomic(&generation_dir, "index.json", &bytes)?;
+    // The pointer is the last write. A crash before this point leaves the
+    // previous generation active, never a mix of old index and new shards.
+    write_atomic(cache_dir, CURRENT_POINTER, generation.as_bytes())?;
+    prune_generations(&generations_dir, &generation);
     Ok(Catalog { index, entries })
 }
 
@@ -219,6 +329,28 @@ mod tests {
         assert!(!valid_shard_name(r"dir\file"));
         assert!(!valid_shard_name("space name.json"));
         assert!(!valid_shard_name(&"x".repeat(129)));
+    }
+
+    #[test]
+    fn validates_generation_names() {
+        assert!(valid_generation_name("gen-0123456789abcdef"));
+        assert!(!valid_generation_name(""));
+        assert!(!valid_generation_name("."));
+        assert!(!valid_generation_name(".."));
+        assert!(!valid_generation_name("../evil"));
+        assert!(!valid_generation_name("a/b"));
+        assert!(!valid_generation_name(r"a\b"));
+    }
+
+    #[test]
+    fn prune_keeps_current_and_one_previous_generation() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["gen-a", "gen-b", "gen-c"] {
+            std::fs::create_dir(dir.path().join(name)).unwrap();
+        }
+        prune_generations(dir.path(), "gen-c");
+        assert!(dir.path().join("gen-c").exists());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().flatten().count(), 2);
     }
 
     #[test]

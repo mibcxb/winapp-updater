@@ -69,6 +69,22 @@ fn normalization_strips_noise() {
 }
 
 #[test]
+fn normalization_keeps_digits_that_are_part_of_the_name() {
+    assert_eq!(normalize("360安全卫士"), "360安全卫士");
+    assert_eq!(normalize("2345看图王"), "2345看图王");
+    assert_eq!(normalize("7-Zip"), "7zip");
+    assert_eq!(normalize("360"), "360");
+}
+
+#[test]
+fn normalization_drops_version_and_arch_tokens_from_mixed_names() {
+    assert_eq!(normalize("Google Chrome 120.0.1"), "googlechrome");
+    assert_eq!(normalize("App v1.2.3 (x64)"), "app");
+    assert_eq!(normalize("App x64"), "app");
+    assert_eq!(normalize("7-Zip 24.09"), "7zip");
+}
+
+#[test]
 fn matches_by_publisher_and_product_case_insensitive() {
     let entries = vec![entry(
         "google/chrome",
@@ -163,4 +179,90 @@ fn fuzzy_similar_name_with_different_publisher_is_rejected() {
         "foo.exe",
     );
     assert!(match_app(&local, &entries).is_none());
+}
+
+#[test]
+fn missing_publisher_matches_exact_product_and_exe_at_medium() {
+    let entries = vec![entry(
+        "foo/editor",
+        &["Foo Inc."],
+        &["Foo Editor Pro"],
+        &["foo.exe"],
+        &[],
+    )];
+    let mut local = app("Foo Editor Pro", "", "Foo Editor Pro", "foo.exe");
+    local.publisher = None;
+    let result = match_app(&local, &entries).unwrap();
+    assert_eq!(result.confidence, Confidence::Medium);
+}
+
+#[test]
+fn missing_publisher_without_exe_is_not_enough() {
+    let entries = vec![entry(
+        "foo/editor",
+        &["Foo Inc."],
+        &["Foo Editor Pro"],
+        &["foo.exe"],
+        &[],
+    )];
+    let mut local = app("Foo Editor Pro", "", "Foo Editor Pro", "bar.exe");
+    local.publisher = None;
+    assert!(match_app(&local, &entries).is_none());
+}
+
+#[test]
+fn accepts_near_identical_publishers() {
+    let entries = vec![entry(
+        "acme/editor",
+        &["Acme Softwares LLC"],
+        &["Acme Editor"],
+        &[],
+        &[],
+    )];
+    let local = app(
+        "Acme Editor",
+        "Acme Software Inc.",
+        "Acme Editor",
+        "acme.exe",
+    );
+    let result = match_app(&local, &entries).unwrap();
+    assert_eq!(result.confidence, Confidence::High);
+}
+
+#[test]
+fn ambiguous_high_confidence_matches_are_rejected() {
+    let entries = vec![
+        entry("foo/one", &["Foo Inc."], &["Foo Editor"], &["foo.exe"], &[]),
+        entry("foo/two", &["Foo Inc."], &["Foo Editor"], &["foo.exe"], &[]),
+    ];
+    let local = app("Foo Editor", "Foo LLC", "Foo Editor", "foo.exe");
+    assert!(match_app(&local, &entries).is_none());
+}
+
+#[test]
+fn tie_prefers_exact_publisher_over_near_match() {
+    let entries = vec![
+        entry(
+            "acme/near",
+            &["Acme Softwares LLC"],
+            &["Acme Editor"],
+            &[],
+            &[],
+        ),
+        entry(
+            "acme/exact",
+            &["Acme Software Corp."],
+            &["Acme Editor"],
+            &[],
+            &[],
+        ),
+    ];
+    let local = app(
+        "Acme Editor",
+        "Acme Software Inc.",
+        "Acme Editor",
+        "acme.exe",
+    );
+    let result = match_app(&local, &entries).unwrap();
+    assert_eq!(result.entry.key, "acme/exact");
 }

@@ -62,6 +62,25 @@
     await listen<string>("log://warning", (event) => {
       warning = event.payload;
     });
+    await listen<{
+      key: string;
+      ok: boolean;
+      code: string | null;
+      message: string | null;
+      rescan: boolean;
+    }>("install://result", (event) => {
+      const { key, ok, message, rescan } = event.payload;
+      const next = { ...installing };
+      delete next[key];
+      installing = next;
+      if (!ok) {
+        error = message ?? "安装失败";
+        return;
+      }
+      if (rescan) {
+        void refresh(false);
+      }
+    });
     await loadCatalogStatus();
     if (settings?.auto_check_on_start) {
       await refresh(false);
@@ -74,6 +93,10 @@
     try {
       report = await invoke<UpdateReport>("check_updates", { forceCatalogRefresh: force });
       await loadCatalogStatus();
+      if (settings) {
+        settings.last_check_at = new Date().toISOString();
+        invoke("save_settings", { settings }).catch((e) => (warning = errorText(e)));
+      }
     } catch (e) {
       error = errorText(e);
     } finally {
@@ -98,24 +121,21 @@
       return true;
     } catch (e) {
       error = errorText(e);
-      return false;
-    } finally {
       const next = { ...installing };
       delete next[key];
       installing = next;
+      return false;
     }
   }
 
   async function downloadAndInstall(key: string) {
     if (await download(key)) {
-      if (await install(key)) {
-        await refresh(false);
-      }
+      await install(key);
     }
   }
 
-  function cancelDownload() {
-    invoke("cancel_download").catch((e) => (error = errorText(e)));
+  function cancelDownload(key: string) {
+    invoke("cancel_download", { key }).catch((e) => (error = errorText(e)));
   }
 
   function openSite(url: string) {
@@ -175,13 +195,20 @@
   <header>
     <h1>应用更新检查</h1>
     <div class="actions">
+      <span class="muted">上次检查：{settings?.last_check_at ?? "—"}</span>
       <button onclick={() => refresh(true)} disabled={busy}>{busy ? "检查中…" : "检查更新"}</button>
       <button onclick={() => (settingsOpen = !settingsOpen)}>设置</button>
     </div>
   </header>
 
   {#if report?.catalog_error}
-    <p class="banner">目录更新失败，正在使用缓存：{report.catalog_error}</p>
+    <p class="banner">
+      {#if report.catalog_generated_at}
+        目录更新失败，正在使用缓存（{report.catalog_generated_at}）：{report.catalog_error}
+      {:else}
+        目录不可用，当前仅显示已安装应用：{report.catalog_error}
+      {/if}
+    </p>
   {/if}
   {#if warning}<p class="banner">警告：{warning}</p>{/if}
   {#if error}<p class="error">{error}</p>{/if}
@@ -239,7 +266,7 @@
           <div class="row-actions">
             {#if item.download_url}
               {#if progress[item.key]}
-                <button onclick={cancelDownload}>取消</button>
+                <button onclick={() => cancelDownload(item.key)}>取消</button>
               {:else}
                 <button onclick={() => download(item.key)} disabled={installing[item.key]}>下载</button>
               {/if}

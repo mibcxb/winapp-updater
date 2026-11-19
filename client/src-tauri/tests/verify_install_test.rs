@@ -1,7 +1,10 @@
 use std::path::Path;
 
-use client_lib::install::installer_command;
-use client_lib::verify::{parse_signature_status, SignatureStatus};
+use client_lib::install::{install_error_for_code, installer_command};
+use client_lib::verify::{
+    parse_signature_output, parse_signature_status, signed_by_expected, SignatureInfo,
+    SignatureStatus,
+};
 
 #[test]
 fn parses_authenticode_status() {
@@ -15,6 +18,34 @@ fn parses_authenticode_status() {
         SignatureStatus::Invalid
     );
     assert_eq!(parse_signature_status("garbage"), SignatureStatus::Invalid);
+}
+
+#[test]
+fn parses_signature_output_with_subject() {
+    let info = parse_signature_output("Valid|CN=Demo Inc., O=Demo Inc.");
+    assert_eq!(info.status, SignatureStatus::Valid);
+    assert_eq!(
+        info.signer_subject.as_deref(),
+        Some("CN=Demo Inc., O=Demo Inc.")
+    );
+
+    let info = parse_signature_output("NotSigned|");
+    assert_eq!(info.status, SignatureStatus::NotSigned);
+    assert!(info.signer_subject.is_none());
+}
+
+#[test]
+fn matches_expected_signer_subject() {
+    let info = parse_signature_output("Valid|CN=Demo Inc., O=Demo Inc.");
+    assert!(signed_by_expected(&info, &[]));
+    assert!(signed_by_expected(&info, &["Demo Inc.".to_string()]));
+    assert!(!signed_by_expected(&info, &["Other LLC".to_string()]));
+
+    let unknown = SignatureInfo {
+        status: SignatureStatus::Valid,
+        signer_subject: None,
+    };
+    assert!(!signed_by_expected(&unknown, &["Demo Inc.".to_string()]));
 }
 
 #[test]
@@ -39,6 +70,16 @@ fn builds_interactive_installer_commands() {
     assert!(!joined.contains("/qn"));
     assert!(!joined.contains("/quiet"));
     assert!(!joined.contains("/silent"));
+}
+
+#[test]
+fn classifies_installer_exit_codes() {
+    assert_eq!(
+        install_error_for_code(Some(1223)).code(),
+        "E_INSTALL_UAC_CANCELLED"
+    );
+    assert_eq!(install_error_for_code(Some(5)).code(), "E_INSTALL_EXIT");
+    assert_eq!(install_error_for_code(None).code(), "E_INSTALL_LAUNCH");
 }
 
 #[test]

@@ -1,4 +1,5 @@
 pub mod guard;
+pub mod registry;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -41,6 +42,19 @@ impl Drop for PartFile<'_> {
 pub fn mark_of_the_web(path: &Path) -> std::io::Result<()> {
     let ads = format!("{}:Zone.Identifier", path.display());
     std::fs::write(ads, "[ZoneTransfer]\r\nZoneId=3\r\n")
+}
+
+/// Remove previously downloaded versions for the same app, keeping only the
+/// version whose directory contains the installer we just verified.
+pub fn prune_other_versions(key_dir: &Path, keep: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(key_dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path != keep && entry.file_type()?.is_dir() {
+            std::fs::remove_dir_all(path)?;
+        }
+    }
+    Ok(())
 }
 
 pub async fn download(

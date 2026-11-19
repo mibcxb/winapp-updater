@@ -1,24 +1,25 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::catalog;
 use crate::download::guard::DownloadPolicy;
+use crate::download::registry::DownloadRegistry;
 use crate::error::AppError;
 use crate::install;
-use crate::orchestrate::{build_report, UpdateReport};
+use crate::orchestrate::{build_report, build_scan_only_report, UpdateReport};
 use crate::scan::registry::{build_apps, scan_registry};
 use crate::scan::shortcuts::{build_portable_apps, scan_desktop_shortcuts};
 use crate::state::{data_dir, load_settings, save_settings as persist_settings, Settings};
 use crate::types::{Catalog, CatalogEntry, LocalApp};
-use crate::verify::{verify_signature, SignatureStatus};
+use crate::verify::{signed_by_expected, verify_signature, SignatureStatus};
 
 fn sanitize_path_component(raw: &str) -> String {
     let mapped: String = raw
@@ -55,13 +56,13 @@ fn hash_file(path: &Path) -> std::io::Result<String> {
 
 fn verify_downloaded_file(path: &Path, entry: &CatalogEntry) -> Result<(), AppError> {
     let length = std::fs::metadata(path)
-        .map_err(|e| AppError::new("E_INSTALL_LAUNCH", e.to_string()))?
+        .map_err(|e| AppError::new("E_DOWNLOAD_IO", e.to_string()))?
         .len();
     if let Some(expected) = entry.download.size {
         if length != expected {
             let _ = std::fs::remove_file(path);
             return Err(AppError::new(
-                "E_INSTALL_LAUNCH",
+                "E_DOWNLOAD_SIZE",
                 format!("size mismatch: expected {expected}, got {length}"),
             ));
         }
@@ -71,12 +72,12 @@ fn verify_downloaded_file(path: &Path, entry: &CatalogEntry) -> Result<(), AppEr
             Ok(digest) => digest,
             Err(err) => {
                 let _ = std::fs::remove_file(path);
-                return Err(AppError::new("E_INSTALL_LAUNCH", err.to_string()));
+                return Err(AppError::new("E_DOWNLOAD_IO", err.to_string()));
             }
         };
         if !digest.eq_ignore_ascii_case(expected) {
             let _ = std::fs::remove_file(path);
-            return Err(AppError::new("E_INSTALL_LAUNCH", "sha256 mismatch"));
+            return Err(AppError::new("E_DOWNLOAD_HASH", "sha256 mismatch"));
         }
     }
     Ok(())
@@ -86,7 +87,8 @@ pub struct AppState {
     pub data_dir: PathBuf,
     pub settings: Mutex<Settings>,
     pub catalog: Mutex<Option<Catalog>>,
-    pub cancel: Mutex<Option<Arc<AtomicBool>>>,
+    pub downloads: DownloadRegistry,
+    pub download_slots: Arc<tokio::sync::Semaphore>,
     pub verified: Mutex<HashMap<String, PathBuf>>,
 }
 
@@ -94,11 +96,13 @@ impl AppState {
     pub fn new() -> Self {
         let dir = data_dir();
         let settings = load_settings(&dir);
+        let concurrency = settings.download_concurrency.clamp(1, 8) as usize;
         Self {
             data_dir: dir,
             settings: Mutex::new(settings),
             catalog: Mutex::new(None),
-            cancel: Mutex::new(None),
+            downloads: DownloadRegistry::new(),
+            download_slots: Arc::new(tokio::sync::Semaphore::new(concurrency)),
             verified: Mutex::new(HashMap::new()),
         }
     }
@@ -107,6 +111,21 @@ impl AppState {
 impl Default for AppState {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+fn resize_download_slots(slots: &tokio::sync::Semaphore, old: u32, new: u32) {
+    let old = old.clamp(1, 8);
+    let new = new.clamp(1, 8);
+    if new > old {
+        slots.add_permits((new - old) as usize);
+    } else if new < old {
+        for _ in 0..(old - new) {
+            match slots.try_acquire() {
+                Ok(permit) => permit.forget(),
+                Err(_) => break,
+            }
+        }
     }
 }
 
@@ -123,13 +142,19 @@ pub fn get_settings(state: State<'_, AppState>) -> Settings {
 
 #[tauri::command]
 pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<(), AppError> {
-    let catalog_url_changed = state.settings.lock().unwrap().catalog_url != settings.catalog_url;
+    let previous = state.settings.lock().unwrap().clone();
+    let catalog_url_changed = previous.catalog_url != settings.catalog_url;
     persist_settings(&state.data_dir, &settings)
         .map_err(|e| AppError::new("E_STATE", e.to_string()))?;
     if catalog_url_changed {
         *state.catalog.lock().unwrap() = None;
         let _ = std::fs::remove_dir_all(state.data_dir.join("catalog"));
     }
+    resize_download_slots(
+        &state.download_slots,
+        previous.download_concurrency,
+        settings.download_concurrency,
+    );
     *state.settings.lock().unwrap() = settings;
     Ok(())
 }
@@ -169,10 +194,8 @@ pub async fn check_updates(
     let settings = state.settings.lock().unwrap().clone();
     let mut catalog_error = None;
     let cache_dir = state.data_dir.join("catalog");
-    let cache_is_fresh = std::fs::metadata(cache_dir.join("index.json"))
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.elapsed().ok())
+    let cache_is_fresh = catalog::cache_timestamp(&cache_dir)
+        .and_then(|time| time.elapsed().ok())
         .map(|age| age < Duration::from_secs(24 * 3600))
         .unwrap_or(false);
     let keyring = catalog::keyring();
@@ -203,10 +226,8 @@ pub async fn check_updates(
     };
 
     let Some(catalog) = refreshed else {
-        return Err(AppError::new(
-            "E_CATALOG_NETWORK",
-            catalog_error.clone().unwrap_or_default(),
-        ));
+        let scan = scan_apps()?;
+        return Ok(build_scan_only_report(&scan.apps, catalog_error));
     };
     *state.catalog.lock().unwrap() = Some(catalog.clone());
 
@@ -245,9 +266,24 @@ pub async fn download_update(
         .join("downloads")
         .join(sanitize_path_component(&entry.key.replace('/', "_")))
         .join(sanitize_path_component(&version));
+    let Some(task) = state.downloads.start(&entry.key) else {
+        return Err(AppError::new(
+            "E_DOWNLOAD_BUSY",
+            "a download for this app is already running",
+        ));
+    };
+    let cancel = task.cancel_flag();
+    let _task = task;
+    let _permit = state
+        .download_slots
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|_| AppError::new("E_DOWNLOAD_BUSY", "download queue closed"))?;
+    if cancel.load(Ordering::Relaxed) {
+        return Err(AppError::new("E_DOWNLOAD_CANCELLED", "download cancelled"));
+    }
     state.verified.lock().unwrap().remove(&key);
-    let cancel = Arc::new(AtomicBool::new(false));
-    *state.cancel.lock().unwrap() = Some(Arc::clone(&cancel));
     let policy = DownloadPolicy {
         allowed_hosts: entry.allowed_hosts.clone(),
         allow_loopback: false,
@@ -265,27 +301,42 @@ pub async fn download_update(
             );
         })
         .await;
-    *state.cancel.lock().unwrap() = None;
     let path = match result {
         Ok(path) => path,
         Err(err) => {
+            let code = err.code();
             let _ = app.emit(
                 "download://state",
                 serde_json::json!({ "key": event_key, "state": "failed" }),
             );
-            return Err(AppError::new("E_DOWNLOAD", err.to_string()));
+            return Err(AppError::new(code, err.to_string()));
         }
     };
     if settings.require_signature || entry.download.signature_required {
         match verify_signature(&path) {
-            Ok(SignatureStatus::Valid) => {}
-            Ok(status) => {
+            Ok(info) if info.status == SignatureStatus::Valid => {
+                if !signed_by_expected(&info, &entry.match_info.signer_subjects) {
+                    let _ = std::fs::remove_file(&path);
+                    let _ = app.emit(
+                        "download://state",
+                        serde_json::json!({ "key": key, "state": "failed" }),
+                    );
+                    return Err(AppError::new(
+                        "E_DOWNLOAD_SIGNATURE",
+                        "signer subject does not match the catalog",
+                    ));
+                }
+            }
+            Ok(info) => {
                 let _ = std::fs::remove_file(&path);
                 let _ = app.emit(
                     "download://state",
                     serde_json::json!({ "key": key, "state": "failed" }),
                 );
-                return Err(AppError::new("E_DOWNLOAD_SIGNATURE", format!("{status:?}")));
+                return Err(AppError::new(
+                    "E_DOWNLOAD_SIGNATURE",
+                    format!("{:?}", info.status),
+                ));
             }
             Err(err) => {
                 let _ = std::fs::remove_file(&path);
@@ -295,6 +346,11 @@ pub async fn download_update(
                 );
                 return Err(AppError::new("E_DOWNLOAD_SIGNATURE", err.to_string()));
             }
+        }
+    }
+    if let Some(key_dir) = dir.parent() {
+        if let Err(err) = crate::download::prune_other_versions(key_dir, &dir) {
+            tracing::warn!(?err, "failed to prune old downloads");
         }
     }
     let _ = app.emit(
@@ -310,7 +366,11 @@ pub async fn download_update(
 }
 
 #[tauri::command]
-pub async fn install_update(state: State<'_, AppState>, key: String) -> Result<(), AppError> {
+pub fn install_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    key: String,
+) -> Result<(), AppError> {
     let (entry, file, kind) = {
         let catalog = state
             .catalog
@@ -338,20 +398,75 @@ pub async fn install_update(state: State<'_, AppState>, key: String) -> Result<(
             .ok_or_else(|| AppError::new("E_INSTALL_LAUNCH", "installer not downloaded"))?;
         (entry, file, kind)
     };
-    tokio::task::spawn_blocking(move || {
-        verify_downloaded_file(&file, &entry)?;
-        install::launch_installer(&file, &kind)
-            .map_err(|e| AppError::new("E_INSTALL_LAUNCH", e.to_string()))
-    })
-    .await
-    .map_err(|e| AppError::new("E_INSTALL_LAUNCH", e.to_string()))?
+    let require_signature = {
+        let settings = state.settings.lock().unwrap();
+        settings.require_signature || entry.download.signature_required
+    };
+
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = (|| -> Result<(), AppError> {
+            verify_downloaded_file(&file, &entry)?;
+            if require_signature {
+                match verify_signature(&file) {
+                    Ok(info) if info.status == SignatureStatus::Valid => {
+                        if !signed_by_expected(&info, &entry.match_info.signer_subjects) {
+                            let _ = std::fs::remove_file(&file);
+                            return Err(AppError::new(
+                                "E_DOWNLOAD_SIGNATURE",
+                                "signer subject does not match the catalog",
+                            ));
+                        }
+                    }
+                    Ok(info) => {
+                        let _ = std::fs::remove_file(&file);
+                        return Err(AppError::new(
+                            "E_DOWNLOAD_SIGNATURE",
+                            format!("{:?}", info.status),
+                        ));
+                    }
+                    Err(err) => {
+                        let _ = std::fs::remove_file(&file);
+                        return Err(AppError::new("E_DOWNLOAD_SIGNATURE", err.to_string()));
+                    }
+                }
+            }
+            install::launch_installer(&file, &kind).map_err(|err| {
+                let code = err.code();
+                AppError::new(code, err.to_string())
+            })
+        })();
+
+        if result.is_err() {
+            if let Some(state) = handle.try_state::<AppState>() {
+                state.verified.lock().unwrap().remove(&key);
+            }
+        }
+        let payload = match result {
+            Ok(()) => serde_json::json!({
+                "key": key,
+                "ok": true,
+                "code": null,
+                "message": null,
+                "rescan": true,
+            }),
+            Err(err) => serde_json::json!({
+                "key": key,
+                "ok": false,
+                "code": err.code,
+                "message": err.message,
+                "rescan": false,
+            }),
+        };
+        let _ = handle.emit("install://result", payload);
+    });
+
+    Ok(())
 }
 
 #[tauri::command]
-pub fn cancel_download(state: State<'_, AppState>) -> Result<(), AppError> {
-    if let Some(flag) = state.cancel.lock().unwrap().as_ref() {
-        flag.store(true, Ordering::Relaxed);
-    }
+pub fn cancel_download(state: State<'_, AppState>, key: String) -> Result<(), AppError> {
+    state.downloads.cancel(&key);
     Ok(())
 }
 
@@ -445,6 +560,15 @@ mod tests {
             status: "active".into(),
             updated_at: "2026-11-18T00:00:00Z".into(),
         }
+    }
+
+    #[tokio::test]
+    async fn resizes_download_slots() {
+        let slots = tokio::sync::Semaphore::new(2);
+        resize_download_slots(&slots, 2, 4);
+        assert_eq!(slots.available_permits(), 4);
+        resize_download_slots(&slots, 4, 1);
+        assert_eq!(slots.available_permits(), 1);
     }
 
     #[test]
