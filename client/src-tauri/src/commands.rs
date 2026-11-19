@@ -3,7 +3,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -226,13 +226,22 @@ pub async fn check_updates(
     };
 
     let Some(catalog) = refreshed else {
+        let started = Instant::now();
         let scan = scan_apps()?;
-        return Ok(build_scan_only_report(&scan.apps, catalog_error));
+        let mut report = build_scan_only_report(&scan.apps, catalog_error);
+        report.scanned = scan.apps.len();
+        report.filtered = scan.filtered;
+        report.scan_ms = started.elapsed().as_millis() as u64;
+        return Ok(report);
     };
     *state.catalog.lock().unwrap() = Some(catalog.clone());
 
+    let started = Instant::now();
     let scan = scan_apps()?;
     let mut report = build_report(&scan.apps, &catalog, &settings.skip_versions);
+    report.scanned = scan.apps.len();
+    report.filtered = scan.filtered;
+    report.scan_ms = started.elapsed().as_millis() as u64;
     report.catalog_error = catalog_error;
     Ok(report)
 }

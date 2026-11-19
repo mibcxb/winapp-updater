@@ -38,6 +38,9 @@ pub struct UpdateReport {
     pub skipped: Vec<UpdatableItem>,
     pub catalog_generated_at: Option<String>,
     pub catalog_error: Option<String>,
+    pub scanned: usize,
+    pub filtered: usize,
+    pub scan_ms: u64,
 }
 
 fn to_item(
@@ -81,6 +84,9 @@ pub fn build_scan_only_report(apps: &[LocalApp], error: Option<String>) -> Updat
         skipped: Vec::new(),
         catalog_generated_at: None,
         catalog_error: error,
+        scanned: apps.len(),
+        filtered: 0,
+        scan_ms: 0,
     }
 }
 
@@ -150,5 +156,8 @@ pub fn build_report(
         skipped,
         catalog_generated_at: Some(catalog.index.generated_at.clone()),
         catalog_error: None,
+        scanned: apps.len(),
+        filtered: 0,
+        scan_ms: 0,
     }
 }

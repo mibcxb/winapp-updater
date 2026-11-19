@@ -4,16 +4,25 @@
   import { listen } from "@tauri-apps/api/event";
   import type { Settings, UpdateReport } from "$lib/types";
 
+  type Progress = { received: number; total: number | null };
+  type SpeedSample = { time: number; received: number };
+
   let report: UpdateReport | null = null;
   let busy = false;
   let error = "";
   let warning = "";
-  let progress: Record<string, { received: number; total: number | null }> = {};
+  let progress: Record<string, Progress> = {};
+  let speeds: Record<string, number> = {};
+  let speedSamples: Record<string, SpeedSample> = {};
   let installing: Record<string, boolean> = {};
   let settingsOpen = false;
   let settings: Settings | null = null;
   let appInfo: { name: string; version: string } | null = null;
-  let catalogStatus: { generated_at: string | null; key_id?: string } | null = null;
+  let catalogStatus: {
+    generated_at: string | null;
+    apps?: number;
+    key_id?: string;
+  } | null = null;
 
   function errorText(e: unknown) {
     if (e && typeof e === "object" && "message" in e) {
@@ -45,23 +54,40 @@
     } catch (e) {
       error = errorText(e);
     }
+
     await listen<{ key: string; received: number; total: number | null }>(
       "download://progress",
       (event) => {
-        progress = { ...progress, [event.payload.key]: event.payload };
+        const { key, received, total } = event.payload;
+        progress = { ...progress, [key]: { received, total } };
+
+        const now = performance.now();
+        const previous = speedSamples[key];
+        if (!previous) {
+          speedSamples = { ...speedSamples, [key]: { time: now, received } };
+        } else if (now - previous.time >= 400) {
+          const bps = ((received - previous.received) * 1000) / (now - previous.time);
+          speeds = { ...speeds, [key]: Math.max(0, bps) };
+          speedSamples = { ...speedSamples, [key]: { time: now, received } };
+        }
       },
     );
+
     await listen<{ key: string; state: string }>("download://state", (event) => {
       const { key, state } = event.payload;
       if (state === "downloaded" || state === "failed") {
-        const next = { ...progress };
-        delete next[key];
-        progress = next;
+        const nextProgress = { ...progress };
+        delete nextProgress[key];
+        progress = nextProgress;
+        const nextSpeeds = { ...speeds };
+        delete nextSpeeds[key];
+        speeds = nextSpeeds;
+        const nextSamples = { ...speedSamples };
+        delete nextSamples[key];
+        speedSamples = nextSamples;
       }
     });
-    await listen<string>("log://warning", (event) => {
-      warning = event.payload;
-    });
+
     await listen<{
       key: string;
       ok: boolean;
@@ -81,6 +107,11 @@
         void refresh(false);
       }
     });
+
+    await listen<string>("log://warning", (event) => {
+      warning = event.payload;
+    });
+
     await loadCatalogStatus();
     if (settings?.auto_check_on_start) {
       await refresh(false);
@@ -91,7 +122,9 @@
     busy = true;
     error = "";
     try {
-      report = await invoke<UpdateReport>("check_updates", { forceCatalogRefresh: force });
+      report = await invoke<UpdateReport>("check_updates", {
+        forceCatalogRefresh: force,
+      });
       await loadCatalogStatus();
       if (settings) {
         settings.last_check_at = new Date().toISOString();
@@ -171,16 +204,8 @@
     }
   }
 
-  function sizeText(bytes: number | null) {
-    if (!bytes) return "";
-    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  }
-
-  function confText(confidence: string) {
-    return confidence === "low" ? "（可能不是同一应用）" : "";
-  }
-
   async function save() {
+    if (!settings) return;
     try {
       await invoke("save_settings", { settings });
       settingsOpen = false;
@@ -189,158 +214,1382 @@
       error = errorText(e);
     }
   }
+
+  function closeSettings() {
+    settingsOpen = false;
+  }
+
+  function initial(name: string) {
+    const trimmed = name.trim();
+    return (trimmed[0] ?? "?").toUpperCase();
+  }
+
+  function avatarHue(seed: string) {
+    let hash = 0;
+    for (const ch of seed) {
+      hash = (hash * 31 + ch.charCodeAt(0)) % 360;
+    }
+    return hash;
+  }
+
+  function sourceHost(url: string) {
+    try {
+      return new URL(url).hostname.replace(/^www\./, "");
+    } catch {
+      return "";
+    }
+  }
+
+  function downloadLabel(type: string) {
+    if (type === "direct") return "可直下";
+    if (type === "landing") return "需到官网";
+    return "不可用";
+  }
+
+  function confidenceLabel(value: string) {
+    if (value === "low") return "可能不匹配";
+    if (value === "medium") return "较可能匹配";
+    return "";
+  }
+
+  function formatBytes(bytes: number) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+    const units = ["B", "KB", "MB", "GB"];
+    let value = bytes;
+    let unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+      value /= 1024;
+      unit += 1;
+    }
+    return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
+  }
+
+  function formatSpeed(bytesPerSecond: number | undefined) {
+    if (!bytesPerSecond || bytesPerSecond <= 0) return "";
+    return `${formatBytes(bytesPerSecond)}/s`;
+  }
+
+  function progressPercent(value: Progress | undefined) {
+    if (!value || !value.total || value.total <= 0) return null;
+    return Math.min(100, Math.round((value.received / value.total) * 100));
+  }
+
+  function formatDate(value: string | null | undefined) {
+    if (!value) return "—";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value;
+    return date.toLocaleString("zh-CN", {
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
+  function formatMs(ms: number) {
+    if (!ms) return "—";
+    return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+  }
+
+  function appName(key: string) {
+    if (!report) return key;
+    const items = [...report.updatable, ...report.up_to_date, ...report.skipped];
+    return items.find((item) => item.key === key)?.display_name ?? key;
+  }
+
+  function dismissReportError() {
+    report = report ? { ...report, catalog_error: null } : null;
+  }
 </script>
 
-<main>
-  <header>
-    <h1>应用更新检查</h1>
-    <div class="actions">
-      <span class="muted">上次检查：{settings?.last_check_at ?? "—"}</span>
-      <button onclick={() => refresh(true)} disabled={busy}>{busy ? "检查中…" : "检查更新"}</button>
-      <button onclick={() => (settingsOpen = !settingsOpen)}>设置</button>
+<svelte:window
+  onkeydown={(event) => {
+    if (event.key === "Escape" && settingsOpen) closeSettings();
+  }}
+/>
+
+<main aria-busy={busy}>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M12 3l7 3.5v5.2c0 4.3-3 7.7-7 9.3-4-1.6-7-5-7-9.3V6.5L12 3z" />
+          <path d="M9 12l2 2 4-4" />
+        </svg>
+      </div>
+      <div>
+        <h1>应用更新检查</h1>
+        <p class="brand-sub">
+          <span>目录 {formatDate(catalogStatus?.generated_at)}</span>
+          <span class="dot">·</span>
+          <span>上次检查 {formatDate(settings?.last_check_at)}</span>
+        </p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button class="btn btn-primary" onclick={() => refresh(true)} disabled={busy}>
+        {#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
+        {busy ? "检查中…" : "检查更新"}
+      </button>
+      <button
+        class="icon-btn"
+        aria-label="设置"
+        aria-expanded={settingsOpen}
+        onclick={() => (settingsOpen = true)}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z" />
+        </svg>
+      </button>
     </div>
   </header>
 
-  {#if report?.catalog_error}
-    <p class="banner">
-      {#if report.catalog_generated_at}
-        目录更新失败，正在使用缓存（{report.catalog_generated_at}）：{report.catalog_error}
-      {:else}
-        目录不可用，当前仅显示已安装应用：{report.catalog_error}
-      {/if}
-    </p>
-  {/if}
-  {#if warning}<p class="banner">警告：{warning}</p>{/if}
-  {#if error}<p class="error">{error}</p>{/if}
+  {#if busy}<div class="checking-line" aria-hidden="true"></div>{/if}
 
-  {#if settingsOpen && settings}
-    <section class="settings">
-      <label>目录地址 <input bind:value={settings.catalog_url} /></label>
-      <label><input type="checkbox" bind:checked={settings.auto_check_on_start} /> 启动时自动检查</label>
-      <label><input type="checkbox" bind:checked={settings.require_signature} /> 强制校验安装包数字签名</label>
-      <label>下载并发 <input type="number" min="1" max="4" bind:value={settings.download_concurrency} /></label>
-      <label><input type="checkbox" bind:checked={settings.opt_in_report} /> 匿名上报未识别应用（默认关闭）</label>
-      <div class="about">
-        <span class="muted">日志目录：%LOCALAPPDATA%\winapp-updater\logs</span>
-        <button onclick={openLogDir}>打开日志目录</button>
+  <div class="banner-stack" aria-live="polite">
+    {#if report?.catalog_error}
+      <div class="banner banner-warn" role="status">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M12 4l9 16H3L12 4z" />
+          <path d="M12 9v5M12 17h.01" />
+        </svg>
+        <span>
+          {#if report.catalog_generated_at}
+            目录更新失败，正在使用缓存（{formatDate(report.catalog_generated_at)}）：
+          {:else}
+            目录不可用，当前仅显示已安装应用：
+          {/if}
+          {report.catalog_error}
+        </span>
+        <button class="banner-close" aria-label="关闭提示" onclick={dismissReportError}>×</button>
       </div>
-      <div class="muted">
-        应用：{appInfo ? `${appInfo.name} ${appInfo.version}` : "未知"}
-        · 目录生成时间：{catalogStatus?.generated_at ?? "未知"}
-        {#if catalogStatus?.key_id}· 密钥 ID：{catalogStatus.key_id}{/if}
+    {/if}
+    {#if warning}
+      <div class="banner banner-warn" role="status">
+        <span>{warning}</span>
+        <button class="banner-close" aria-label="关闭警告" onclick={() => (warning = "")}>×</button>
       </div>
-      {#if Object.keys(settings.skip_versions).length}
-        <div>
-          <div class="muted">已跳过版本</div>
-          {#each Object.entries(settings.skip_versions) as [key, versions] (key)}
-            <div class="skip-row">
-              <span>{key}：{versions.join("、")}</span>
-              <button onclick={() => unskipVersion(key)}>取消跳过</button>
+    {/if}
+    {#if error}
+      <div class="banner banner-error" role="alert">
+        <span>{error}</span>
+        <button class="banner-close" aria-label="关闭错误" onclick={() => (error = "")}>×</button>
+      </div>
+    {/if}
+  </div>
+
+  {#if !report && busy}
+    <section class="loading-card">
+      <span class="spinner large" aria-hidden="true"></span>
+      <h2>正在扫描本机应用</h2>
+      <p>读取注册表和桌面快捷方式，并与官方应用目录比对版本。</p>
+    </section>
+  {:else if !report}
+    <section class="welcome-card">
+      <div class="welcome-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+          <path d="M12 3l7 3.5v5.2c0 4.3-3 7.7-7 9.3-4-1.6-7-5-7-9.3V6.5L12 3z" />
+          <path d="M9 12l2 2 4-4" />
+        </svg>
+      </div>
+      <h2>扫描本机应用，检查官方更新</h2>
+      <p>
+        只从官方来源下载安装包。版本、SHA-256 与数字签名校验通过后才会启动安装器。
+      </p>
+      <button class="btn btn-primary" onclick={() => refresh(true)}>开始检查</button>
+    </section>
+  {:else}
+    <details class="group" open>
+      <summary>
+        <span class="group-title"><span class="group-dot blue"></span>可更新</span>
+        <span class="count">{report.updatable.length}</span>
+        <span class="chevron" aria-hidden="true">›</span>
+      </summary>
+      <div class="group-body">
+        {#if report.updatable.length === 0}
+          <div class="empty-state">
+            <div class="empty-icon" aria-hidden="true">✓</div>
+            <strong>所有识别到的应用都是最新版本</strong>
+            <span>目录中没有可用于当前应用的更新。</span>
+          </div>
+        {:else}
+          {#each report.updatable as item (item.key)}
+            <article class="app-row">
+              <div class="app-avatar" style={`--hue: ${avatarHue(item.key)}`} aria-hidden="true">
+                {initial(item.display_name)}
+              </div>
+              <div class="app-body">
+                <div class="app-title">
+                  <strong>{item.display_name}</strong>
+                  {#if item.confidence === "low"}
+                    <span class="tag warn">{confidenceLabel(item.confidence)}</span>
+                  {/if}
+                  <span class="tag" class:ok={item.download_type === "direct"}>
+                    {downloadLabel(item.download_type)}
+                  </span>
+                  {#if item.arch}<span class="tag">{item.arch}</span>{/if}
+                  {#if item.size}<span class="tag">{formatBytes(item.size)}</span>{/if}
+                </div>
+                <div class="app-meta">
+                  <span>{item.local_name}</span>
+                  {#if sourceHost(item.official_site)}
+                    <span class="dot">·</span>
+                    <span>{sourceHost(item.official_site)}</span>
+                  {/if}
+                </div>
+                <div class="version-line">
+                  <span class="version">{item.local_version ?? "未知"}</span>
+                  <span class="version-arrow">→</span>
+                  <span class="version latest">{item.latest_version ?? "需到官网查看"}</span>
+                </div>
+                {#if progress[item.key]}
+                  {@const current = progress[item.key]}
+                  {@const percent = progressPercent(current)}
+                  <div class="progress-wrap">
+                    <div class="progress-info">
+                      <span>{percent != null ? `${percent}%` : "下载中"}</span>
+                      <span>
+                        {formatBytes(current.received)} / {current.total
+                          ? formatBytes(current.total)
+                          : "未知大小"}
+                        {#if formatSpeed(speeds[item.key])}
+                          · {formatSpeed(speeds[item.key])}
+                        {/if}
+                      </span>
+                    </div>
+                    <div class="progress-track" class:indeterminate={percent == null}>
+                      <div class="progress-bar" style={`width: ${percent ?? 35}%`}></div>
+                    </div>
+                  </div>
+                {/if}
+              </div>
+              <div class="app-actions">
+                {#if progress[item.key]}
+                  <button class="btn btn-ghost" onclick={() => cancelDownload(item.key)}>取消</button>
+                {:else if installing[item.key]}
+                  <span class="installing"><span class="spinner" aria-hidden="true"></span>安装中…</span>
+                {:else if item.download_url}
+                  <button
+                    class="btn btn-primary"
+                    onclick={() => downloadAndInstall(item.key)}
+                    disabled={installing[item.key]}
+                  >
+                    下载并安装
+                  </button>
+                  <button class="btn btn-secondary" onclick={() => download(item.key)}>
+                    仅下载
+                  </button>
+                  <button
+                    class="btn btn-ghost"
+                    onclick={() => skipVersion(item.key, item.latest_version)}
+                  >
+                    跳过
+                  </button>
+                {:else}
+                  <button
+                    class="btn btn-primary"
+                    onclick={() => openSite(item.download_page || item.official_site)}
+                  >
+                    {item.latest_version ? "打开下载页" : "打开官网"}
+                  </button>
+                  {#if item.latest_version}
+                    <button
+                      class="btn btn-ghost"
+                      onclick={() => skipVersion(item.key, item.latest_version)}
+                    >
+                      跳过
+                    </button>
+                  {/if}
+                {/if}
+              </div>
+            </article>
+          {/each}
+        {/if}
+      </div>
+    </details>
+
+    {#if report.up_to_date.length}
+      <details class="group">
+        <summary>
+          <span class="group-title"><span class="group-dot green"></span>已是最新</span>
+          <span class="count">{report.up_to_date.length}</span>
+          <span class="chevron" aria-hidden="true">›</span>
+        </summary>
+        <div class="group-body">
+          {#each report.up_to_date as item (item.key)}
+            <div class="compact-row">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span class="compact-name">{item.display_name}</span>
+              <span class="compact-version">{item.local_version ?? "未知"}</span>
+              <button class="link-btn" onclick={() => openSite(item.official_site)}>官网</button>
             </div>
           {/each}
         </div>
+      </details>
+    {/if}
+
+    {#if report.unidentified.length}
+      <details class="group" open>
+        <summary>
+          <span class="group-title"><span class="group-dot amber"></span>未识别</span>
+          <span class="count">{report.unidentified.length}</span>
+          <span class="chevron" aria-hidden="true">›</span>
+        </summary>
+        <div class="group-body">
+          {#each report.unidentified as item, index (index)}
+            <article class="app-row">
+              <div
+                class="app-avatar muted-avatar"
+                style={`--hue: ${avatarHue(item.local.name)}`}
+                aria-hidden="true"
+              >
+                {initial(item.local.name)}
+              </div>
+              <div class="app-body">
+                <div class="app-title"><strong>{item.local.name}</strong></div>
+                <div class="app-meta">
+                  <span>{item.local.version ?? "未知版本"}</span>
+                  {#if item.local.publisher}
+                    <span class="dot">·</span>
+                    <span>{item.local.publisher}</span>
+                  {/if}
+                </div>
+                <div class="reason">{item.reason}</div>
+              </div>
+              <div class="app-actions">
+                <button class="btn btn-secondary" onclick={() => searchSite(item.local.name)}>
+                  搜索官网
+                </button>
+              </div>
+            </article>
+          {/each}
+        </div>
+      </details>
+    {/if}
+
+    {#if report.skipped.length}
+      <details class="group">
+        <summary>
+          <span class="group-title"><span class="group-dot gray"></span>已跳过</span>
+          <span class="count">{report.skipped.length}</span>
+          <span class="chevron" aria-hidden="true">›</span>
+        </summary>
+        <div class="group-body">
+          {#each report.skipped as item (item.key)}
+            <div class="compact-row">
+              <span class="compact-name">{item.display_name}</span>
+              <span class="compact-version">
+                {item.local_version ?? "未知"} → {item.latest_version ?? "未知"}
+              </span>
+              <button class="link-btn" onclick={() => unskipVersion(item.key)}>取消跳过</button>
+            </div>
+          {/each}
+        </div>
+      </details>
+    {/if}
+
+    <footer class="statusbar">
+      <span>扫描 {report.scanned} 个应用</span>
+      <span class="dot">·</span>
+      <span>过滤 {report.filtered} 个</span>
+      <span class="dot">·</span>
+      <span>耗时 {formatMs(report.scan_ms)}</span>
+      {#if report.catalog_generated_at}
+        <span class="dot">·</span>
+        <span>目录 {formatDate(report.catalog_generated_at)}</span>
       {/if}
-      <button onclick={save}>保存</button>
-    </section>
+    </footer>
   {/if}
 
-  {#if report}
-    <section>
-      <h2>可更新（{report.updatable.length}）</h2>
-      {#each report.updatable as item (item.key)}
-        <div class="row">
-          <div class="app-main">
-            <div class="name-line">
-              <strong>{item.display_name}</strong>
-              {confText(item.confidence)}
-              {#if item.download_url}<span class="tag ok">可直下</span>{/if}
-            </div>
-            <div class="versions">
-              <span>当前版本 <b>{item.local_version ?? "未知"}</b></span>
-              <span class="arrow">→</span>
-              <span>最新版本 <b>{item.latest_version ?? "需到官网查看"}</b></span>
-              {#if item.arch}<span class="tag">{item.arch}</span>{/if}
-              {#if item.size}<span class="tag">{sizeText(item.size)}</span>{/if}
-            </div>
-          </div>
-          <div class="row-actions">
-            {#if item.download_url}
-              {#if progress[item.key]}
-                <button onclick={() => cancelDownload(item.key)}>取消</button>
-              {:else}
-                <button onclick={() => download(item.key)} disabled={installing[item.key]}>下载</button>
-              {/if}
-              <button
-                onclick={() => downloadAndInstall(item.key)}
-                disabled={progress[item.key] != null || installing[item.key]}
-              >
-                {installing[item.key] ? "安装中…" : "下载并安装"}
-              </button>
-            {:else}
-              <button onclick={() => openSite(item.download_page || item.official_site)}>
-                {item.latest_version ? "打开下载页" : "打开官网"}
-              </button>
-            {/if}
-            {#if item.latest_version}
-              <button onclick={() => skipVersion(item.key, item.latest_version)}>跳过</button>
-            {/if}
-          </div>
-          {#if progress[item.key]}
-            <progress value={progress[item.key].received} max={progress[item.key].total ?? undefined}></progress>
+  {#if settingsOpen && settings}
+    <div class="drawer-backdrop" role="presentation" onclick={closeSettings}>
+      <aside
+        class="drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="设置"
+        onclick={(event) => event.stopPropagation()}
+      >
+        <header class="drawer-head">
+          <h2>设置</h2>
+          <button class="icon-btn" aria-label="关闭设置" onclick={closeSettings}>×</button>
+        </header>
+        <div class="drawer-body">
+          <section class="settings-group">
+            <h3>目录</h3>
+            <label class="field">
+              <span>目录地址</span>
+              <input bind:value={settings.catalog_url} spellcheck="false" />
+            </label>
+            <p class="hint">
+              当前目录：{formatDate(catalogStatus?.generated_at)}
+              {#if catalogStatus?.apps} · {catalogStatus.apps} 个应用{/if}
+            </p>
+          </section>
+
+          <section class="settings-group">
+            <h3>行为</h3>
+            <label class="toggle-row">
+              <span>启动时自动检查</span>
+              <input type="checkbox" bind:checked={settings.auto_check_on_start} />
+            </label>
+            <label class="toggle-row">
+              <span>强制校验安装包数字签名</span>
+              <input type="checkbox" bind:checked={settings.require_signature} />
+            </label>
+            <label class="field-row">
+              <span>下载并发</span>
+              <input type="number" min="1" max="4" bind:value={settings.download_concurrency} />
+            </label>
+            <label class="toggle-row">
+              <span>匿名上报未识别应用 <span class="tag">预留</span></span>
+              <input type="checkbox" bind:checked={settings.opt_in_report} />
+            </label>
+          </section>
+
+          {#if Object.keys(settings.skip_versions).length}
+            <section class="settings-group">
+              <h3>已跳过版本</h3>
+              {#each Object.entries(settings.skip_versions) as [key, versions] (key)}
+                <div class="skip-row">
+                  <span>{appName(key)}</span>
+                  <span class="muted">{versions.join("、")}</span>
+                  <button class="link-btn" onclick={() => unskipVersion(key)}>取消</button>
+                </div>
+              {/each}
+            </section>
           {/if}
-        </div>
-      {/each}
 
-      <h2>已是最新（{report.up_to_date.length}）</h2>
-      {#each report.up_to_date as item (item.key)}
-        <div class="row muted">
-          <span>{item.display_name}</span>
-          <span>当前版本 {item.local_version ?? "未知"} · 最新版本 {item.latest_version ?? item.local_version ?? "未知"}</span>
+          <section class="settings-group">
+            <h3>关于</h3>
+            <div class="about-grid">
+              <span>客户端</span>
+              <span>{appInfo ? `${appInfo.name} ${appInfo.version}` : "未知"}</span>
+              <span>目录</span>
+              <span>{formatDate(catalogStatus?.generated_at)}</span>
+              <span>公钥 ID</span>
+              <span>{catalogStatus?.key_id ?? "未知"}</span>
+              <span>日志</span>
+              <span>%LOCALAPPDATA%\winapp-updater\logs</span>
+            </div>
+            <button class="btn btn-secondary" onclick={openLogDir}>打开日志目录</button>
+          </section>
         </div>
-      {/each}
-
-      <h2>未识别（{report.unidentified.length}）</h2>
-      {#each report.unidentified as item}
-        <div class="row">
-          <span>
-            {item.local.name}
-            <span class="muted">
-              {item.local.version ?? "?"}{#if item.local.publisher} · {item.local.publisher}{/if} · {item.reason}
-            </span>
-          </span>
-          <button onclick={() => searchSite(item.local.name)}>搜索官网</button>
-        </div>
-      {/each}
-
-      <h2>已跳过（{report.skipped.length}）</h2>
-      {#each report.skipped as item (item.key)}
-        <div class="row muted">
-          <span>{item.display_name} · 当前版本 {item.local_version ?? "未知"} · 已跳过 {item.latest_version ?? "未知"}</span>
-          <button onclick={() => unskipVersion(item.key)}>取消跳过</button>
-        </div>
-      {/each}
-    </section>
+        <footer class="drawer-foot">
+          <button class="btn btn-ghost" onclick={closeSettings}>取消</button>
+          <button class="btn btn-primary" onclick={save}>保存并检查</button>
+        </footer>
+      </aside>
+    </div>
   {/if}
 </main>
 
 <style>
-  main { padding: 20px; font-family: "Microsoft YaHei", sans-serif; color: #1f2328; }
-  header { display: flex; justify-content: space-between; align-items: center; }
-  h1 { font-size: 20px; margin: 0 0 12px; }
-  h2 { font-size: 15px; margin: 20px 0 8px; }
-  .row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid #eaecef; flex-wrap: wrap; }
-  .app-main { min-width: 0; }
-  .name-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .versions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; color: #57606a; font-size: 13px; }
-  .versions b { color: #1f2328; font-weight: 600; }
-  .arrow { color: #8c959f; }
-  .row-actions { display: flex; gap: 6px; align-items: center; }
-  .tag { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: #eef1f4; color: #57606a; }
-  .tag.ok { background: #dafbe1; color: #1a7f37; }
-  .muted { color: #6a737d; font-size: 12px; }
-  .banner { background: #fff8e1; padding: 8px 12px; border-radius: 6px; }
-  .error { background: #ffebe9; padding: 8px 12px; border-radius: 6px; }
-  .settings { background: #f6f8fa; padding: 12px; border-radius: 8px; display: grid; gap: 8px; }
-  .about, .skip-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  button { padding: 4px 10px; }
+  :global(:root) {
+    color-scheme: light dark;
+    --bg: #f4f7fb;
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --muted: #64748b;
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+    --primary-soft: #dbeafe;
+    --on-primary: #ffffff;
+    --success: #15803d;
+    --success-soft: #dcfce7;
+    --warn: #b45309;
+    --warn-soft: #fef3c7;
+    --danger: #b91c1c;
+    --danger-soft: #fee2e2;
+    --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :global(:root) {
+      --bg: #0b1220;
+      --surface: #111a2e;
+      --surface-2: #0f172a;
+      --border: #273449;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --primary: #60a5fa;
+      --primary-hover: #93c5fd;
+      --primary-soft: #1e3a8a;
+      --on-primary: #0b1220;
+      --success: #86efac;
+      --success-soft: #14532d;
+      --warn: #fcd34d;
+      --warn-soft: #78350f;
+      --danger: #fca5a5;
+      --danger-soft: #7f1d1d;
+      --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+  }
+
+  :global(body) {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family:
+      system-ui,
+      -apple-system,
+      "Segoe UI",
+      "Microsoft YaHei",
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :global(*),
+  :global(*::before),
+  :global(*::after) {
+    box-sizing: border-box;
+  }
+
+  main {
+    max-width: 1100px;
+    min-height: 100vh;
+    margin: 0 auto;
+    padding: 24px 24px 32px;
+  }
+
+  button,
+  input,
+  select {
+    font: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 18px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .brand-mark {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    flex: 0 0 auto;
+    border-radius: 13px;
+    background: linear-gradient(135deg, #2563eb, #7c3aed);
+    color: #fff;
+    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.28);
+  }
+
+  .brand-mark svg,
+  .icon-btn svg {
+    width: 21px;
+    height: 21px;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 19px;
+    letter-spacing: 0.01em;
+  }
+
+  .brand-sub {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 3px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .top-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    transition:
+      background 0.15s ease,
+      border-color 0.15s ease,
+      color 0.15s ease;
+  }
+
+  .btn-primary {
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: var(--primary-hover);
+  }
+
+  .btn-secondary {
+    background: var(--surface);
+    border-color: var(--border);
+    color: var(--text);
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    background: var(--surface-2);
+  }
+
+  .btn-ghost {
+    background: transparent;
+    color: var(--muted);
+  }
+
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 20px;
+    line-height: 1;
+  }
+
+  .icon-btn:hover:not(:disabled) {
+    background: var(--surface-2);
+  }
+
+  .btn:focus-visible,
+  .icon-btn:focus-visible,
+  .link-btn:focus-visible,
+  summary:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  .spinner {
+    width: 14px;
+    height: 14px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  .spinner.large {
+    width: 28px;
+    height: 28px;
+    border-width: 3px;
+    color: var(--primary);
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .checking-line {
+    height: 2px;
+    margin: -8px 0 12px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, transparent, var(--primary), transparent);
+    background-size: 50% 100%;
+    animation: sweep 1.1s linear infinite;
+  }
+
+  @keyframes sweep {
+    from {
+      background-position: -50% 0;
+    }
+    to {
+      background-position: 150% 0;
+    }
+  }
+
+  .banner-stack {
+    display: grid;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  .banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+
+  .banner svg {
+    width: 17px;
+    height: 17px;
+    flex: 0 0 auto;
+    margin-top: 1px;
+  }
+
+  .banner-warn {
+    background: var(--warn-soft);
+    color: var(--warn);
+  }
+
+  .banner-error {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+
+  .banner-close {
+    margin-left: auto;
+    padding: 0 2px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 17px;
+    line-height: 1;
+  }
+
+  .welcome-card,
+  .loading-card {
+    max-width: 640px;
+    margin: 46px auto;
+    padding: 46px 36px;
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    text-align: center;
+  }
+
+  .loading-card {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+  }
+
+  .loading-card h2,
+  .welcome-card h2 {
+    margin: 0;
+    font-size: 20px;
+  }
+
+  .loading-card p,
+  .welcome-card p {
+    max-width: 470px;
+    margin: 0 auto 22px;
+    color: var(--muted);
+    font-size: 13.5px;
+    line-height: 1.7;
+  }
+
+  .welcome-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 58px;
+    height: 58px;
+    margin: 0 auto 16px;
+    border-radius: 16px;
+    background: var(--primary-soft);
+    color: var(--primary);
+  }
+
+  .welcome-icon svg {
+    width: 30px;
+    height: 30px;
+  }
+
+  .group {
+    margin-bottom: 12px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+
+  .group > summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 16px;
+    list-style: none;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.15s ease;
+  }
+
+  .group > summary:hover {
+    background: var(--surface-2);
+  }
+
+  .group > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .group-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .group-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--primary);
+  }
+
+  .group-dot.green {
+    background: var(--success);
+  }
+
+  .group-dot.amber {
+    background: var(--warn);
+  }
+
+  .group-dot.gray {
+    background: var(--muted);
+  }
+
+  .count {
+    min-width: 22px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: 12px;
+    text-align: center;
+  }
+
+  .chevron {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 18px;
+    line-height: 1;
+    transition: transform 0.15s ease;
+  }
+
+  .group[open] .chevron {
+    transform: rotate(90deg);
+  }
+
+  .group-body {
+    border-top: 1px solid var(--border);
+  }
+
+  .app-row {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    gap: 14px;
+    align-items: start;
+    padding: 14px 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .app-row:first-child {
+    border-top: 0;
+  }
+
+  .app-row:hover {
+    background: var(--surface-2);
+  }
+
+  .app-avatar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: hsl(var(--hue) 70% 90%);
+    color: hsl(var(--hue) 55% 32%);
+    font-size: 16px;
+    font-weight: 700;
+  }
+
+  .muted-avatar {
+    opacity: 0.72;
+  }
+
+  .app-body {
+    min-width: 0;
+  }
+
+  .app-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 14px;
+  }
+
+  .app-title strong {
+    font-size: 14.5px;
+  }
+
+  .app-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 3px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .version-line {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-top: 7px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .version.latest {
+    color: var(--text);
+    font-weight: 700;
+  }
+
+  .version-arrow {
+    color: var(--muted);
+  }
+
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .tag.ok {
+    border-color: transparent;
+    background: var(--success-soft);
+    color: var(--success);
+  }
+
+  .tag.warn {
+    border-color: transparent;
+    background: var(--warn-soft);
+    color: var(--warn);
+  }
+
+  .app-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 2px;
+  }
+
+  .app-actions .btn {
+    padding: 7px 10px;
+    font-size: 12.5px;
+  }
+
+  .installing {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--primary);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  .progress-wrap {
+    margin-top: 9px;
+  }
+
+  .progress-info {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 5px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .progress-track {
+    height: 6px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--surface-2);
+  }
+
+  .progress-bar {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--primary);
+    transition: width 0.2s linear;
+  }
+
+  .progress-track.indeterminate .progress-bar {
+    width: 35% !important;
+    animation: indeterminate 1.2s ease-in-out infinite;
+  }
+
+  @keyframes indeterminate {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(300%);
+    }
+  }
+
+  .compact-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    gap: 10px;
+    align-items: center;
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+    font-size: 13px;
+  }
+
+  .compact-row:first-child {
+    border-top: 0;
+  }
+
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--success);
+  }
+
+  .compact-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .compact-version {
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .link-btn {
+    padding: 2px 4px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--primary);
+    font-size: 12.5px;
+  }
+
+  .link-btn:hover {
+    background: var(--primary-soft);
+  }
+
+  .reason {
+    margin-top: 4px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .empty-state {
+    display: grid;
+    justify-items: center;
+    gap: 7px;
+    padding: 30px 16px;
+    color: var(--muted);
+    font-size: 13px;
+    text-align: center;
+  }
+
+  .empty-state strong {
+    color: var(--text);
+    font-size: 14px;
+  }
+
+  .empty-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: var(--success-soft);
+    color: var(--success);
+    font-size: 20px;
+    font-weight: 700;
+  }
+
+  .statusbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    padding: 4px 2px 24px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .dot {
+    color: var(--muted);
+  }
+
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    justify-content: flex-end;
+    background: rgba(15, 23, 42, 0.45);
+  }
+
+  .drawer {
+    display: flex;
+    flex-direction: column;
+    width: min(440px, 100%);
+    height: 100%;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    box-shadow: var(--shadow);
+    animation: slide-in 0.18s ease-out;
+  }
+
+  @keyframes slide-in {
+    from {
+      transform: translateX(24px);
+      opacity: 0.5;
+    }
+    to {
+      transform: translateX(0);
+      opacity: 1;
+    }
+  }
+
+  .drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 20px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .drawer-head h2 {
+    margin: 0;
+    font-size: 17px;
+  }
+
+  .drawer-body {
+    display: grid;
+    gap: 22px;
+    padding: 20px;
+    overflow: auto;
+  }
+
+  .drawer-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: auto;
+    padding: 16px 20px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .settings-group h3 {
+    margin: 0 0 10px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .field {
+    display: grid;
+    gap: 6px;
+    font-size: 13px;
+  }
+
+  .field input {
+    width: 100%;
+    padding: 9px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-2);
+    color: var(--text);
+  }
+
+  .hint,
+  .muted {
+    margin: 8px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .toggle-row,
+  .field-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 0;
+    border-bottom: 1px dashed var(--border);
+    font-size: 13px;
+  }
+
+  .toggle-row:last-child,
+  .field-row:last-child {
+    border-bottom: 0;
+  }
+
+  .toggle-row input {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--primary);
+  }
+
+  .field-row input[type="number"] {
+    width: 64px;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-2);
+    color: var(--text);
+  }
+
+  .skip-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 8px;
+    align-items: center;
+    padding: 7px 0;
+    border-bottom: 1px dashed var(--border);
+    font-size: 13px;
+  }
+
+  .skip-row:last-child {
+    border-bottom: 0;
+  }
+
+  .about-grid {
+    display: grid;
+    grid-template-columns: 84px minmax(0, 1fr);
+    gap: 6px 12px;
+    margin-bottom: 14px;
+    font-size: 13px;
+  }
+
+  .about-grid span:nth-child(odd) {
+    color: var(--muted);
+  }
+
+  .about-grid span:nth-child(even) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .app-avatar {
+      background: hsl(var(--hue) 40% 22%);
+      color: hsl(var(--hue) 70% 80%);
+    }
+  }
+
+  @media (max-width: 760px) {
+    main {
+      padding: 18px 14px 24px;
+    }
+
+    .topbar {
+      align-items: flex-start;
+      flex-direction: column;
+    }
+
+    .top-actions {
+      width: 100%;
+    }
+
+    .top-actions .btn {
+      flex: 1;
+    }
+
+    .app-row {
+      grid-template-columns: 36px minmax(0, 1fr);
+    }
+
+    .app-avatar {
+      width: 36px;
+      height: 36px;
+    }
+
+    .app-actions {
+      grid-column: 2;
+      justify-content: flex-start;
+    }
+
+    .compact-row {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+    }
+
+    .compact-row .link-btn {
+      grid-column: 2 / -1;
+      justify-self: start;
+    }
+
+    .drawer {
+      width: 100%;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .spinner,
+    .checking-line,
+    .progress-track.indeterminate .progress-bar,
+    .drawer {
+      animation: none;
+    }
+
+    .progress-bar,
+    .chevron {
+      transition: none;
+    }
+  }
 </style>

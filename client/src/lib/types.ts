@@ -48,4 +48,7 @@ export interface UpdateReport {
   skipped: UpdatableItem[];
   catalog_generated_at: string | null;
   catalog_error: string | null;
+  scanned: number;
+  filtered: number;
+  scan_ms: number;
 }
