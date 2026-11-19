@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, field
 from datetime import date
 from urllib.parse import urljoin, urlsplit
 
 from app.crawl import Crawler, Link, Page
+from app.evidence import EvidenceItem
 from app.llm import LlmClient, LlmOutputError, build_extract_prompt, build_pick_page_prompt
 
 DOWNLOAD_WORDS = ("下载", "download", "安装包", "setup")
@@ -21,6 +23,8 @@ class Candidate:
     confidence: float
     source_url: str
     evidence_quote: str
+    sha256: str | None = None
+    evidence: list[EvidenceItem] = field(default_factory=list)
 
 
 def _score_link(link: Link, base_url: str) -> int:
@@ -80,27 +84,51 @@ def _kind_from_url(url: str | None, hint: str | None) -> str | None:
     return None
 
 
+def _page_evidence(page: Page) -> list[EvidenceItem]:
+    items = [EvidenceItem(kind="html", url=page.url, content=page.html.encode("utf-8"))]
+    if page.screenshot_path:
+        items.append(EvidenceItem(kind="screenshot", url=page.url, path=page.screenshot_path))
+    return items
+
+
+def _llm_evidence(page: Page, step: str, attempt: int, payload: dict) -> EvidenceItem:
+    body = {"step": step, "attempt": attempt, **payload}
+    return EvidenceItem(
+        kind="llm",
+        url=page.url,
+        content=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+    )
+
+
 def extract_release(app: dict, site_url: str, crawler: Crawler, llm: LlmClient) -> Candidate:
+    evidence: list[EvidenceItem] = []
     page = crawler.fetch(site_url)
+    evidence.extend(_page_evidence(page))
     download_page = pick_download_page(page)
     if download_page:
         system, user = build_pick_page_prompt(app, page)
         try:
             choice = llm.complete_json(system, user, {})
-        except LlmOutputError:
+        except LlmOutputError as exc:
+            evidence.append(_llm_evidence(page, "pick_page", 0, {"error": str(exc)}))
             choice = {}
+        else:
+            evidence.append(_llm_evidence(page, "pick_page", 0, {"choice": choice}))
         picked = _resolve_url(choice.get("download_page_url"), page.url)
         if picked and picked in _resolved_links(page):
             download_page = picked
         page = crawler.fetch(download_page)
+        evidence.extend(_page_evidence(page))
 
     system, user = build_extract_prompt(app, page)
     data: dict = {}
     for attempt in range(2):
         try:
             data = llm.complete_json(system, user, {})
+            evidence.append(_llm_evidence(page, "extract", attempt, {"data": data}))
             break
-        except LlmOutputError:
+        except LlmOutputError as exc:
+            evidence.append(_llm_evidence(page, "extract", attempt, {"error": str(exc)}))
             if attempt == 1:
                 raise
     raw_quote = data.get("evidence_quote")
@@ -140,4 +168,5 @@ def extract_release(app: dict, site_url: str, crawler: Crawler, llm: LlmClient) 
         confidence=max(0.0, min(confidence, 1.0)),
         source_url=page.url,
         evidence_quote=quote[:500],
+        evidence=evidence,
     )

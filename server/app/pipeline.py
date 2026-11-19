@@ -3,6 +3,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 from datetime import timedelta
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import structlog
@@ -12,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.catalog_build import registrable_domain
 from app.crawl import Crawler, RobotsDisallowed
 from app.discovery import discover
+from app.evidence import record_evidence
 from app.extract import extract_release
 from app.gates import evaluate
 from app.jobs import claim, complete, fail
@@ -20,7 +22,7 @@ from app.models import AppRow, JobRow, OverrideRow, ReleaseRow, utcnow
 from app.publish import LocalStorage, publish_catalog
 from app.releases import upsert_release
 from app.search import SearchProvider
-from app.urlguard import UrlRejected, head_check, validate_url
+from app.urlguard import DEFAULT_HASH_MAX_BYTES, UrlRejected, head_check, validate_url
 
 logger = structlog.get_logger("pipeline")
 
@@ -38,12 +40,20 @@ class Deps:
     validate_url: object = validate_url
     head_check: object = head_check
     overrides: dict = field(default_factory=dict)
+    hash_check: object | None = None
+    hash_max_bytes: int = DEFAULT_HASH_MAX_BYTES
+    evidence_dir: Path = Path("evidence")
 
 
-def _refresh_app(session: Session, app: AppRow, deps: Deps) -> None:
+def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> None:
     override = session.get(OverrideRow, app.key)
     patch = (override.patch or {}) if override else {}
-    known = {d for d in app.official_hosts}
+    patch_hosts = {
+        host.lower().rstrip(".")
+        for host in (patch.get("allowed_hosts") or [])
+        if isinstance(host, str) and host
+    }
+    known = set(app.official_hosts or []) | patch_hosts
     site = patch.get("official_site") or app.official_site
     discovered = False
     if not site:
@@ -63,6 +73,15 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps) -> None:
             session.commit()
             return
         discovered = True
+    elif patch.get("official_site") and not app.official_hosts:
+        host = urlsplit(site).hostname or ""
+        if host:
+            # Explicit adoption of a site for a previously unresolved app.
+            app.official_site = site
+            if not patch.get("download_page"):
+                app.download_page = site
+            app.official_hosts = sorted({registrable_domain(host), *patch_hosts})
+            app.status = "landing"
 
     try:
         deps.validate_url(site, [urlsplit(site).hostname or ""])
@@ -77,6 +96,8 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps) -> None:
         app.download_page = site
         app.official_hosts = [registrable_domain(urlsplit(site).hostname or "")]
         app.status = "landing"
+    if patch_hosts:
+        app.official_hosts = sorted(set(app.official_hosts or []) | patch_hosts)
 
     candidate = extract_release(
         {"display_name": app.display_name, "key": app.key, "aliases": app.aliases},
@@ -84,6 +105,10 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps) -> None:
         deps.crawler,
         deps.llm,
     )
+    try:
+        record_evidence(session, job_id, app.key, deps.evidence_dir, candidate.evidence)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("evidence.record_failed", error=str(exc), app_key=app.key)
     previous_published = session.scalar(
         select(ReleaseRow)
         .where(ReleaseRow.key == app.key, ReleaseRow.published.is_(True))
@@ -101,11 +126,13 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps) -> None:
     outcome = evaluate(
         candidate,
         previous_published.version if previous_published else None,
-        app.official_hosts,
+        app.official_hosts or [],
         deps.required_hits,
         hits,
         validate=deps.validate_url,
         head=deps.head_check,
+        digest=deps.hash_check,
+        max_hash_bytes=deps.hash_max_bytes,
     )
     status = patch["status"] if patch.get("status") else outcome.status
     app.last_run_at = utcnow()
@@ -116,7 +143,14 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps) -> None:
         session.commit()
         return
 
-    row = upsert_release(session, app.key, candidate, download_type=outcome.download_type)
+    row = upsert_release(
+        session,
+        app.key,
+        candidate,
+        download_type=outcome.download_type,
+        size=outcome.size,
+        sha256=outcome.sha256,
+    )
     if outcome.publish:
         row.published = True
     app.status = status
@@ -134,9 +168,10 @@ def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
         if job.type in ("refresh_app", "discover_site", "extract_release"):
             app = session.get(AppRow, job.key)
             if app is not None:
-                _refresh_app(session, app, deps)
+                _refresh_app(session, app, deps, job.id)
         elif job.type == "expire_stale":
-            cutoff = utcnow() - timedelta(days=7)
+            now = utcnow()
+            cutoff = now - timedelta(days=7)
             rows = session.scalars(
                 select(AppRow).where(
                     AppRow.status.in_(("active", "landing")),
@@ -145,6 +180,7 @@ def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
             ).all()
             for row in rows:
                 row.status = "stale"
+                row.next_run_at = now + timedelta(days=7)
             session.commit()
         elif job.type == "publish":
             version = publish_catalog(session, deps.signing_key, deps.key_id, deps.storage)

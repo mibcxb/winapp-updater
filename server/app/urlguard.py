@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import socket
 from dataclasses import dataclass
@@ -129,10 +130,21 @@ def pin_url(
     return pinned, {"host": host_header}, {"sni_hostname": host}
 
 
+DEFAULT_HASH_MAX_BYTES = 200 * 1024 * 1024
+
+
 @dataclass
 class HeadInfo:
     content_type: str
     content_length: int | None
+    final_url: str
+
+
+@dataclass
+class HashInfo:
+    sha256: str
+    size: int
+    content_type: str
     final_url: str
 
 
@@ -148,6 +160,7 @@ def head_check(
     try:
         while True:
             pinned, headers, extensions = pin_url(current, allowed_hosts, resolver)
+            headers = {**headers, "accept-encoding": "identity"}
             try:
                 resp = client.request(
                     "HEAD",
@@ -186,5 +199,65 @@ def head_check(
                 content_length=content_length,
                 final_url=current,
             )
+    finally:
+        client.close()
+
+
+def hash_download(
+    url: str,
+    allowed_hosts: list[str],
+    max_bytes: int = DEFAULT_HASH_MAX_BYTES,
+    resolver=socket.getaddrinfo,
+    client_factory=httpx.Client,
+) -> HashInfo:
+    """Stream a file through the URL guard and return its SHA-256 and size."""
+    current = url
+    redirects = 0
+    client = client_factory()
+    try:
+        while True:
+            pinned, headers, extensions = pin_url(current, allowed_hosts, resolver)
+            headers = {**headers, "accept-encoding": "identity"}
+            with client.stream(
+                "GET",
+                pinned,
+                headers=headers,
+                extensions=extensions,
+                follow_redirects=False,
+                timeout=60,
+            ) as resp:
+                if resp.status_code in REDIRECT_STATUSES:
+                    if redirects >= MAX_REDIRECTS:
+                        raise UrlRejected("too many redirects")
+                    location = resp.headers.get("location")
+                    if not location:
+                        raise UrlRejected("redirect without location")
+                    try:
+                        next_url = str(httpx.URL(current).join(location))
+                    except httpx.InvalidURL as exc:
+                        raise UrlRejected(f"invalid redirect: {location}") from exc
+                    current = validate_url(next_url, allowed_hosts, resolver)
+                    redirects += 1
+                    continue
+                if resp.status_code != 200:
+                    raise UrlRejected(f"download status {resp.status_code}")
+                content_type = resp.headers.get("content-type", "").split(";")[0].strip()
+                hasher = hashlib.sha256()
+                size = 0
+                for chunk in resp.iter_bytes():
+                    size += len(chunk)
+                    if size > max_bytes:
+                        raise UrlRejected("file too large to hash")
+                    hasher.update(chunk)
+                if size == 0:
+                    raise UrlRejected("empty download")
+                return HashInfo(
+                    sha256=hasher.hexdigest(),
+                    size=size,
+                    content_type=content_type,
+                    final_url=current,
+                )
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        raise UrlRejected(f"request failed: {exc}") from exc
     finally:
         client.close()

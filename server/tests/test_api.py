@@ -36,6 +36,22 @@ def _demo_engine():
                 fail_streak=0,
             )
         )
+        s.add(
+            AppRow(
+                key="demo/unresolved",
+                display_name="New App",
+                aliases=[],
+                publisher_names=["New Inc."],
+                product_names=["New App"],
+                exe_names=[],
+                official_hosts=[],
+                official_site=None,
+                download_page=None,
+                status="unresolved",
+                tier="normal",
+                fail_streak=0,
+            )
+        )
         s.commit()
     return engine
 
@@ -76,6 +92,45 @@ def test_override_roundtrip(client):
     assert detail["override"]["note"] == "manual"
     assert detail["history"] == []
     assert client.delete("/api/apps/demo/app/override", headers=h).status_code == 200
+
+
+def test_override_can_adopt_site_for_unresolved_app(client):
+    h = {"X-Admin-Token": "secret"}
+    resp = client.put(
+        "/api/apps/demo/unresolved/override",
+        headers=h,
+        json={
+            "patch": {
+                "official_site": "https://new.example/",
+                "allowed_hosts": ["new.example"],
+            },
+            "note": "adopt official site",
+        },
+    )
+    assert resp.status_code == 200
+    detail = client.get("/api/apps/demo/unresolved", headers=h).json()
+    assert detail["override"]["patch"]["official_site"] == "https://new.example/"
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"official_site": "http://new.example/"},
+        {"official_site": "https://127.0.0.1/"},
+        {"official_site": "https://new.example:8443/"},
+        {"official_site": "https://user:pass@new.example/"},
+        {"allowed_hosts": ["127.0.0.1"]},
+        {"allowed_hosts": ["https://new.example"]},
+        {"allowed_hosts": ["new.example/path"]},
+    ],
+)
+def test_override_validation_for_unresolved_app(client, patch):
+    resp = client.put(
+        "/api/apps/demo/unresolved/override",
+        headers={"X-Admin-Token": "secret"},
+        json={"patch": patch, "note": "manual"},
+    )
+    assert resp.status_code == 400
 
 
 @pytest.mark.parametrize(
@@ -141,6 +196,38 @@ def test_override_deep_merges_into_published_entry(client, tmp_path):
     assert entry["latest"]["consecutive_hits"] == 4
     assert entry["match"]["exe_names"] == ["new.exe"]
     assert entry["match"]["publisher_names"] == ["Demo Inc."]
+
+
+def test_override_without_allowed_hosts_derives_them_from_urls(client, tmp_path):
+    h = {"X-Admin-Token": "secret"}
+    resp = client.put(
+        "/api/apps/demo/unresolved/override",
+        headers=h,
+        json={
+            "patch": {
+                "status": "landing",
+                "official_site": "https://new.example/download/",
+                "download": {
+                    "type": "direct",
+                    "url": "https://cdn.new.example/app.exe",
+                    "kind": "exe",
+                },
+            },
+            "note": "manual",
+        },
+    )
+    assert resp.status_code == 200
+    assert client.post("/api/publish", headers=h).status_code == 200
+    apps = [
+        app
+        for path in (tmp_path / "current").glob("shard-*.json")
+        for app in json.loads(path.read_text(encoding="utf-8"))["apps"]
+    ]
+    entry = next(app for app in apps if app["key"] == "demo/unresolved")
+    assert entry["allowed_hosts"] == ["new.example"]
+    assert entry["official_site"] == "https://new.example/download/"
+    assert entry["download"]["type"] == "direct"
+    assert entry["download"]["url"] == "https://cdn.new.example/app.exe"
 
 
 def test_publish_endpoint_writes_signed_catalog(client, tmp_path):

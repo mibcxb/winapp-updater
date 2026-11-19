@@ -75,6 +75,7 @@ def _deps(
         signing_key=derive_test_key(),
         key_id="test-2026-11",
         required_hits=required_hits,
+        evidence_dir=tmp_path / "evidence",
     )
     deps.validate_url = lambda url, hosts: url
     deps.head_check = head or (lambda url, hosts: _head("application/octet-stream"))

@@ -52,6 +52,27 @@ def test_extract_direct_case_resolves_relative_url():
     assert cand.source_url == DOWNLOAD.url
 
 
+def test_extract_collects_page_and_llm_evidence():
+    crawler = FakeCrawler({LANDING.url: LANDING, DOWNLOAD.url: DOWNLOAD})
+    llm = FakeLlm(
+        [
+            {"download_page_url": "https://demo.com/download/"},
+            {
+                "version": "2.5.1",
+                "download_url": None,
+                "confidence": 0.9,
+                "evidence_quote": "最新版本 2.5.1",
+            },
+        ]
+    )
+    cand = extract_release(APP, LANDING.url, crawler, llm)
+    kinds = {item.kind for item in cand.evidence}
+    assert "html" in kinds
+    assert "llm" in kinds
+    assert all(item.url for item in cand.evidence)
+    assert any(item.content for item in cand.evidence if item.kind == "llm")
+
+
 def test_extract_returns_landing_when_version_missing():
     page = Page(url="https://demo.com/", html="", text="Demo App 官网", links=[])
     crawler = FakeCrawler({page.url: page})

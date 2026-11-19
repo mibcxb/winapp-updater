@@ -1,3 +1,6 @@
+import sys
+import types
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -153,3 +156,124 @@ def test_robots_fetch_stops_after_five_redirects(tmp_path, monkeypatch):
 def test_same_host_compares_hostnames():
     assert same_host("https://example.com/a", "https://example.com/b")
     assert not same_host("https://sub.example.com/", "https://example.com/")
+
+
+class FakePage:
+    def __init__(self):
+        self.url = ""
+        self.closed = False
+
+    def route(self, pattern, handler):
+        return None
+
+    def goto(self, url, **kwargs):
+        self.url = url
+
+    def wait_for_load_state(self, *args, **kwargs):
+        return None
+
+    def content(self):
+        return "<html>demo</html>"
+
+    def inner_text(self, selector):
+        return "demo text"
+
+    def eval_on_selector_all(self, selector, script):
+        return []
+
+    def screenshot(self, path=None, full_page=False):
+        if path:
+            Path(path).write_bytes(b"png")
+
+    def close(self):
+        self.closed = True
+
+
+class FakeContext:
+    def __init__(self, browser):
+        self.browser = browser
+
+    def new_page(self):
+        self.browser.pages += 1
+        return FakePage()
+
+    def close(self):
+        return None
+
+
+class FakeBrowser:
+    def __init__(self):
+        self.connected = True
+        self.closed = 0
+        self.pages = 0
+
+    def is_connected(self):
+        return self.connected
+
+    def new_context(self, **kwargs):
+        return FakeContext(self)
+
+    def new_page(self, **kwargs):
+        self.pages += 1
+        return FakePage()
+
+    def close(self):
+        self.connected = False
+        self.closed += 1
+
+
+class FakeChromium:
+    def __init__(self):
+        self.launches = 0
+        self.browser = None
+
+    def launch(self, **kwargs):
+        self.launches += 1
+        self.browser = FakeBrowser()
+        return self.browser
+
+
+class FakePlaywright:
+    def __init__(self):
+        self.chromium = FakeChromium()
+
+    def stop(self):
+        return None
+
+
+class FakeSyncPlaywright:
+    def __init__(self, playwright):
+        self.playwright = playwright
+
+    def start(self):
+        return self.playwright
+
+    def __enter__(self):
+        return self.playwright
+
+    def __exit__(self, *args):
+        return None
+
+
+def test_reuses_browser_across_fetches(tmp_path, monkeypatch):
+    playwright = FakePlaywright()
+    fake_sync_api = types.ModuleType("playwright.sync_api")
+    fake_sync_api.Error = RuntimeError
+    fake_sync_api.sync_playwright = lambda: FakeSyncPlaywright(playwright)
+    monkeypatch.setitem(sys.modules, "playwright", types.ModuleType("playwright"))
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", fake_sync_api)
+    monkeypatch.setattr("app.crawl.validate_url", _allow)
+
+    crawler = PlaywrightCrawler(DomainRateLimiter(interval_s=0), tmp_path)
+    crawler._robots["https://example.com"] = None
+
+    first = crawler.fetch("https://example.com/a")
+    second = crawler.fetch("https://example.com/b")
+
+    assert first.url == "https://example.com/a"
+    assert second.url == "https://example.com/b"
+    assert playwright.chromium.launches == 1
+    assert playwright.chromium.browser.pages == 2
+
+    crawler.close()
+    assert playwright.chromium.browser.closed == 1

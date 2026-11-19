@@ -13,7 +13,7 @@ from app.llm import FakeLlm
 from app.models import AppRow, JobRow, OverrideRow, ReleaseRow
 from app.pipeline import Deps, handle_job, run_once
 from app.publish import LocalStorage
-from app.scheduler import compute_next_run, schedule_due
+from app.scheduler import compute_next_run, enqueue_expire, schedule_due
 from app.search import FakeSearch, SearchHit
 from app.sign import derive_test_key
 from app.urlguard import UrlRejected
@@ -53,6 +53,7 @@ def _deps(tmp_path, *, search=None, crawler=None) -> Deps:
         storage=LocalStorage(tmp_path, keep=5),
         signing_key=derive_test_key(),
         key_id="test-2026-11",
+        evidence_dir=tmp_path / "evidence",
     )
     deps.validate_url = lambda url, hosts: url
     return deps
@@ -150,6 +151,13 @@ def test_expire_stale_marks_only_old_active_and_landing_apps(session, tmp_path):
     assert session.get(AppRow, "recent/app").status == "landing"
     assert session.get(AppRow, "old/unresolved").status == "unresolved"
     assert session.get(JobRow, job_id).status == "done"
+    for key in ("old/active", "old/landing"):
+        assert session.get(AppRow, key).next_run_at.replace(tzinfo=UTC) > now
+
+
+def test_enqueue_expire_is_idempotent(session):
+    assert enqueue_expire(session) is not None
+    assert enqueue_expire(session) is None
 
 
 class ExplodingSearch:

@@ -4,6 +4,8 @@ WORKDIR /srv
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY server/pyproject.toml ./
 COPY server/app ./app
+COPY server/alembic.ini ./
+COPY server/migrations ./migrations
 COPY shared/schema ./shared/schema
 COPY server/seeds ./seeds
 COPY server/overrides ./overrides

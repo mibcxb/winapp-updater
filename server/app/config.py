@@ -27,6 +27,8 @@ class Settings:
     worker_concurrency: int
     max_jobs_per_minute: int
     domain_rate_limit_s: float
+    compute_download_hash: bool
+    download_hash_max_bytes: int
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -52,4 +54,9 @@ class Settings:
             worker_concurrency=int(os.getenv("WORKER_CONCURRENCY", "8")),
             max_jobs_per_minute=int(os.getenv("MAX_JOBS_PER_MINUTE", "60")),
             domain_rate_limit_s=float(os.getenv("DOMAIN_RATE_LIMIT_S", "2")),
+            compute_download_hash=os.getenv("COMPUTE_DOWNLOAD_HASH", "true").lower()
+            not in ("0", "false", "no"),
+            download_hash_max_bytes=int(
+                os.getenv("DOWNLOAD_HASH_MAX_BYTES", str(200 * 1024 * 1024))
+            ),
         )

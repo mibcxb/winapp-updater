@@ -1,9 +1,17 @@
+import hashlib
 import socket
 
 import httpx
 import pytest
 
-from app.urlguard import UrlRejected, head_check, host_allowed, pin_url, validate_url
+from app.urlguard import (
+    UrlRejected,
+    hash_download,
+    head_check,
+    host_allowed,
+    pin_url,
+    validate_url,
+)
 
 
 def _addrinfo(addr: str):
@@ -284,3 +292,92 @@ def test_head_check_parses_content_type_and_missing_length():
     )
     assert info.content_type == "application/octet-stream"
     assert info.content_length is None
+
+
+def test_hash_download_streams_and_hashes():
+    payload = b"installer-bytes" * 32
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert request.url.host == "93.184.216.34"
+        assert request.headers["host"] == "example.com"
+        return httpx.Response(
+            200,
+            headers={"content-type": "application/octet-stream; charset=binary"},
+            content=payload,
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    info = hash_download(
+        "https://example.com/a.exe",
+        ["example.com"],
+        resolver=public_resolver,
+        client_factory=lambda: client,
+    )
+    assert info.sha256 == hashlib.sha256(payload).hexdigest()
+    assert info.size == len(payload)
+    assert info.content_type == "application/octet-stream"
+    assert info.final_url == "https://example.com/a.exe"
+
+
+def test_hash_download_follows_and_validates_redirects():
+    payload = b"redirected"
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers["host"])
+        if request.headers["host"] == "example.com":
+            return httpx.Response(302, headers={"location": "https://dl.example.com/a.exe"})
+        return httpx.Response(200, content=payload)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    info = hash_download(
+        "https://example.com/a.exe",
+        ["example.com"],
+        resolver=public_resolver,
+        client_factory=lambda: client,
+    )
+    assert info.final_url == "https://dl.example.com/a.exe"
+    assert info.sha256 == hashlib.sha256(payload).hexdigest()
+    assert seen == ["example.com", "dl.example.com"]
+
+
+def test_hash_download_rejects_oversized_file():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"x" * 100)
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    with pytest.raises(UrlRejected, match="too large"):
+        hash_download(
+            "https://example.com/a.exe",
+            ["example.com"],
+            max_bytes=10,
+            resolver=public_resolver,
+            client_factory=lambda: client,
+        )
+
+
+def test_hash_download_rejects_non_200_and_transport_errors():
+    def not_found(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(not_found))
+    with pytest.raises(UrlRejected):
+        hash_download(
+            "https://example.com/a.exe",
+            ["example.com"],
+            resolver=public_resolver,
+            client_factory=lambda: client,
+        )
+
+    def boom(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("boom", request=request)
+
+    client = httpx.Client(transport=httpx.MockTransport(boom))
+    with pytest.raises(UrlRejected):
+        hash_download(
+            "https://example.com/a.exe",
+            ["example.com"],
+            resolver=public_resolver,
+            client_factory=lambda: client,
+        )

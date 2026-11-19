@@ -1,23 +1,30 @@
 from __future__ import annotations
 
+import atexit
 import base64
 import os
 import time
 import uuid
 from collections import deque
+from datetime import UTC, datetime
+from pathlib import Path
 
+import structlog
 from nacl.signing import SigningKey
 
 from app.config import Settings
 from app.crawl import DomainRateLimiter, PlaywrightCrawler
 from app.db import make_engine, session_factory
+from app.evidence import purge_evidence
 from app.llm import OpenAiCompatibleClient
 from app.log import configure_logging
 from app.pipeline import Deps, run_once
 from app.publish import LocalStorage
 from app.search import BingSearch, FakeSearch
+from app.urlguard import hash_download
 
 WINDOW_S = 60.0
+logger = structlog.get_logger("worker")
 
 
 class JobRateLimiter:
@@ -68,6 +75,9 @@ def build_deps(settings: Settings) -> Deps:
         key_id=settings.signing_key_id,
         threshold=settings.discovery_threshold,
         required_hits=settings.consecutive_hits_required,
+        hash_check=hash_download if settings.compute_download_hash else None,
+        hash_max_bytes=settings.download_hash_max_bytes,
+        evidence_dir=Path(settings.evidence_dir),
     )
 
 
@@ -77,15 +87,27 @@ def main() -> None:
     engine = make_engine(settings.database_url)
     factory = session_factory(engine)
     deps = build_deps(settings)
+    atexit.register(deps.crawler.close)
     worker_id = f"{os.getpid()}-{uuid.uuid4().hex[:6]}"
     limiter = JobRateLimiter(settings.max_jobs_per_minute)
     # In-process threading is intentionally not used: PlaywrightCrawler, DomainRateLimiter
     # and SQLAlchemy sessions are not thread-safe. WORKER_CONCURRENCY is handled by
     # running more worker containers (horizontal scaling).
+    processed = 0
     while True:
         with factory() as session:
             limiter.acquire()
-            if not run_once(session, deps, worker_id):
+            if run_once(session, deps, worker_id):
+                processed += 1
+                if processed % 20 == 0:
+                    removed = purge_evidence(
+                        session,
+                        Path(settings.evidence_dir),
+                        datetime.now(UTC),
+                        settings.evidence_retention_days,
+                    )
+                    logger.info("evidence.purged", removed=removed)
+            else:
                 time.sleep(3)
 
 

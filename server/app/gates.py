@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from app.extract import Candidate
-from app.urlguard import UrlRejected, head_check, validate_url
+from app.urlguard import DEFAULT_HASH_MAX_BYTES, UrlRejected, head_check, validate_url
 from app.version_compare import compare_versions
 
 ALLOWED_CONTENT_TYPES = {
@@ -21,6 +21,8 @@ class GateOutcome:
     download_type: str
     reasons: list[str] = field(default_factory=list)
     persist: bool = True
+    size: int | None = None
+    sha256: str | None = None
 
 
 def evaluate(
@@ -31,9 +33,13 @@ def evaluate(
     hits: int,
     validate=validate_url,
     head=head_check,
+    digest=None,
+    max_hash_bytes: int = DEFAULT_HASH_MAX_BYTES,
 ) -> GateOutcome:
     reasons: list[str] = []
     download_type = "landing"
+    size: int | None = None
+    sha256: str | None = None
 
     try:
         validate(candidate.source_url, official_hosts)
@@ -80,6 +86,8 @@ def evaluate(
         content_type = (info.content_type or "").lower()
         if content_type in ALLOWED_CONTENT_TYPES:
             download_type = "direct"
+            if info.content_length is not None and info.content_length > 0:
+                size = info.content_length
             reasons.append("G4 direct file ok")
         else:
             reasons.append(f"G4 content-type {content_type} -> landing")
@@ -87,6 +95,20 @@ def evaluate(
     if candidate.kind is None and download_type == "direct":
         reasons.append("G4 unknown file kind -> landing")
         download_type = "landing"
+    elif download_type == "direct" and digest is not None:
+        try:
+            hashed = digest(
+                candidate.download_url,
+                official_hosts,
+                max_bytes=max_hash_bytes,
+            )
+        except UrlRejected as exc:
+            reasons.append(f"G4 hash failed: {exc}")
+        else:
+            sha256 = hashed.sha256
+            if hashed.size > 0:
+                size = hashed.size
+            reasons.append("G4 hash computed")
 
     status = "active" if download_type == "direct" else "landing"
-    return GateOutcome(True, status, download_type, reasons)
+    return GateOutcome(True, status, download_type, reasons, size=size, sha256=sha256)

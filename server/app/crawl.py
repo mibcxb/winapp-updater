@@ -135,6 +135,40 @@ class PlaywrightCrawler:
         self.screenshot_dir = Path(screenshot_dir)
         self.screenshot_dir.mkdir(parents=True, exist_ok=True)
         self._robots: dict[str, RobotFileParser | None] = {}
+        self._playwright = None
+        self._browser = None
+        self._context = None
+        self.validator = validate_url
+
+    def _ensure_context(self):
+        if self._context is not None and self._browser is not None and self._browser.is_connected():
+            return self._context
+
+        from playwright.sync_api import sync_playwright
+
+        self.close()
+        self._playwright = sync_playwright().start()
+        self._browser = self._playwright.chromium.launch(headless=True)
+        self._context = self._browser.new_context(
+            locale="zh-CN",
+            user_agent=BOT_USER_AGENT,
+            extra_http_headers={"Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"},
+        )
+        return self._context
+
+    def close(self) -> None:
+        if self._context is not None:
+            with contextlib.suppress(Exception):
+                self._context.close()
+        if self._browser is not None:
+            with contextlib.suppress(Exception):
+                self._browser.close()
+        if self._playwright is not None:
+            with contextlib.suppress(Exception):
+                self._playwright.stop()
+        self._context = None
+        self._browser = None
+        self._playwright = None
 
     def _fetch_robots(self, origin: str) -> RobotFileParser | None:
         current = f"{origin}/robots.txt"
@@ -160,7 +194,7 @@ class PlaywrightCrawler:
                 except httpx.InvalidURL:
                     return None
                 try:
-                    next_url = _guard_robots_hop(next_url)
+                    next_url = _guard_robots_hop(next_url, validator=self.validator)
                 except UrlRejected:
                     return None
                 current = next_url
@@ -176,7 +210,7 @@ class PlaywrightCrawler:
         parts = urlsplit(url)
         origin = f"{parts.scheme}://{parts.netloc}"
         if origin not in self._robots:
-            validate_url(origin, [parts.hostname or ""])
+            self.validator(origin, [parts.hostname or ""])
             self._robots[origin] = self._fetch_robots(origin)
         parser = self._robots[origin]
         if parser is not None and not parser.can_fetch(BOT_NAME, url):
@@ -184,73 +218,68 @@ class PlaywrightCrawler:
 
     def fetch(self, url: str) -> Page:
         host = urlsplit(url).hostname or ""
-        validate_url(url, [host])
+        self.validator(url, [host])
         from playwright.sync_api import Error as PlaywrightError
-        from playwright.sync_api import sync_playwright
 
         self._check_robots(url)
         self.rate_limiter.wait(host)
-        with sync_playwright() as pw:
-            browser = pw.chromium.launch(headless=True)
+        context = self._ensure_context()
+        page = context.new_page()
+        try:
+            document_requests = 0
+            validated_hosts: set[str] = set()
+
+            def _on_route(route) -> None:
+                nonlocal document_requests
+                request = route.request
+                try:
+                    if request.resource_type == "document":
+                        document_requests = _guard_navigation(
+                            request.url, host, document_requests, validator=self.validator
+                        )
+                    else:
+                        # DNS rebinding after this validation is a residual risk:
+                        # Playwright cannot pin Chromium's DNS without extra machinery.
+                        _guard_request(request.url, validated_hosts, validator=self.validator)
+                except UrlRejected:
+                    route.abort()
+                    return
+                route.continue_()
+
+            page.route("**/*", _on_route)
+            page.goto(url, wait_until="domcontentloaded", timeout=30000)
+            with contextlib.suppress(PlaywrightError):
+                page.wait_for_load_state("networkidle", timeout=10000)
+            html = page.content()[:MAX_HTML_CHARS]
             try:
-                page = browser.new_page(
-                    locale="zh-CN",
-                    user_agent=BOT_USER_AGENT,
-                    extra_http_headers={"Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"},
-                )
-                document_requests = 0
-                validated_hosts: set[str] = set()
-
-                def _on_route(route) -> None:
-                    nonlocal document_requests
-                    request = route.request
-                    try:
-                        if request.resource_type == "document":
-                            document_requests = _guard_navigation(
-                                request.url, host, document_requests
-                            )
-                        else:
-                            # DNS rebinding after this validation is a residual risk:
-                            # Playwright cannot pin Chromium's DNS without extra machinery.
-                            _guard_request(request.url, validated_hosts)
-                    except UrlRejected:
-                        route.abort()
-                        return
-                    route.continue_()
-
-                page.route("**/*", _on_route)
-                page.goto(url, wait_until="domcontentloaded", timeout=30000)
-                with contextlib.suppress(PlaywrightError):
-                    page.wait_for_load_state("networkidle", timeout=10000)
-                html = page.content()[:MAX_HTML_CHARS]
-                try:
-                    text = page.inner_text("body")[:MAX_TEXT_CHARS]
-                except PlaywrightError:
-                    text = ""
-                links = page.eval_on_selector_all(
-                    "a[href]",
-                    f"els => els.slice(0, {MAX_LINKS}).map("
-                    "e => ({href: e.href, text: (e.innerText || '').trim()}))",
-                )
-                final_url = page.url
-                digest = hashlib.sha256(final_url.encode()).hexdigest()[:16]
-                shot = self.screenshot_dir / f"page-{digest}.png"
-                try:
-                    page.screenshot(path=str(shot), full_page=True)
-                    screenshot = str(shot)
-                except (PlaywrightError, OSError):
-                    screenshot = None
-                return Page(
-                    url=final_url,
-                    html=html,
-                    text=text,
-                    links=[Link(href=urljoin(final_url, l["href"]), text=l["text"]) for l in links][
-                        :MAX_LINKS
-                    ],
-                    screenshot_path=screenshot,
-                )
-            finally:
-                browser.close()
+                text = page.inner_text("body")[:MAX_TEXT_CHARS]
+            except PlaywrightError:
+                text = ""
+            links = page.eval_on_selector_all(
+                "a[href]",
+                f"els => els.slice(0, {MAX_LINKS}).map("
+                "e => ({href: e.href, text: (e.innerText || '').trim()}))",
+            )
+            final_url = page.url
+            digest = hashlib.sha256(final_url.encode()).hexdigest()[:16]
+            shot = self.screenshot_dir / f"page-{digest}.png"
+            try:
+                page.screenshot(path=str(shot), full_page=True)
+                screenshot = str(shot)
+            except (PlaywrightError, OSError):
+                screenshot = None
+            return Page(
+                url=final_url,
+                html=html,
+                text=text,
+                links=[Link(href=urljoin(final_url, l["href"]), text=l["text"]) for l in links][
+                    :MAX_LINKS
+                ],
+                screenshot_path=screenshot,
+            )
+        finally:
+            with contextlib.suppress(PlaywrightError):
+                page.close()
 
 
 def same_host(url: str, base_url: str) -> bool:

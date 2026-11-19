@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from fastapi import FastAPI
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
@@ -36,7 +39,19 @@ def create_app(
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
-        return {"status": "ok", "version": app.version}
+        try:
+            with engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="database unavailable") from exc
+        if not Path(settings.storage_root).exists():
+            raise HTTPException(status_code=503, detail="storage unavailable")
+        return {
+            "status": "ok",
+            "version": app.version,
+            "database": "ok",
+            "storage": "ok",
+        }
 
     app.include_router(build_router(get_session, lambda: settings))
     return app

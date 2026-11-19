@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -8,7 +10,12 @@ from app.models import AppRow, OverrideRow, ReleaseRow, utcnow
 
 
 def upsert_release(
-    session: Session, key: str, candidate: Candidate, download_type: str | None = None
+    session: Session,
+    key: str,
+    candidate: Candidate,
+    download_type: str | None = None,
+    size: int | None = None,
+    sha256: str | None = None,
 ) -> ReleaseRow:
     latest = session.scalar(
         select(ReleaseRow).where(ReleaseRow.key == key).order_by(ReleaseRow.id.desc()).limit(1)
@@ -17,14 +24,14 @@ def upsert_release(
         latest.consecutive_hits += 1
         latest.verified_at = utcnow()
         latest.source_url = candidate.source_url
-        latest.download = _download_dict(candidate, download_type)
+        latest.download = _download_dict(candidate, download_type, size=size, sha256=sha256)
         session.commit()
         return latest
     row = ReleaseRow(
         key=key,
         version=candidate.version,
         release_date=candidate.release_date,
-        download=_download_dict(candidate, download_type),
+        download=_download_dict(candidate, download_type, size=size, sha256=sha256),
         source_url=candidate.source_url,
         confidence=candidate.confidence,
         consecutive_hits=1,
@@ -35,7 +42,12 @@ def upsert_release(
     return row
 
 
-def _download_dict(candidate: Candidate, download_type: str | None = None) -> dict:
+def _download_dict(
+    candidate: Candidate,
+    download_type: str | None = None,
+    size: int | None = None,
+    sha256: str | None = None,
+) -> dict:
     return {
         "type": download_type
         if download_type is not None
@@ -43,8 +55,8 @@ def _download_dict(candidate: Candidate, download_type: str | None = None) -> di
         "url": candidate.download_url,
         "arch": candidate.arch,
         "kind": candidate.kind,
-        "size": candidate.size,
-        "sha256": None,
+        "size": size if size is not None else candidate.size,
+        "sha256": sha256 if sha256 is not None else candidate.sha256,
         "signature_required": True,
         "install_args": None,
     }
@@ -57,6 +69,16 @@ def _deep_merge(target: dict, patch: dict) -> None:
             _deep_merge(current, value)
         else:
             target[field] = value
+
+
+def _iso(value: datetime | None) -> str:
+    value = value or utcnow()
+    text = value.isoformat()
+    if text.endswith("+00:00"):
+        return text[:-6] + "Z"
+    if "+" not in text and not text.endswith("Z"):
+        return text + "Z"
+    return text
 
 
 def entry_from_rows(app: AppRow, release: ReleaseRow | None, override: OverrideRow | None) -> dict:
@@ -77,9 +99,7 @@ def entry_from_rows(app: AppRow, release: ReleaseRow | None, override: OverrideR
             "release_date": release.release_date if release else None,
             "confidence": release.confidence if release else 0.0,
             "source_url": release.source_url if release else site,
-            "verified_at": release.verified_at.isoformat().replace("+00:00", "Z")
-            if release
-            else utcnow().isoformat().replace("+00:00", "Z"),
+            "verified_at": _iso(release.verified_at) if release else _iso(app.updated_at),
             "consecutive_hits": release.consecutive_hits if release else 0,
         },
         "download": dict(release.download)
@@ -91,7 +111,7 @@ def entry_from_rows(app: AppRow, release: ReleaseRow | None, override: OverrideR
         "allowed_hosts": app.official_hosts or [],
         "fallback_url": app.download_page or site,
         "status": app.status,
-        "updated_at": utcnow().isoformat().replace("+00:00", "Z"),
+        "updated_at": _iso(app.updated_at),
     }
     if override:
         patch = override.patch or {}

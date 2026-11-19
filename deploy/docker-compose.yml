@@ -19,10 +19,7 @@ services:
     build:
       context: ..
       dockerfile: server/Dockerfile
-    command:
-      - python
-      - -c
-      - "from app.config import Settings; from app.db import init_db, make_engine; init_db(make_engine(Settings.from_env().database_url))"
+    command: ["alembic", "-c", "alembic.ini", "upgrade", "head"]
     environment:
       DATABASE_URL: postgresql+psycopg://app:app@db:5432/app
     depends_on:
@@ -77,6 +74,8 @@ services:
       LLM_MODEL: ${LLM_MODEL:-}
       SEARCH_PROVIDER: ${SEARCH_PROVIDER:-bing}
       SEARCH_API_KEY: ${SEARCH_API_KEY:-}
+      COMPUTE_DOWNLOAD_HASH: ${COMPUTE_DOWNLOAD_HASH:-true}
+      DOWNLOAD_HASH_MAX_BYTES: ${DOWNLOAD_HASH_MAX_BYTES:-209715200}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-dev-token}
     volumes:
       - ../build/public:/data/public

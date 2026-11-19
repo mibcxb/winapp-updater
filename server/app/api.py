@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import binascii
+import ipaddress
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -8,6 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.catalog_build import registrable_domain
 from app.jobs import enqueue
 from app.models import AppRow, AuditRow, EvidenceRow, JobRow, OverrideRow, PublishRunRow, ReleaseRow
 from app.urlguard import host_allowed
@@ -38,18 +40,60 @@ def _bad_override(detail: str) -> None:
     raise HTTPException(400, detail)
 
 
+def _validate_override_host(value: object) -> str:
+    if not isinstance(value, str) or not value.strip():
+        _bad_override("host must be a non-empty string")
+    host = value.strip().lower().rstrip(".")
+    if not host or any(ch in host for ch in "/:@?#\\") or any(ch.isspace() for ch in host):
+        _bad_override(f"invalid host: {value!r}")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        _bad_override(f"ip literal not allowed: {host}")
+    if "." not in host:
+        _bad_override(f"host must be a registrable domain: {host}")
+    return host
+
+
 def _validate_override_url(value: object, field: str, app: AppRow) -> None:
     if not isinstance(value, str) or not value:
         _bad_override(f"{field} must be an https URL")
     try:
         parts = urlsplit(value)
         host = parts.hostname
+        port = parts.port
     except ValueError:
         _bad_override(f"{field} is not a valid URL")
     if parts.scheme != "https" or not host or parts.username or parts.password:
         _bad_override(f"{field} must be an https URL with a host")
-    if not host_allowed(host, app.official_hosts or []):
+    if port not in (None, 443):
+        _bad_override(f"{field} port must be 443")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        _bad_override(f"{field} must not use an IP literal")
+    host = host.lower().rstrip(".")
+    # An unresolved app has no trusted hosts yet. The admin may adopt a new
+    # official site here; the pipeline persists it only after URL validation.
+    if app.official_hosts and not host_allowed(host, app.official_hosts or []):
         _bad_override(f"{field} host is not allowed: {host}")
+
+
+def _url_registrable_domain(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        host = urlsplit(value).hostname
+    except ValueError:
+        return None
+    if not host:
+        return None
+    domain = registrable_domain(host.lower().rstrip("."))
+    return domain or None
 
 
 def _validate_override_patch(app: AppRow, patch: dict) -> None:
@@ -69,9 +113,13 @@ def _validate_override_patch(app: AppRow, patch: dict) -> None:
             or not all(isinstance(host, str) and host for host in hosts)
         ):
             _bad_override("allowed_hosts must be a non-empty list of strings")
+        normalized_hosts = []
         for host in hosts:
-            if not host_allowed(host, app.official_hosts or []):
+            normalized = _validate_override_host(host)
+            if app.official_hosts and not host_allowed(normalized, app.official_hosts or []):
                 _bad_override(f"allowed_hosts entry is not allowed: {host}")
+            normalized_hosts.append(normalized)
+        patch["allowed_hosts"] = normalized_hosts
 
     if "status" in patch and patch["status"] not in OVERRIDE_STATUSES:
         _bad_override("status must be one of active, landing, stale, unresolved")
@@ -88,6 +136,18 @@ def _validate_override_patch(app: AppRow, patch: dict) -> None:
             _bad_override("download.type must be direct or landing")
         if "url" in download:
             _validate_override_url(download["url"], "download.url", app)
+
+    if not app.official_hosts and "allowed_hosts" not in patch:
+        candidates = [
+            _url_registrable_domain(patch.get(field))
+            for field in ("official_site", "download_page", "fallback_url")
+        ]
+        download = patch.get("download")
+        if isinstance(download, dict):
+            candidates.append(_url_registrable_domain(download.get("url")))
+        derived = sorted({host for host in candidates if host})
+        if derived:
+            patch["allowed_hosts"] = [_validate_override_host(host) for host in derived]
 
 
 def build_router(get_session, get_settings) -> APIRouter:

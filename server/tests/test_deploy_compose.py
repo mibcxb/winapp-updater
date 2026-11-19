@@ -11,8 +11,9 @@ def test_compose_is_valid_and_wires_init_and_runtime_services():
 
     init = services["init"]
     command = " ".join(init["command"])
-    assert "app.db" in command
-    assert "init_db" in command
+    assert "alembic" in command
+    assert "upgrade" in command
+    assert "head" in command
     assert init["depends_on"]["db"]["condition"] == "service_healthy"
 
     for name in ("api", "worker", "scheduler"):
@@ -36,3 +37,7 @@ def test_compose_is_valid_and_wires_init_and_runtime_services():
     assert any(
         "../build/public:/srv/build/public" in volume for volume in services["api"]["volumes"]
     )
+
+    dockerfile = (ROOT / "server" / "Dockerfile").read_text(encoding="utf-8")
+    assert "alembic.ini" in dockerfile
+    assert "server/migrations" in dockerfile

@@ -2,7 +2,7 @@ import pytest
 
 from app.extract import Candidate
 from app.gates import evaluate
-from app.urlguard import HeadInfo, UrlRejected
+from app.urlguard import HashInfo, HeadInfo, UrlRejected
 from app.version_compare import compare_versions
 
 
@@ -42,6 +42,15 @@ def reject(url, hosts):
     raise UrlRejected("bad host")
 
 
+def ok_digest(url, hosts, **kw):
+    return HashInfo(
+        sha256="a" * 64,
+        size=100,
+        content_type="application/octet-stream",
+        final_url=url,
+    )
+
+
 def test_pass_produces_direct_download():
     out = evaluate(cand(), "1.0", ["demo.com"], 2, 2, validate=ok_validate, head=ok_head)
     assert out.publish is True
@@ -53,6 +62,63 @@ def test_source_host_mismatch_blocks_publish():
     out = evaluate(cand(), "1.0", ["demo.com"], 2, 2, validate=reject, head=ok_head)
     assert out.publish is False
     assert "G1" in " ".join(out.reasons)
+
+
+def test_direct_download_records_head_size_and_hash():
+    out = evaluate(
+        cand(size=999),
+        "1.0",
+        ["demo.com"],
+        2,
+        2,
+        validate=ok_validate,
+        head=ok_head,
+        digest=ok_digest,
+    )
+    assert out.download_type == "direct"
+    assert out.size == 100
+    assert out.sha256 == "a" * 64
+
+
+def test_hash_failure_keeps_direct_download():
+    def bad_digest(url, hosts, **kw):
+        raise UrlRejected("hash boom")
+
+    out = evaluate(
+        cand(),
+        "1.0",
+        ["demo.com"],
+        2,
+        2,
+        validate=ok_validate,
+        head=ok_head,
+        digest=bad_digest,
+    )
+    assert out.publish is True
+    assert out.download_type == "direct"
+    assert out.sha256 is None
+    assert any("hash" in reason.lower() for reason in out.reasons)
+
+
+def test_landing_download_is_not_hashed():
+    calls = []
+
+    def digest(url, hosts, **kw):
+        calls.append(url)
+        return "a" * 64
+
+    out = evaluate(
+        cand(),
+        "1.0",
+        ["demo.com"],
+        2,
+        2,
+        validate=ok_validate,
+        head=html_head,
+        digest=digest,
+    )
+    assert out.download_type == "landing"
+    assert not calls
 
 
 def test_html_file_falls_back_to_landing():

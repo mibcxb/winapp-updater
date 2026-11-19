@@ -25,6 +25,10 @@ def compute_next_run(
     return now + timedelta(seconds=base * rng.uniform(0.9, 1.1))
 
 
+def enqueue_expire(session: Session, now: datetime | None = None) -> int | None:
+    return enqueue(session, "expire_stale", "__maintenance__", run_after=now)
+
+
 def schedule_due(session: Session, now: datetime | None = None, limit: int = 100) -> int:
     now = now or datetime.now(UTC)
     count = 0
@@ -46,9 +50,13 @@ def main() -> None:
     configure_logging()
     settings = Settings.from_env()
     factory = session_factory(make_engine(settings.database_url))
+    last_expire = 0.0
     while True:
         with factory() as session:
             schedule_due(session)
+            if time.monotonic() - last_expire >= 3600:
+                enqueue_expire(session)
+                last_expire = time.monotonic()
         time.sleep(60)
 
 
