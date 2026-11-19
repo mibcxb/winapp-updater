@@ -4,6 +4,8 @@ Windows 应用更新检查器：扫描本机已安装的第三方应用，通过
 
 - 详细设计：[`docs/详细设计说明书.md`](docs/详细设计说明书.md)
 - 设计决策记录：[`docs/superpowers/specs/2026-11-18-winapp-updater-design.md`](docs/superpowers/specs/2026-11-18-winapp-updater-design.md)
+- 运维：[`docs/运维手册.md`](docs/运维手册.md) · [`docs/发布检查表.md`](docs/发布检查表.md)
+- 验收：[`docs/验收清单.md`](docs/验收清单.md) · [`docs/验收记录.md`](docs/验收记录.md)
 - 实现计划：
   - [Plan 1 基础与契约](docs/superpowers/plans/2026-11-18-01-foundation.md)
   - [Plan 2 服务端流水线](docs/superpowers/plans/2026-11-18-02-server-pipeline.md)
@@ -22,4 +24,4 @@ scripts/  密钥生成、假站点、本地发布工具
 
 ## 状态
 
-设计与契约阶段（未开始实现）。
+M1–M3 已实现（服务端 AI 流水线 + Tauri 客户端闭环），M4 部分硬化已完成。服务端与客户端测试见 `server/tests` 与 `client/src-tauri/tests`；剩余验收项见 `docs/验收清单.md`。

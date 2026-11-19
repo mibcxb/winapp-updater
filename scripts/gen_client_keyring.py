@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "server"))
 
-from app.sign import derive_test_key  # noqa: E402
+from app.sign import derive_test_key
 
 
 def main() -> None:

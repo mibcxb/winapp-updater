@@ -24,3 +24,9 @@ jobs:
       - run: cargo fmt --check --manifest-path src-tauri/Cargo.toml
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: e2e fixture and client e2e
+        run: |
+          python -m venv .venv-server
+          .\.venv-server\Scripts\python -m pip install -e "..\server[dev]"
+          .\.venv-server\Scripts\python ..\scripts\make_e2e_fixture.py
+          cargo test --manifest-path src-tauri/Cargo.toml --test e2e_local_test -- --ignored

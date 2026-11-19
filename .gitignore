@@ -43,3 +43,6 @@ keys/
 
 # --- superpowers SDD workspace ---
 .superpowers/
+
+# --- local codegraph index ---
+.codegraph/
