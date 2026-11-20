@@ -24,4 +24,5 @@ def test_baseline_migration_creates_schema(tmp_path):
         "evidence",
         "publish_runs",
         "audit_log",
+        "site_requests",
     } <= tables

@@ -18,8 +18,9 @@ from app.extract import extract_release
 from app.gates import evaluate
 from app.jobs import claim, complete, fail
 from app.llm import LlmClient
-from app.models import AppRow, JobRow, OverrideRow, ReleaseRow, utcnow
+from app.models import AppRow, JobRow, OverrideRow, ReleaseRow, SiteRequestRow, utcnow
 from app.publish import LocalStorage, publish_catalog
+from app.quarantine import StaticCrawler
 from app.releases import upsert_release
 from app.search import SearchProvider
 from app.urlguard import DEFAULT_HASH_MAX_BYTES, UrlRejected, head_check, validate_url
@@ -43,6 +44,9 @@ class Deps:
     hash_check: object | None = None
     hash_max_bytes: int = DEFAULT_HASH_MAX_BYTES
     evidence_dir: Path = Path("evidence")
+    quarantine_factory: object | None = None
+    quarantine_max_bytes: int = 2 * 1024 * 1024
+    quarantine_timeout_s: float = 10.0
 
 
 def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> None:
@@ -160,6 +164,64 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> None
         logger.info("catalog.published", catalog_version=version, app_key=app.key)
 
 
+def _parse_site_request(session: Session, job_id: int, request_id: str, deps: Deps) -> None:
+    row = session.get(SiteRequestRow, request_id)
+    if row is None or row.status not in ("pending", "failed"):
+        return
+    row.status = "parsing"
+    row.error = None
+    session.commit()
+
+    try:
+        host = urlsplit(row.url).hostname or ""
+        deps.validate_url(row.url, [host])
+        root = registrable_domain(host)
+        crawler = (
+            deps.quarantine_factory([root])
+            if deps.quarantine_factory
+            else StaticCrawler(
+                [root],
+                max_bytes=deps.quarantine_max_bytes,
+                timeout=deps.quarantine_timeout_s,
+            )
+        )
+        candidate = extract_release(
+            {
+                "display_name": row.display_name,
+                "key": f"site-request/{row.id}",
+                "aliases": [],
+            },
+            row.url,
+            crawler,
+            deps.llm,
+        )
+        record_evidence(
+            session,
+            job_id,
+            f"site-request/{row.id}",
+            Path(deps.evidence_dir) / "quarantine",
+            candidate.evidence,
+        )
+        row.result = {
+            "version": candidate.version,
+            "release_date": candidate.release_date,
+            "download_url": candidate.download_url,
+            "arch": candidate.arch,
+            "kind": candidate.kind,
+            "size": candidate.size,
+            "confidence": candidate.confidence,
+            "source_url": candidate.source_url,
+            "evidence_quote": candidate.evidence_quote,
+        }
+        row.status = "parsed"
+        logger.info("site_request.parsed", request_id=request_id)
+    except Exception as exc:  # noqa: BLE001
+        row.status = "failed"
+        row.error = str(exc)[:2000]
+        logger.warning("site_request.failed", request_id=request_id, error=str(exc))
+    session.commit()
+
+
 def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
     structlog.contextvars.bind_contextvars(job_id=job.id, app_key=job.key)
     started = time.monotonic()
@@ -169,6 +231,9 @@ def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
             app = session.get(AppRow, job.key)
             if app is not None:
                 _refresh_app(session, app, deps, job.id)
+        elif job.type == "parse_site_request":
+            request_id = job.key.removeprefix("site-request/")
+            _parse_site_request(session, job.id, request_id, deps)
         elif job.type == "expire_stale":
             now = utcnow()
             cutoff = now - timedelta(days=7)

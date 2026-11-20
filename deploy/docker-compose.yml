@@ -38,6 +38,8 @@ services:
       SIGNING_KEY_ID: ${SIGNING_KEY_ID:-dev}
       STORAGE_ROOT: /srv/build/public
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080/current}
+      SITE_REQUEST_RATE_LIMIT: ${SITE_REQUEST_RATE_LIMIT:-5}
+      SITE_REQUEST_MAX_PENDING: ${SITE_REQUEST_MAX_PENDING:-100}
     ports:
       - "8000:8000"
     volumes:
@@ -76,6 +78,8 @@ services:
       SEARCH_API_KEY: ${SEARCH_API_KEY:-}
       COMPUTE_DOWNLOAD_HASH: ${COMPUTE_DOWNLOAD_HASH:-true}
       DOWNLOAD_HASH_MAX_BYTES: ${DOWNLOAD_HASH_MAX_BYTES:-209715200}
+      QUARANTINE_MAX_BYTES: ${QUARANTINE_MAX_BYTES:-2097152}
+      QUARANTINE_TIMEOUT_S: ${QUARANTINE_TIMEOUT_S:-10}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-dev-token}
     volumes:
       - ../build/public:/data/public

@@ -9,7 +9,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.db import init_db
 from app.main import create_app
-from app.models import AppRow
+from app.models import AppRow, JobRow, SiteRequestRow
 
 
 def _demo_engine():
@@ -62,6 +62,15 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setenv("SIGNING_KEY_ID", "test-2026-11")
     app = create_app(engine=_demo_engine(), admin_token="secret", storage_root=str(tmp_path))
     return TestClient(app)
+
+
+@pytest.fixture()
+def client_with_engine(monkeypatch, tmp_path):
+    monkeypatch.setenv("SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii"))
+    monkeypatch.setenv("SIGNING_KEY_ID", "test-2026-11")
+    engine = _demo_engine()
+    app = create_app(engine=engine, admin_token="secret", storage_root=str(tmp_path))
+    return TestClient(app), engine
 
 
 def test_requires_token(client):
@@ -251,6 +260,161 @@ def test_empty_admin_token_fails_closed(monkeypatch, tmp_path):
     client = TestClient(app)
     assert client.get("/api/apps").status_code == 401
     assert client.get("/api/apps", headers={"X-Admin-Token": ""}).status_code == 401
+
+
+def test_submit_site_request_creates_pending_and_job(client, monkeypatch):
+    monkeypatch.setattr("app.api.validate_url", lambda url, hosts: url)
+    resp = client.post(
+        "/api/site-requests",
+        json={
+            "display_name": "New App",
+            "publisher": "New Inc.",
+            "product_name": "New App",
+            "exe_name": "new.exe",
+            "version": "2.0",
+            "url": "https://new.example/download",
+        },
+    )
+    assert resp.status_code == 202
+    request_id = resp.json()["request_id"]
+    assert len(request_id) == 32
+
+    public = client.get(f"/api/site-requests/{request_id}")
+    assert public.status_code == 200
+    assert public.json()["status"] == "pending"
+    assert public.json()["submitted_url"] == "https://new.example/download"
+
+    admin = client.get("/api/site-requests", headers={"X-Admin-Token": "secret"})
+    assert admin.status_code == 200
+    assert admin.json()["items"][0]["request_id"] == request_id
+
+    jobs = client.get(
+        f"/api/jobs?key=site-request/{request_id}",
+        headers={"X-Admin-Token": "secret"},
+    ).json()["items"]
+    assert len(jobs) == 1
+    assert jobs[0]["type"] == "parse_site_request"
+
+
+def test_site_request_submit_deduplicates(client, monkeypatch):
+    monkeypatch.setattr("app.api.validate_url", lambda url, hosts: url)
+    body = {"display_name": "New App", "url": "https://new.example/"}
+    first = client.post("/api/site-requests", json=body)
+    second = client.post("/api/site-requests", json=body)
+    assert first.status_code == 202
+    assert second.status_code == 202
+    assert first.json()["request_id"] == second.json()["request_id"]
+    items = client.get("/api/site-requests", headers={"X-Admin-Token": "secret"}).json()["items"]
+    assert len(items) == 1
+
+
+def test_site_request_rate_limit(monkeypatch, tmp_path):
+    monkeypatch.setenv("SITE_REQUEST_RATE_LIMIT", "1")
+    monkeypatch.setenv("SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii"))
+    monkeypatch.setattr("app.api.validate_url", lambda url, hosts: url)
+    app = create_app(engine=_demo_engine(), admin_token="secret", storage_root=str(tmp_path))
+    client = TestClient(app)
+    body = {"display_name": "New App", "url": "https://new.example/"}
+    assert client.post("/api/site-requests", json=body).status_code == 202
+    assert client.post("/api/site-requests", json=body).status_code == 429
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://new.example/",
+        "https://127.0.0.1/",
+        "https://new.example:8443/",
+        "https://user:pass@new.example/",
+    ],
+)
+def test_submit_rejects_unsafe_urls(client, url):
+    resp = client.post(
+        "/api/site-requests",
+        json={"display_name": "New App", "url": url},
+    )
+    assert resp.status_code == 400
+
+
+def test_submit_rejects_private_resolution(client, monkeypatch):
+    from app.urlguard import UrlRejected
+
+    def reject(url, hosts):
+        raise UrlRejected("private address")
+
+    monkeypatch.setattr("app.api.validate_url", reject)
+    resp = client.post(
+        "/api/site-requests",
+        json={"display_name": "New App", "url": "https://internal.example/"},
+    )
+    assert resp.status_code == 400
+
+
+def test_approve_site_request_creates_landing_app_and_refresh_job(client_with_engine, monkeypatch):
+    client, engine = client_with_engine
+    monkeypatch.setattr("app.api.validate_url", lambda url, hosts: url)
+    request_id = "a" * 32
+    with Session(engine) as s:
+        s.add(
+            SiteRequestRow(
+                id=request_id,
+                display_name="New App",
+                publisher="New Inc.",
+                product_name="New App",
+                exe_name="new.exe",
+                version="2.0",
+                url="https://new.example/download",
+                status="parsed",
+                submitter_hash="b" * 32,
+                result={
+                    "source_url": "https://new.example/download",
+                    "version": "2.0",
+                },
+            )
+        )
+        s.commit()
+
+    resp = client.post(
+        f"/api/site-requests/{request_id}/approve",
+        headers={"X-Admin-Token": "secret"},
+        json={"note": "looks official"},
+    )
+    assert resp.status_code == 200
+    key = resp.json()["key"]
+
+    with Session(engine) as s:
+        app = s.get(AppRow, key)
+        assert app is not None
+        assert app.official_site == "https://new.example/download"
+        assert app.official_hosts == ["new.example"]
+        assert app.status == "landing"
+        assert s.get(SiteRequestRow, request_id).status == "approved"
+        assert s.query(JobRow).filter(JobRow.type == "refresh_app", JobRow.key == key).count() == 1
+
+
+def test_reject_site_request(client_with_engine):
+    client, engine = client_with_engine
+    request_id = "c" * 32
+    with Session(engine) as s:
+        s.add(
+            SiteRequestRow(
+                id=request_id,
+                display_name="Bad App",
+                url="https://bad.example/",
+                status="parsed",
+                submitter_hash="d" * 32,
+            )
+        )
+        s.commit()
+
+    resp = client.post(
+        f"/api/site-requests/{request_id}/reject",
+        headers={"X-Admin-Token": "secret"},
+        json={"note": "spoofed"},
+    )
+    assert resp.status_code == 200
+    with Session(engine) as s:
+        assert s.get(SiteRequestRow, request_id).status == "rejected"
 
 
 def test_invalid_signing_key_returns_400(monkeypatch, tmp_path):

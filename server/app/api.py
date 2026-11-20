@@ -1,18 +1,32 @@
 from __future__ import annotations
 
 import binascii
+import hashlib
 import ipaddress
+import re
+import secrets
+from datetime import timedelta
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.catalog_build import registrable_domain
 from app.jobs import enqueue
-from app.models import AppRow, AuditRow, EvidenceRow, JobRow, OverrideRow, PublishRunRow, ReleaseRow
-from app.urlguard import host_allowed
+from app.models import (
+    AppRow,
+    AuditRow,
+    EvidenceRow,
+    JobRow,
+    OverrideRow,
+    PublishRunRow,
+    ReleaseRow,
+    SiteRequestRow,
+    utcnow,
+)
+from app.urlguard import UrlRejected, host_allowed, validate_url
 
 OVERRIDE_FIELDS = {
     "display_name",
@@ -34,6 +48,61 @@ DOWNLOAD_TYPES = {"direct", "landing"}
 class OverrideBody(BaseModel):
     patch: dict
     note: str = ""
+
+
+class SiteRequestBody(BaseModel):
+    display_name: str
+    url: str
+    publisher: str | None = None
+    product_name: str | None = None
+    exe_name: str | None = None
+    version: str | None = None
+
+
+class SiteRequestNote(BaseModel):
+    note: str = ""
+
+
+def _site_slug(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
+    return slug[:60] or "app"
+
+
+def _clean_optional(value: str | None, limit: int = 300) -> str | None:
+    if value is None:
+        return None
+    value = value.strip()
+    return value[:limit] or None
+
+
+def _validated_submission_url(value: str) -> str:
+    try:
+        parts = urlsplit(value)
+        port = parts.port
+        host = parts.hostname
+    except ValueError:
+        raise HTTPException(400, "invalid url") from None
+    if parts.scheme != "https" or not host or parts.username or parts.password:
+        raise HTTPException(400, "submitted url must be https")
+    if port not in (None, 443):
+        raise HTTPException(400, "submitted url port must be 443")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        raise HTTPException(400, "ip literal is not allowed")
+    try:
+        validate_url(value, [host])
+    except UrlRejected as exc:
+        raise HTTPException(400, f"unsafe url: {exc}") from exc
+    return host
+
+
+def _submitter_hash(request: Request) -> str:
+    host = request.client.host if request.client else "unknown"
+    agent = request.headers.get("user-agent", "")
+    return hashlib.sha256(f"{host}|{agent}".encode()).hexdigest()[:32]
 
 
 def _bad_override(detail: str) -> None:
@@ -165,6 +234,104 @@ def build_router(get_session, get_settings) -> APIRouter:
             yield session
         finally:
             gen.close()
+
+    @router.post("/site-requests", status_code=202)
+    def submit_site_request(
+        body: SiteRequestBody,
+        request: Request,
+        session: Session = Depends(session_dep),
+    ):
+        display_name = body.display_name.strip()
+        if not display_name or len(display_name) > 300:
+            raise HTTPException(400, "display_name is required")
+        url = body.url.strip()
+        if not url or len(url) > 500:
+            raise HTTPException(400, "url is required")
+        _validated_submission_url(url)
+
+        cfg = get_settings()
+        submitter = _submitter_hash(request)
+        now = utcnow()
+        recent = (
+            session.scalar(
+                select(func.count())
+                .select_from(SiteRequestRow)
+                .where(
+                    SiteRequestRow.submitter_hash == submitter,
+                    SiteRequestRow.created_at >= now - timedelta(hours=1),
+                )
+            )
+            or 0
+        )
+        if recent >= cfg.site_request_rate_limit:
+            raise HTTPException(429, "too many site requests")
+
+        existing = session.scalar(
+            select(SiteRequestRow)
+            .where(
+                SiteRequestRow.submitter_hash == submitter,
+                SiteRequestRow.url == url,
+                SiteRequestRow.display_name == display_name,
+                SiteRequestRow.created_at >= now - timedelta(hours=24),
+            )
+            .order_by(SiteRequestRow.created_at.desc())
+            .limit(1)
+        )
+        if existing is not None:
+            return {"request_id": existing.id, "status": existing.status}
+
+        pending = (
+            session.scalar(
+                select(func.count())
+                .select_from(SiteRequestRow)
+                .where(SiteRequestRow.status.in_(("pending", "parsing")))
+            )
+            or 0
+        )
+        if pending >= cfg.site_request_max_pending:
+            raise HTTPException(503, "site request queue is full")
+
+        request_id = secrets.token_hex(16)
+        session.add(
+            SiteRequestRow(
+                id=request_id,
+                display_name=display_name,
+                publisher=_clean_optional(body.publisher),
+                product_name=_clean_optional(body.product_name),
+                exe_name=_clean_optional(body.exe_name),
+                version=_clean_optional(body.version, 100),
+                url=url,
+                status="pending",
+                submitter_hash=submitter,
+            )
+        )
+        session.commit()
+        enqueue(session, "parse_site_request", f"site-request/{request_id}")
+        return {"request_id": request_id, "status": "pending"}
+
+    @router.get("/site-requests/{request_id}")
+    def get_site_request(request_id: str, session: Session = Depends(session_dep)):
+        row = session.get(SiteRequestRow, request_id)
+        if row is None:
+            raise HTTPException(404, "not found")
+        result = row.result or {}
+        summary = (
+            {
+                key: result.get(key)
+                for key in ("version", "source_url", "download_url", "confidence")
+            }
+            if result
+            else None
+        )
+        return {
+            "request_id": row.id,
+            "status": row.status,
+            "display_name": row.display_name,
+            "submitted_url": row.url,
+            "created_at": row.created_at,
+            "result": summary,
+            "error": row.error[:300] if row.status == "failed" and row.error else None,
+        }
 
     @router.get("/apps", dependencies=[Depends(auth)])
     def list_apps(
@@ -331,5 +498,120 @@ def build_router(get_session, get_settings) -> APIRouter:
                 for r in rows
             ]
         }
+
+    @router.get("/site-requests", dependencies=[Depends(auth)])
+    def list_site_requests(
+        status: str | None = None,
+        session: Session = Depends(session_dep),
+    ):
+        stmt = select(SiteRequestRow).order_by(SiteRequestRow.created_at.desc()).limit(100)
+        if status:
+            stmt = stmt.where(SiteRequestRow.status == status)
+        return {
+            "items": [
+                {
+                    "request_id": row.id,
+                    "status": row.status,
+                    "display_name": row.display_name,
+                    "publisher": row.publisher,
+                    "product_name": row.product_name,
+                    "exe_name": row.exe_name,
+                    "version": row.version,
+                    "url": row.url,
+                    "result": row.result,
+                    "note": row.note,
+                    "error": row.error,
+                    "created_at": row.created_at,
+                }
+                for row in session.scalars(stmt)
+            ]
+        }
+
+    @router.post("/site-requests/{request_id}/approve", dependencies=[Depends(auth)])
+    def approve_site_request(
+        request_id: str,
+        body: SiteRequestNote,
+        session: Session = Depends(session_dep),
+    ):
+        row = session.get(SiteRequestRow, request_id)
+        if row is None:
+            raise HTTPException(404, "not found")
+        if row.status != "parsed":
+            raise HTTPException(409, "site request is not parsed")
+        result = row.result or {}
+        source_url = result.get("source_url") or row.url
+        host = _validated_submission_url(source_url)
+        root = registrable_domain(host)
+        key = f"{_site_slug(row.publisher or 'user')}/{_site_slug(row.product_name or row.display_name)}"[
+            :200
+        ]
+
+        app = session.get(AppRow, key)
+        if app is None:
+            app = AppRow(
+                key=key,
+                display_name=row.display_name,
+                aliases=[],
+                publisher_names=[row.publisher or row.display_name],
+                product_names=[row.product_name or row.display_name],
+                exe_names=[row.exe_name] if row.exe_name else [],
+                official_site=source_url,
+                official_hosts=[root],
+                download_page=source_url,
+                status="landing",
+                tier="normal",
+                next_run_at=utcnow(),
+                fail_streak=0,
+            )
+            session.add(app)
+        else:
+            app.official_site = source_url
+            app.official_hosts = sorted({*(app.official_hosts or []), root})
+            app.download_page = source_url
+            app.status = "landing"
+            if not app.publisher_names:
+                app.publisher_names = [row.publisher or row.display_name]
+            if not app.product_names:
+                app.product_names = [row.product_name or row.display_name]
+            if not app.exe_names and row.exe_name:
+                app.exe_names = [row.exe_name]
+
+        row.status = "approved"
+        row.note = body.note
+        session.add(
+            AuditRow(
+                actor="api",
+                action="site_request.approve",
+                key=key,
+                detail={"request_id": request_id, "source_url": source_url},
+            )
+        )
+        session.commit()
+        enqueue(session, "refresh_app", key)
+        return {"ok": True, "request_id": request_id, "key": key}
+
+    @router.post("/site-requests/{request_id}/reject", dependencies=[Depends(auth)])
+    def reject_site_request(
+        request_id: str,
+        body: SiteRequestNote,
+        session: Session = Depends(session_dep),
+    ):
+        row = session.get(SiteRequestRow, request_id)
+        if row is None:
+            raise HTTPException(404, "not found")
+        if row.status in ("approved", "rejected"):
+            raise HTTPException(409, "site request is already finalized")
+        row.status = "rejected"
+        row.note = body.note
+        session.add(
+            AuditRow(
+                actor="api",
+                action="site_request.reject",
+                key=row.id,
+                detail={"request_id": request_id, "note": body.note},
+            )
+        )
+        session.commit()
+        return {"ok": True}
 
     return router
