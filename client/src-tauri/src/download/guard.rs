@@ -6,6 +6,10 @@ use crate::error::DownloadError;
 pub struct DownloadPolicy {
     pub allowed_hosts: Vec<String>,
     pub allow_loopback: bool,
+    /// When the catalog supplies a SHA-256, redirects to public HTTPS CDNs are
+    /// allowed and the hash is the trust anchor. Without a hash this stays
+    /// false and every hop must match `allowed_hosts`.
+    pub allow_public_redirects: bool,
 }
 
 fn normalize_host(host: &str) -> String {
@@ -41,7 +45,7 @@ pub fn host_allowed(host: &str, allowed_hosts: &[String]) -> bool {
     })
 }
 
-pub fn validate_download_url(url: &Url, policy: &DownloadPolicy) -> Result<(), DownloadError> {
+fn validate_shape(url: &Url, policy: &DownloadPolicy) -> Result<(), DownloadError> {
     let host = url
         .host()
         .ok_or_else(|| DownloadError::Host("missing host".into()))?;
@@ -61,11 +65,31 @@ pub fn validate_download_url(url: &Url, policy: &DownloadPolicy) -> Result<(), D
     if matches!(&host, Host::Ipv4(_) | Host::Ipv6(_)) && !host_is_loopback_ip {
         return Err(DownloadError::Host("ip literal".into()));
     }
+    Ok(())
+}
+
+pub fn validate_download_url(url: &Url, policy: &DownloadPolicy) -> Result<(), DownloadError> {
+    validate_shape(url, policy)?;
+    let host = url
+        .host()
+        .ok_or_else(|| DownloadError::Host("missing host".into()))?;
     let host = normalized_host(&host);
     if !host_allowed(&host, &policy.allowed_hosts) {
         return Err(DownloadError::Host(host));
     }
     Ok(())
+}
+
+pub fn validate_public_url(url: &Url, policy: &DownloadPolicy) -> Result<(), DownloadError> {
+    validate_shape(url, policy)
+}
+
+pub fn validate_redirect_url(url: &Url, policy: &DownloadPolicy) -> Result<(), DownloadError> {
+    if policy.allow_public_redirects {
+        validate_public_url(url, policy)
+    } else {
+        validate_download_url(url, policy)
+    }
 }
 
 pub fn safe_filename(url: &Url) -> String {

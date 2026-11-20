@@ -1,7 +1,9 @@
 use std::io::Cursor;
 use std::sync::atomic::AtomicBool;
 
-use client_lib::download::guard::{safe_filename, validate_download_url, DownloadPolicy};
+use client_lib::download::guard::{
+    safe_filename, validate_download_url, validate_redirect_url, DownloadPolicy,
+};
 use client_lib::types::*;
 use sha2::{Digest, Sha256};
 use tiny_http::{Header, Response, Server};
@@ -11,6 +13,7 @@ fn policy(hosts: &[&str]) -> DownloadPolicy {
     DownloadPolicy {
         allowed_hosts: hosts.iter().map(|s| s.to_string()).collect(),
         allow_loopback: true,
+        allow_public_redirects: false,
     }
 }
 
@@ -150,10 +153,29 @@ async fn rejects_hash_mismatch_and_deletes_file() {
 }
 
 #[test]
+fn public_redirect_policy_allows_cdn_only_when_enabled() {
+    let cdn = Url::parse("https://cdn.example.net/a.exe").unwrap();
+    let allow = DownloadPolicy {
+        allowed_hosts: vec!["official.com".into()],
+        allow_loopback: false,
+        allow_public_redirects: true,
+    };
+    assert!(validate_redirect_url(&cdn, &allow).is_ok());
+    assert!(validate_download_url(&cdn, &allow).is_err());
+
+    let strict = DownloadPolicy {
+        allow_public_redirects: false,
+        ..allow
+    };
+    assert!(validate_redirect_url(&cdn, &strict).is_err());
+}
+
+#[test]
 fn guard_rejects_ip_literal_and_http() {
     let strict = DownloadPolicy {
         allowed_hosts: vec!["demo.com".into(), "1.2.3.4".into()],
         allow_loopback: false,
+        allow_public_redirects: false,
     };
     assert!(validate_download_url(&Url::parse("http://demo.com/a.exe").unwrap(), &strict).is_err());
     assert!(validate_download_url(&Url::parse("https://1.2.3.4/a.exe").unwrap(), &strict).is_err());
@@ -167,6 +189,7 @@ fn loopback_policy_rejects_cleartext_and_ports_on_non_loopback_hosts() {
     let lax = DownloadPolicy {
         allowed_hosts: vec!["demo.com".into()],
         allow_loopback: true,
+        allow_public_redirects: false,
     };
     assert!(validate_download_url(&Url::parse("http://demo.com/a.exe").unwrap(), &lax).is_err());
     assert!(
@@ -182,6 +205,7 @@ fn guard_rejects_ipv6_literal_even_when_allowlisted() {
     let strict = DownloadPolicy {
         allowed_hosts: vec!["::1".into(), "[::1]".into()],
         allow_loopback: false,
+        allow_public_redirects: false,
     };
     assert!(validate_download_url(&Url::parse("https://[::1]/a.exe").unwrap(), &strict).is_err());
 }

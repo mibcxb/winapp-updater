@@ -20,10 +20,16 @@ pub struct Settings {
     pub proxy_url: String,
     #[serde(default = "default_api_url")]
     pub api_url: String,
+    #[serde(default = "default_true")]
+    pub allow_hash_redirects: bool,
 }
 
 fn default_api_url() -> String {
     "http://localhost:8000".into()
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -39,6 +45,7 @@ impl Default for Settings {
             last_check_at: None,
             proxy_url: String::new(),
             api_url: default_api_url(),
+            allow_hash_redirects: true,
         }
     }
 }

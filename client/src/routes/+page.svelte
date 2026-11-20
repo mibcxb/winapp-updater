@@ -729,6 +729,13 @@
               <span>强制校验安装包数字签名</span>
               <input type="checkbox" bind:checked={draftSettings.require_signature} />
             </label>
+            <label class="toggle-row">
+              <span>允许官方下载跳转到 CDN <span class="tag">需 SHA-256</span></span>
+              <input type="checkbox" bind:checked={draftSettings.allow_hash_redirects} />
+            </label>
+            <p class="hint">
+              目录提供 SHA-256 时，允许官方链接跳转到公网 HTTPS CDN 并强制校验哈希；无哈希时仍按域名白名单。
+            </p>
             <label class="field-row">
               <span>下载并发</span>
               <input type="number" min="1" max="4" bind:value={draftSettings.download_concurrency} />

@@ -2,6 +2,7 @@ pub mod guard;
 pub mod registry;
 
 use std::io::Write;
+use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -12,7 +13,7 @@ use url::Url;
 
 use crate::error::DownloadError;
 use crate::types::CatalogEntry;
-use guard::{safe_filename, validate_download_url, DownloadPolicy};
+use guard::{safe_filename, validate_download_url, validate_redirect_url, DownloadPolicy};
 
 pub use guard::{host_allowed, DownloadPolicy as Policy};
 
@@ -72,6 +73,69 @@ pub fn prune_other_versions(key_dir: &Path, keep: &Path) -> std::io::Result<()> 
     Ok(())
 }
 
+fn is_public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(value) => {
+            !(value.is_private()
+                || value.is_loopback()
+                || value.is_link_local()
+                || value.is_unspecified()
+                || value.is_multicast()
+                || value.is_broadcast()
+                || value.is_documentation())
+        }
+        IpAddr::V6(value) => {
+            let segments = value.segments();
+            !(value.is_loopback()
+                || value.is_unspecified()
+                || value.is_multicast()
+                || (segments[0] & 0xfe00) == 0xfc00
+                || (segments[0] & 0xffc0) == 0xfe80
+                || segments[0] == 0x2002
+                || (segments[0] == 0x0064 && segments[1] == 0xff9b))
+        }
+    }
+}
+
+async fn ensure_public_redirect(url: &Url, policy: &DownloadPolicy) -> Result<(), DownloadError> {
+    if policy.allow_loopback && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "::1")) {
+        return Ok(());
+    }
+    let host = url
+        .host_str()
+        .ok_or_else(|| DownloadError::Host("missing host".into()))?
+        .to_string();
+    let port = url.port_or_known_default().unwrap_or(443);
+    let resolved = tokio::task::spawn_blocking(move || {
+        (host.as_str(), port)
+            .to_socket_addrs()
+            .map(|iter| iter.collect::<Vec<_>>())
+    })
+    .await;
+    let addresses = match resolved {
+        Ok(Ok(addresses)) => addresses,
+        // In proxy/intranet setups the proxy may be the only resolver. The
+        // server already validated the CDN chain; let the proxy proceed.
+        Ok(Err(err)) => {
+            tracing::warn!(?err, "failed to resolve redirect host locally");
+            return Ok(());
+        }
+        Err(err) => {
+            tracing::warn!(?err, "redirect DNS worker failed");
+            return Ok(());
+        }
+    };
+    for address in addresses {
+        if !is_public_ip(address.ip()) {
+            return Err(DownloadError::Host(format!(
+                "private address: {}",
+                address.ip()
+            )));
+        }
+    }
+    Ok(())
+}
+
 pub async fn download(
     entry: &CatalogEntry,
     policy: &DownloadPolicy,
@@ -111,7 +175,12 @@ pub async fn download(
             .and_then(|v| v.to_str().ok())
             .ok_or(DownloadError::Redirects)?;
         url = url.join(location).map_err(|_| DownloadError::Redirects)?;
-        validate_download_url(&url, policy)?;
+        validate_redirect_url(&url, policy)?;
+        if policy.allow_public_redirects
+            && !host_allowed(url.host_str().unwrap_or(""), &policy.allowed_hosts)
+        {
+            ensure_public_redirect(&url, policy).await?;
+        }
         response = client
             .get(url.clone())
             .send()

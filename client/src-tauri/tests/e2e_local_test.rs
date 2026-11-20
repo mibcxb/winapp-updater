@@ -110,6 +110,7 @@ async fn end_to_end_fixture_to_verified_download() {
     let policy = DownloadPolicy {
         allowed_hosts: vec!["127.0.0.1".into()],
         allow_loopback: true,
+        allow_public_redirects: false,
     };
     let dir = tempfile::tempdir().unwrap();
     let path = client_lib::download::download(

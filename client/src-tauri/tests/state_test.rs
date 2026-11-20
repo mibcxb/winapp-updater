@@ -24,6 +24,7 @@ fn old_settings_json_gets_proxy_defaults() {
     let loaded = load_settings(dir.path());
     assert_eq!(loaded.proxy_url, "");
     assert_eq!(loaded.api_url, "http://localhost:8000");
+    assert!(loaded.allow_hash_redirects);
 }
 
 #[test]

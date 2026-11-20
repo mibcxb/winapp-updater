@@ -11,6 +11,7 @@ export interface Settings {
   last_check_at: string | null;
   proxy_url: string;
   api_url: string;
+  allow_hash_redirects: boolean;
 }
 
 export interface LocalApp {

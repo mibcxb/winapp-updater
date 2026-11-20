@@ -318,6 +318,7 @@ pub async fn download_update(
     let policy = DownloadPolicy {
         allowed_hosts: entry.allowed_hosts.clone(),
         allow_loopback: false,
+        allow_public_redirects: settings.allow_hash_redirects && entry.download.sha256.is_some(),
     };
     let handle = app.clone();
     let state_key = entry.key.clone();
