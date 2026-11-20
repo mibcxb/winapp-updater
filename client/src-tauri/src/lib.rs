@@ -5,6 +5,7 @@ pub mod download;
 pub mod error;
 pub mod install;
 pub mod matcher;
+pub mod net;
 pub mod orchestrate;
 pub mod scan;
 pub mod state;
@@ -38,6 +39,7 @@ pub fn run() {
             commands::download_update,
             commands::install_update,
             commands::cancel_download,
+            commands::submit_site_request,
             commands::skip_version,
             commands::unskip_version,
             commands::open_url,

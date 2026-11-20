@@ -61,6 +61,7 @@ pub async fn download(
     entry: &CatalogEntry,
     policy: &DownloadPolicy,
     dir: &Path,
+    proxy_url: &str,
     cancel: &AtomicBool,
     progress: impl Fn(u64, Option<u64>),
 ) -> Result<PathBuf, DownloadError> {
@@ -72,7 +73,8 @@ pub async fn download(
     let mut url = Url::parse(raw_url).map_err(|_| DownloadError::Host("bad url".into()))?;
     validate_download_url(&url, policy)?;
 
-    let client = reqwest::Client::builder()
+    let client = crate::net::client_builder(proxy_url)
+        .map_err(DownloadError::Network)?
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())

@@ -14,6 +14,19 @@ fn default_settings_match_spec() {
 }
 
 #[test]
+fn old_settings_json_gets_proxy_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("settings.json"),
+        r#"{"schema_version":1,"catalog_url":"https://example.com/index.json","auto_check_on_start":true,"require_signature":true,"download_concurrency":2,"skip_versions":{},"opt_in_report":false,"last_check_at":null}"#,
+    )
+    .unwrap();
+    let loaded = load_settings(dir.path());
+    assert_eq!(loaded.proxy_url, "");
+    assert_eq!(loaded.api_url, "http://localhost:8000");
+}
+
+#[test]
 fn settings_roundtrip_is_atomic() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = load_settings(dir.path());

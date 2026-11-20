@@ -9,6 +9,8 @@ export interface Settings {
   skip_versions: Record<string, string[]>;
   opt_in_report: boolean;
   last_check_at: string | null;
+  proxy_url: string;
+  api_url: string;
 }
 
 export interface LocalApp {

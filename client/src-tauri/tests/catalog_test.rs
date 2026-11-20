@@ -65,7 +65,7 @@ async fn fetches_verifies_and_caches_fixture() {
     }
     let base = serve(files);
     let cache = tempfile::tempdir().unwrap();
-    let catalog = fetch_catalog(&base, &test_keyring(), cache.path())
+    let catalog = fetch_catalog(&base, &test_keyring(), cache.path(), "")
         .await
         .unwrap();
     assert!(catalog.entries.len() >= 2);
@@ -131,6 +131,7 @@ async fn retries_transient_server_errors() {
         &format!("http://127.0.0.1:{port}"),
         &test_keyring(),
         cache.path(),
+        "",
     )
     .await
     .unwrap();
@@ -151,7 +152,7 @@ async fn rejects_tampered_index() {
     );
     let base = serve(files);
     let cache = tempfile::tempdir().unwrap();
-    let err = fetch_catalog(&base, &test_keyring(), cache.path())
+    let err = fetch_catalog(&base, &test_keyring(), cache.path(), "")
         .await
         .unwrap_err();
     assert!(matches!(err, CatalogError::Signature));
@@ -183,7 +184,7 @@ async fn writes_generation_then_pointer_atomically() {
     let base = serve(fixture_files());
     let cache = tempfile::tempdir().unwrap();
     assert!(cache_timestamp(cache.path()).is_none());
-    let catalog = fetch_catalog(&base, &test_keyring(), cache.path())
+    let catalog = fetch_catalog(&base, &test_keyring(), cache.path(), "")
         .await
         .unwrap();
 
@@ -205,7 +206,7 @@ async fn writes_generation_then_pointer_atomically() {
 async fn load_cached_ignores_an_incomplete_generation() {
     let base = serve(fixture_files());
     let cache = tempfile::tempdir().unwrap();
-    let catalog = fetch_catalog(&base, &test_keyring(), cache.path())
+    let catalog = fetch_catalog(&base, &test_keyring(), cache.path(), "")
         .await
         .unwrap();
 

@@ -92,6 +92,7 @@ async fn downloads_file_with_correct_hash_and_motw() {
         &e,
         &policy(&["127.0.0.1"]),
         dir.path(),
+        "",
         &AtomicBool::new(false),
         |_, _| {},
     )
@@ -116,6 +117,7 @@ async fn rejects_hash_mismatch_and_deletes_file() {
         &e,
         &policy(&["127.0.0.1"]),
         dir.path(),
+        "",
         &AtomicBool::new(false),
         |_, _| {},
     )
@@ -175,6 +177,7 @@ async fn rejects_size_mismatch_and_deletes_part() {
         &e,
         &policy(&["127.0.0.1"]),
         dir.path(),
+        "",
         &AtomicBool::new(false),
         |_, _| {},
     )
@@ -200,6 +203,7 @@ async fn rename_failure_removes_part_file() {
         &e,
         &policy(&["127.0.0.1"]),
         dir.path(),
+        "",
         &AtomicBool::new(false),
         |_, _| {},
     )

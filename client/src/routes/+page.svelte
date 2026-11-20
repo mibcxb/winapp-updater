@@ -2,10 +2,11 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import type { Settings, UpdateReport } from "$lib/types";
+  import type { Settings, UnidentifiedItem, UpdateReport } from "$lib/types";
 
   type Progress = { received: number; total: number | null };
   type SpeedSample = { time: number; received: number };
+  type View = "main" | "settings" | "about";
 
   let report: UpdateReport | null = null;
   let busy = false;
@@ -15,8 +16,13 @@
   let speeds: Record<string, number> = {};
   let speedSamples: Record<string, SpeedSample> = {};
   let installing: Record<string, boolean> = {};
-  let settingsOpen = false;
+  let view: View = "main";
+  let notice = "";
+  let submitTarget: UnidentifiedItem | null = null;
+  let submitUrl = "";
+  let submitting = false;
   let settings: Settings | null = null;
+  let draftSettings: Settings | null = null;
   let appInfo: { name: string; version: string } | null = null;
   let catalogStatus: {
     generated_at: string | null;
@@ -204,19 +210,73 @@
     }
   }
 
-  async function save() {
+  function openSettings() {
     if (!settings) return;
+    draftSettings = structuredClone(settings);
+    view = "settings";
+  }
+
+  function backToMain() {
+    draftSettings = null;
+    view = "main";
+  }
+
+  async function save() {
+    if (!draftSettings) return;
     try {
-      await invoke("save_settings", { settings });
-      settingsOpen = false;
+      await invoke("save_settings", { settings: draftSettings });
+      settings = draftSettings;
+      draftSettings = null;
+      view = "main";
       await refresh(true);
     } catch (e) {
       error = errorText(e);
     }
   }
 
-  function closeSettings() {
-    settingsOpen = false;
+  function openSubmit(item: UnidentifiedItem) {
+    submitTarget = item;
+    submitUrl = "";
+    notice = "";
+  }
+
+  function exeName(path: string | null) {
+    if (!path) return null;
+    const parts = path.split(/[\\/]/);
+    return parts[parts.length - 1] || null;
+  }
+
+  async function submitSiteRequest() {
+    if (!submitTarget) return;
+    if (!submitUrl.trim()) {
+      error = "请填写官网地址";
+      return;
+    }
+    submitting = true;
+    error = "";
+    try {
+      const local = submitTarget.local;
+      const result = await invoke<{ request_id: string; status: string }>(
+        "submit_site_request",
+        {
+          submission: {
+            display_name: local.name,
+            publisher: local.publisher,
+            product_name: local.product_name,
+            exe_name: exeName(local.exe_path),
+            version: local.version,
+            url: submitUrl.trim(),
+          },
+        },
+      );
+      submitTarget = null;
+      submitUrl = "";
+      notice = `已提交（编号 ${result.request_id}）。后台审核通过后会出现在目录中。`;
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      submitting = false;
+    }
   }
 
   function initial(name: string) {
@@ -304,7 +364,12 @@
 
 <svelte:window
   onkeydown={(event) => {
-    if (event.key === "Escape" && settingsOpen) closeSettings();
+    if (event.key !== "Escape") return;
+    if (submitTarget) {
+      submitTarget = null;
+    } else if (view !== "main") {
+      backToMain();
+    }
   }}
 />
 
@@ -327,25 +392,29 @@
       </div>
     </div>
     <div class="top-actions">
-      <button class="btn btn-primary" onclick={() => refresh(true)} disabled={busy}>
-        {#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
-        {busy ? "检查中…" : "检查更新"}
-      </button>
-      <button
-        class="icon-btn"
-        aria-label="设置"
-        aria-expanded={settingsOpen}
-        onclick={() => (settingsOpen = true)}
-      >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-          <circle cx="12" cy="12" r="3" />
-          <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z" />
-        </svg>
-      </button>
+      {#if view === "main"}
+        <button class="btn btn-primary" onclick={() => refresh(true)} disabled={busy}>
+          {#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
+          {busy ? "检查中…" : "检查更新"}
+        </button>
+        <button
+          class="icon-btn"
+          aria-label="设置"
+          onclick={openSettings}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z" />
+          </svg>
+        </button>
+        <button class="btn btn-ghost" onclick={() => (view = "about")}>关于</button>
+      {:else}
+        <button class="btn btn-ghost" onclick={backToMain}>← 返回</button>
+      {/if}
     </div>
   </header>
 
-  {#if busy}<div class="checking-line" aria-hidden="true"></div>{/if}
+  {#if busy && view === "main"}<div class="checking-line" aria-hidden="true"></div>{/if}
 
   <div class="banner-stack" aria-live="polite">
     {#if report?.catalog_error}
@@ -377,8 +446,15 @@
         <button class="banner-close" aria-label="关闭错误" onclick={() => (error = "")}>×</button>
       </div>
     {/if}
+    {#if notice}
+      <div class="banner banner-success" role="status">
+        <span>{notice}</span>
+        <button class="banner-close" aria-label="关闭提示" onclick={() => (notice = "")}>×</button>
+      </div>
+    {/if}
   </div>
 
+  {#if view === "main"}
   {#if !report && busy}
     <section class="loading-card">
       <span class="spinner large" aria-hidden="true"></span>
@@ -561,6 +637,9 @@
                 <button class="btn btn-secondary" onclick={() => searchSite(item.local.name)}>
                   搜索官网
                 </button>
+                <button class="btn btn-ghost" onclick={() => openSubmit(item)}>
+                  提交官网
+                </button>
               </div>
             </article>
           {/each}
@@ -602,25 +681,37 @@
     </footer>
   {/if}
 
-  {#if settingsOpen && settings}
-    <div class="drawer-backdrop" role="presentation" onclick={closeSettings}>
-      <aside
-        class="drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-label="设置"
-        onclick={(event) => event.stopPropagation()}
-      >
-        <header class="drawer-head">
+  {:else if view === "settings"}
+    {#if draftSettings}
+      <section class="page-card">
+        <header class="page-head">
           <h2>设置</h2>
-          <button class="icon-btn" aria-label="关闭设置" onclick={closeSettings}>×</button>
+          <p>网络、目录和检查行为。修改后点击“保存并检查”。</p>
         </header>
-        <div class="drawer-body">
+        <div class="settings-grid">
+          <section class="settings-group">
+            <h3>网络</h3>
+            <label class="field">
+              <span>代理地址</span>
+              <input bind:value={draftSettings.proxy_url} placeholder="http://proxy:8080" />
+            </label>
+            <p class="hint">
+              留空表示直连；只支持 HTTP/HTTPS 代理，不支持 PAC 或 SOCKS。
+            </p>
+            <label class="field">
+              <span>API 地址</span>
+              <input bind:value={draftSettings.api_url} placeholder="http://localhost:8000" />
+            </label>
+            <p class="hint">
+              用于提交未识别应用的官网；非本机地址必须使用 HTTPS。
+            </p>
+          </section>
+
           <section class="settings-group">
             <h3>目录</h3>
             <label class="field">
               <span>目录地址</span>
-              <input bind:value={settings.catalog_url} spellcheck="false" />
+              <input bind:value={draftSettings.catalog_url} spellcheck="false" />
             </label>
             <p class="hint">
               当前目录：{formatDate(catalogStatus?.generated_at)}
@@ -632,26 +723,26 @@
             <h3>行为</h3>
             <label class="toggle-row">
               <span>启动时自动检查</span>
-              <input type="checkbox" bind:checked={settings.auto_check_on_start} />
+              <input type="checkbox" bind:checked={draftSettings.auto_check_on_start} />
             </label>
             <label class="toggle-row">
               <span>强制校验安装包数字签名</span>
-              <input type="checkbox" bind:checked={settings.require_signature} />
+              <input type="checkbox" bind:checked={draftSettings.require_signature} />
             </label>
             <label class="field-row">
               <span>下载并发</span>
-              <input type="number" min="1" max="4" bind:value={settings.download_concurrency} />
+              <input type="number" min="1" max="4" bind:value={draftSettings.download_concurrency} />
             </label>
             <label class="toggle-row">
               <span>匿名上报未识别应用 <span class="tag">预留</span></span>
-              <input type="checkbox" bind:checked={settings.opt_in_report} />
+              <input type="checkbox" bind:checked={draftSettings.opt_in_report} />
             </label>
           </section>
 
-          {#if Object.keys(settings.skip_versions).length}
+          {#if Object.keys(draftSettings.skip_versions).length}
             <section class="settings-group">
               <h3>已跳过版本</h3>
-              {#each Object.entries(settings.skip_versions) as [key, versions] (key)}
+              {#each Object.entries(draftSettings.skip_versions) as [key, versions] (key)}
                 <div class="skip-row">
                   <span>{appName(key)}</span>
                   <span class="muted">{versions.join("、")}</span>
@@ -660,27 +751,92 @@
               {/each}
             </section>
           {/if}
-
-          <section class="settings-group">
-            <h3>关于</h3>
-            <div class="about-grid">
-              <span>客户端</span>
-              <span>{appInfo ? `${appInfo.name} ${appInfo.version}` : "未知"}</span>
-              <span>目录</span>
-              <span>{formatDate(catalogStatus?.generated_at)}</span>
-              <span>公钥 ID</span>
-              <span>{catalogStatus?.key_id ?? "未知"}</span>
-              <span>日志</span>
-              <span>%LOCALAPPDATA%\winapp-updater\logs</span>
-            </div>
-            <button class="btn btn-secondary" onclick={openLogDir}>打开日志目录</button>
-          </section>
         </div>
-        <footer class="drawer-foot">
-          <button class="btn btn-ghost" onclick={closeSettings}>取消</button>
+        <footer class="page-foot">
+          <button class="btn btn-ghost" onclick={backToMain}>取消</button>
           <button class="btn btn-primary" onclick={save}>保存并检查</button>
         </footer>
-      </aside>
+      </section>
+    {:else}
+      <section class="loading-card">
+        <span class="spinner large" aria-hidden="true"></span>
+        <h2>正在读取设置…</h2>
+      </section>
+    {/if}
+  {:else}
+    <section class="page-card">
+      <header class="page-head">
+        <h2>关于</h2>
+        <p>版本、安全策略和运行信息。</p>
+      </header>
+      <div class="about-hero">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M12 3l7 3.5v5.2c0 4.3-3 7.7-7 9.3-4-1.6-7-5-7-9.3V6.5L12 3z" />
+            <path d="M9 12l2 2 4-4" />
+          </svg>
+        </div>
+        <div>
+          <h3>winapp-updater</h3>
+          <p>Windows 应用更新检查器</p>
+        </div>
+      </div>
+      <div class="about-grid wide">
+        <span>客户端版本</span>
+        <span>{appInfo ? `${appInfo.name} ${appInfo.version}` : "未知"}</span>
+        <span>目录版本</span>
+        <span>{formatDate(catalogStatus?.generated_at)}</span>
+        <span>目录应用数</span>
+        <span>{catalogStatus?.apps ?? "未知"}</span>
+        <span>公钥 ID</span>
+        <span>{catalogStatus?.key_id ?? "未知"}</span>
+        <span>代理</span>
+        <span>{settings?.proxy_url ? settings.proxy_url : "直连"}</span>
+        <span>API 地址</span>
+        <span>{settings?.api_url || "未配置"}</span>
+        <span>数据目录</span>
+        <span>%LOCALAPPDATA%\winapp-updater</span>
+        <span>日志目录</span>
+        <span>%LOCALAPPDATA%\winapp-updater\logs</span>
+      </div>
+      <div class="security-note">
+        <strong>安全策略</strong>
+        <p>只从目录声明的官方域名下载；校验 size、SHA-256 和 Authenticode 签名；用户提交的官网由服务端隔离解析，管理员审核通过后才会进入目录。</p>
+      </div>
+      <footer class="page-foot">
+        <button class="btn btn-secondary" onclick={openLogDir}>打开日志目录</button>
+        <button class="btn btn-ghost" onclick={() => (view = "main")}>返回</button>
+      </footer>
+    </section>
+  {/if}
+
+  {#if submitTarget}
+    <div class="drawer-backdrop" role="presentation">
+      <div class="modal" role="dialog" aria-modal="true" aria-label="提交官网">
+        <header class="drawer-head">
+          <h2>提交官网</h2>
+          <button class="icon-btn" aria-label="关闭提交" onclick={() => (submitTarget = null)}>×</button>
+        </header>
+        <div class="modal-body">
+          <p class="hint">
+            应用：<strong>{submitTarget.local.name}</strong>
+            {#if submitTarget.local.publisher} · {submitTarget.local.publisher}{/if}
+          </p>
+          <label class="field">
+            <span>官网或官方下载页 URL</span>
+            <input bind:value={submitUrl} placeholder="https://example.com/download" spellcheck="false" />
+          </label>
+          <p class="hint">
+            提交后由服务端在隔离环境静态解析，管理员审核通过后才会进入目录。请勿提交网盘、论坛或软件下载站链接。
+          </p>
+        </div>
+        <footer class="drawer-foot">
+          <button class="btn btn-ghost" onclick={() => (submitTarget = null)}>取消</button>
+          <button class="btn btn-primary" onclick={submitSiteRequest} disabled={submitting}>
+            {submitting ? "提交中…" : "提交"}
+          </button>
+        </footer>
+      </div>
     </div>
   {/if}
 </main>
@@ -756,8 +912,7 @@
   }
 
   button,
-  input,
-  select {
+  input {
     font: inherit;
   }
 
@@ -970,6 +1125,11 @@
   .banner-error {
     background: var(--danger-soft);
     color: var(--danger);
+  }
+
+  .banner-success {
+    background: var(--success-soft);
+    color: var(--success);
   }
 
   .banner-close {
@@ -1372,24 +1532,120 @@
     color: var(--muted);
   }
 
+  .page-card {
+    max-width: 880px;
+    margin: 0 auto;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+
+  .page-head {
+    padding: 22px 24px 4px;
+  }
+
+  .page-head h2 {
+    margin: 0;
+    font-size: 20px;
+  }
+
+  .page-head p {
+    margin: 7px 0 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .settings-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px 26px;
+    padding: 20px 24px 26px;
+  }
+
+  .page-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 16px 24px;
+    border-top: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+
+  .about-hero {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 8px 24px 20px;
+  }
+
+  .about-hero h3 {
+    margin: 0;
+    font-size: 18px;
+  }
+
+  .about-hero p {
+    margin: 3px 0 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .about-grid.wide {
+    grid-template-columns: 140px minmax(0, 1fr);
+    padding: 0 24px 20px;
+  }
+
+  .security-note {
+    margin: 0 24px 22px;
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface-2);
+    font-size: 13px;
+  }
+
+  .security-note strong {
+    display: block;
+    margin-bottom: 5px;
+  }
+
+  .security-note p {
+    margin: 0;
+    color: var(--muted);
+    line-height: 1.65;
+  }
+
+  .modal {
+    display: flex;
+    flex-direction: column;
+    width: min(460px, 100%);
+    max-height: 90vh;
+    margin: auto;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    animation: slide-in 0.18s ease-out;
+  }
+
+  .modal-body {
+    display: grid;
+    gap: 12px;
+    padding: 20px;
+    overflow: auto;
+  }
+
   .drawer-backdrop {
     position: fixed;
     inset: 0;
     z-index: 50;
     display: flex;
-    justify-content: flex-end;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
     background: rgba(15, 23, 42, 0.45);
-  }
-
-  .drawer {
-    display: flex;
-    flex-direction: column;
-    width: min(440px, 100%);
-    height: 100%;
-    background: var(--surface);
-    border-left: 1px solid var(--border);
-    box-shadow: var(--shadow);
-    animation: slide-in 0.18s ease-out;
   }
 
   @keyframes slide-in {
@@ -1414,13 +1670,6 @@
   .drawer-head h2 {
     margin: 0;
     font-size: 17px;
-  }
-
-  .drawer-body {
-    display: grid;
-    gap: 22px;
-    padding: 20px;
-    overflow: auto;
   }
 
   .drawer-foot {
@@ -1551,6 +1800,36 @@
       flex: 1;
     }
 
+    .settings-grid {
+      grid-template-columns: 1fr;
+      padding: 16px 16px 20px;
+    }
+
+    .page-head {
+      padding: 18px 16px 4px;
+    }
+
+    .page-foot {
+      padding: 14px 16px;
+    }
+
+    .about-hero {
+      padding: 8px 16px 16px;
+    }
+
+    .about-grid.wide {
+      grid-template-columns: 110px minmax(0, 1fr);
+      padding: 0 16px 16px;
+    }
+
+    .security-note {
+      margin: 0 16px 16px;
+    }
+
+    .drawer-backdrop {
+      padding: 10px;
+    }
+
     .app-row {
       grid-template-columns: 36px minmax(0, 1fr);
     }
@@ -1573,17 +1852,13 @@
       grid-column: 2 / -1;
       justify-self: start;
     }
-
-    .drawer {
-      width: 100%;
-    }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .spinner,
     .checking-line,
     .progress-track.indeterminate .progress-bar,
-    .drawer {
+    .modal {
       animation: none;
     }
 

@@ -16,6 +16,14 @@ pub struct Settings {
     pub skip_versions: BTreeMap<String, Vec<String>>,
     pub opt_in_report: bool,
     pub last_check_at: Option<String>,
+    #[serde(default)]
+    pub proxy_url: String,
+    #[serde(default = "default_api_url")]
+    pub api_url: String,
+}
+
+fn default_api_url() -> String {
+    "http://localhost:8000".into()
 }
 
 impl Default for Settings {
@@ -29,6 +37,8 @@ impl Default for Settings {
             skip_versions: BTreeMap::new(),
             opt_in_report: false,
             last_check_at: None,
+            proxy_url: String::new(),
+            api_url: default_api_url(),
         }
     }
 }

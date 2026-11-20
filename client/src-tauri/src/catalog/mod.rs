@@ -228,11 +228,10 @@ pub async fn fetch_catalog(
     base_url: &str,
     keyring: &[KeyEntry],
     cache_dir: &Path,
+    proxy_url: &str,
 ) -> Result<Catalog, CatalogError> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .build()
-        .map_err(|e| CatalogError::Network(e.to_string()))?;
+    let client = crate::net::build_client(proxy_url, Duration::from_secs(15))
+        .map_err(CatalogError::Network)?;
     let base = base_url.trim_end_matches('/');
     let bytes = get_bytes(&client, &format!("{base}/index.json")).await?;
     let index_value: Value = serde_json::from_slice(&bytes)?;

@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -135,6 +135,22 @@ pub struct ScanResult {
     pub filtered: usize,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SiteSubmission {
+    pub display_name: String,
+    pub url: String,
+    pub publisher: Option<String>,
+    pub product_name: Option<String>,
+    pub exe_name: Option<String>,
+    pub version: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SiteSubmissionResult {
+    pub request_id: String,
+    pub status: String,
+}
+
 #[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> Settings {
     state.settings.lock().unwrap().clone()
@@ -142,6 +158,12 @@ pub fn get_settings(state: State<'_, AppState>) -> Settings {
 
 #[tauri::command]
 pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<(), AppError> {
+    if !settings.proxy_url.trim().is_empty() {
+        crate::net::validate_proxy_url(settings.proxy_url.trim())
+            .map_err(|e| AppError::new("E_PROXY", e))?;
+    }
+    crate::net::validate_api_url(settings.api_url.trim())
+        .map_err(|e| AppError::new("E_API_URL", e))?;
     let previous = state.settings.lock().unwrap().clone();
     let catalog_url_changed = previous.catalog_url != settings.catalog_url;
     persist_settings(&state.data_dir, &settings)
@@ -207,7 +229,7 @@ pub async fn check_updates(
             .rsplit_once('/')
             .map(|(base, _)| base.to_string())
             .ok_or_else(|| AppError::new("E_CATALOG_NETWORK", "invalid catalog url"))?;
-        match catalog::fetch_catalog(&base, &keyring, &cache_dir).await {
+        match catalog::fetch_catalog(&base, &keyring, &cache_dir, &settings.proxy_url).await {
             Ok(catalog) => {
                 let _ = app.emit("catalog://updated", &catalog.index.generated_at);
                 Some(catalog)
@@ -300,16 +322,22 @@ pub async fn download_update(
     let handle = app.clone();
     let state_key = entry.key.clone();
     let event_key = key.clone();
-    let result =
-        crate::download::download(&entry, &policy, &dir, &cancel, move |received, total| {
+    let result = crate::download::download(
+        &entry,
+        &policy,
+        &dir,
+        &settings.proxy_url,
+        &cancel,
+        move |received, total| {
             let _ = handle.emit(
                 "download://progress",
                 serde_json::json!({
                     "key": state_key, "received": received, "total": total
                 }),
             );
-        })
-        .await;
+        },
+    )
+    .await;
     let path = match result {
         Ok(path) => path,
         Err(err) => {
@@ -477,6 +505,47 @@ pub fn install_update(
 pub fn cancel_download(state: State<'_, AppState>, key: String) -> Result<(), AppError> {
     state.downloads.cancel(&key);
     Ok(())
+}
+
+#[tauri::command]
+pub async fn submit_site_request(
+    state: State<'_, AppState>,
+    submission: SiteSubmission,
+) -> Result<SiteSubmissionResult, AppError> {
+    let settings = state.settings.lock().unwrap().clone();
+    let base = settings.api_url.trim().trim_end_matches('/');
+    if base.is_empty() {
+        return Err(AppError::new(
+            "E_SUBMIT_CONFIG",
+            "请先在设置中填写 API 地址",
+        ));
+    }
+    if !submission.url.trim().starts_with("https://") {
+        return Err(AppError::new("E_SUBMIT_INVALID", "官网地址必须使用 HTTPS"));
+    }
+    let client = crate::net::build_client(&settings.proxy_url, Duration::from_secs(20))
+        .map_err(|e| AppError::new("E_PROXY", e))?;
+    let response = client
+        .post(format!("{base}/api/site-requests"))
+        .json(&submission)
+        .send()
+        .await
+        .map_err(|e| AppError::new("E_SUBMIT_NETWORK", e.to_string()))?;
+    let status = response.status();
+    if status.is_success() {
+        return response
+            .json::<SiteSubmissionResult>()
+            .await
+            .map_err(|e| AppError::new("E_SUBMIT_NETWORK", e.to_string()));
+    }
+    let code = match status.as_u16() {
+        400 => "E_SUBMIT_INVALID",
+        429 => "E_SUBMIT_RATE_LIMIT",
+        503 => "E_SUBMIT_BUSY",
+        _ => "E_SUBMIT_NETWORK",
+    };
+    let message = response.text().await.unwrap_or_default();
+    Err(AppError::new(code, format!("{status}: {message}")))
 }
 
 #[tauri::command]
