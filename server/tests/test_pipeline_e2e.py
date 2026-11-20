@@ -92,7 +92,7 @@ def test_full_pipeline_publishes_verified_catalog(tmp_path):
         threshold=0.60,
         evidence_dir=tmp_path / "evidence",
     )
-    deps.head_check = lambda url, hosts: type(
+    deps.head_check = lambda url, hosts, **kw: type(
         "H",
         (),
         {
@@ -213,7 +213,7 @@ def test_override_official_site_adopts_hosts_for_unresolved_app(tmp_path):
         return url
 
     deps.validate_url = validate
-    deps.head_check = lambda url, hosts: type(
+    deps.head_check = lambda url, hosts, **kw: type(
         "H",
         (),
         {

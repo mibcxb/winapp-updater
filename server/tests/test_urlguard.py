@@ -294,6 +294,70 @@ def test_head_check_parses_content_type_and_missing_length():
     assert info.content_length is None
 
 
+def test_head_check_allows_public_cdn_redirect_when_enabled():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.headers["host"] == "example.com":
+            return httpx.Response(302, headers={"location": "https://cdn.example.net/a.exe"})
+        assert request.headers["host"] == "cdn.example.net"
+        return httpx.Response(
+            200, headers={"content-type": "application/octet-stream", "content-length": "10"}
+        )
+
+    factory = lambda: httpx.Client(transport=httpx.MockTransport(handler))
+    info = head_check(
+        "https://example.com/a.exe",
+        ["example.com"],
+        resolver=public_resolver,
+        client_factory=factory,
+        allow_public_redirects=True,
+    )
+    assert info.final_url == "https://cdn.example.net/a.exe"
+
+    with pytest.raises(UrlRejected):
+        head_check(
+            "https://example.com/a.exe",
+            ["example.com"],
+            resolver=public_resolver,
+            client_factory=factory,
+            allow_public_redirects=False,
+        )
+
+
+def test_hash_download_allows_public_cdn_redirect_when_enabled():
+    payload = b"cdn-payload"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.headers["host"] == "example.com":
+            return httpx.Response(302, headers={"location": "https://cdn.example.net/a.exe"})
+        return httpx.Response(200, content=payload)
+
+    factory = lambda: httpx.Client(transport=httpx.MockTransport(handler))
+    info = hash_download(
+        "https://example.com/a.exe",
+        ["example.com"],
+        resolver=public_resolver,
+        client_factory=factory,
+        allow_public_redirects=True,
+    )
+    assert info.sha256 == hashlib.sha256(payload).hexdigest()
+    assert info.final_url == "https://cdn.example.net/a.exe"
+
+    with pytest.raises(UrlRejected):
+        hash_download(
+            "https://example.com/a.exe",
+            ["example.com"],
+            resolver=public_resolver,
+            client_factory=factory,
+        )
+
+
+def test_validate_public_url_still_rejects_private_resolution():
+    with pytest.raises(UrlRejected):
+        from app.urlguard import validate_public_url
+
+        validate_public_url("https://cdn.example.net/a.exe", resolver=private_resolver)
+
+
 def test_hash_download_streams_and_hashes():
     payload = b"installer-bytes" * 32
 

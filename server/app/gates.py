@@ -35,6 +35,7 @@ def evaluate(
     head=head_check,
     digest=None,
     max_hash_bytes: int = DEFAULT_HASH_MAX_BYTES,
+    trust_hash: bool = False,
 ) -> GateOutcome:
     reasons: list[str] = []
     download_type = "landing"
@@ -79,7 +80,11 @@ def evaluate(
 
     if candidate.download_url:
         try:
-            info = head(candidate.download_url, official_hosts)
+            info = head(
+                candidate.download_url,
+                official_hosts,
+                allow_public_redirects=trust_hash,
+            )
         except UrlRejected as exc:
             reasons.append(f"G4 head failed: {exc}")
             return GateOutcome(True, "landing", "landing", reasons)
@@ -101,9 +106,13 @@ def evaluate(
                 candidate.download_url,
                 official_hosts,
                 max_bytes=max_hash_bytes,
+                allow_public_redirects=trust_hash,
             )
         except UrlRejected as exc:
             reasons.append(f"G4 hash failed: {exc}")
+            if trust_hash:
+                reasons.append("G4 hash-trust redirect unavailable -> landing")
+                download_type = "landing"
         else:
             sha256 = hashed.sha256
             if hashed.size > 0:

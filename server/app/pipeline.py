@@ -47,6 +47,7 @@ class Deps:
     quarantine_factory: object | None = None
     quarantine_max_bytes: int = 2 * 1024 * 1024
     quarantine_timeout_s: float = 10.0
+    trust_download_hash: bool = False
 
 
 def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> None:
@@ -137,6 +138,7 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> None
         head=deps.head_check,
         digest=deps.hash_check,
         max_hash_bytes=deps.hash_max_bytes,
+        trust_hash=deps.trust_download_hash,
     )
     status = patch["status"] if patch.get("status") else outcome.status
     app.last_run_at = utcnow()

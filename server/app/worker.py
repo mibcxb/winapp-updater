@@ -77,6 +77,7 @@ def build_deps(settings: Settings) -> Deps:
         required_hits=settings.consecutive_hits_required,
         hash_check=hash_download if settings.compute_download_hash else None,
         hash_max_bytes=settings.download_hash_max_bytes,
+        trust_download_hash=settings.trust_download_hash and settings.compute_download_hash,
         evidence_dir=Path(settings.evidence_dir),
         quarantine_max_bytes=settings.quarantine_max_bytes,
         quarantine_timeout_s=settings.quarantine_timeout_s,

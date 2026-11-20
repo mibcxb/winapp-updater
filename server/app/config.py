@@ -29,6 +29,7 @@ class Settings:
     domain_rate_limit_s: float
     compute_download_hash: bool
     download_hash_max_bytes: int
+    trust_download_hash: bool
     site_request_rate_limit: int
     site_request_max_pending: int
     quarantine_max_bytes: int
@@ -63,6 +64,8 @@ class Settings:
             download_hash_max_bytes=int(
                 os.getenv("DOWNLOAD_HASH_MAX_BYTES", str(200 * 1024 * 1024))
             ),
+            trust_download_hash=os.getenv("TRUST_DOWNLOAD_HASH", "true").lower()
+            not in ("0", "false", "no"),
             site_request_rate_limit=int(os.getenv("SITE_REQUEST_RATE_LIMIT", "5")),
             site_request_max_pending=int(os.getenv("SITE_REQUEST_MAX_PENDING", "100")),
             quarantine_max_bytes=int(os.getenv("QUARANTINE_MAX_BYTES", str(2 * 1024 * 1024))),

@@ -78,7 +78,7 @@ def _deps(
         evidence_dir=tmp_path / "evidence",
     )
     deps.validate_url = lambda url, hosts: url
-    deps.head_check = head or (lambda url, hosts: _head("application/octet-stream"))
+    deps.head_check = head or (lambda url, hosts, **kw: _head("application/octet-stream"))
     return deps
 
 
@@ -221,7 +221,7 @@ def test_g4_landing_demotes_recorded_version_on_hit_update(tmp_path):
         FakeLlm([_extract("5.0", download_url=url), _extract("5.0", download_url=url)]),
         {page.url: page},
         required_hits=1,
-        head=lambda _url, _hosts: next(heads),
+        head=lambda _url, _hosts, **kw: next(heads),
     )
 
     _run(session, deps, "demo/app")

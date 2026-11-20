@@ -85,7 +85,7 @@ def _resolve_public(
 
 
 def _validated(
-    url: str, allowed_hosts: list[str], resolver
+    url: str, allowed_hosts: list[str] | None, resolver
 ) -> tuple[SplitResult, str, int | None, list]:
     try:
         parts = urlsplit(url)
@@ -107,7 +107,7 @@ def _validated(
         pass
     else:
         raise UrlRejected("ip literal not allowed")
-    if not host_allowed(host, allowed_hosts):
+    if allowed_hosts is not None and not host_allowed(host, allowed_hosts):
         raise UrlRejected(f"host not allowed: {host}")
     addresses = _resolve_public(host, port, resolver)
     return parts, host, port, addresses
@@ -115,6 +115,12 @@ def _validated(
 
 def validate_url(url: str, allowed_hosts: list[str], resolver=socket.getaddrinfo) -> str:
     _validated(url, allowed_hosts, resolver)
+    return url
+
+
+def validate_public_url(url: str, resolver=socket.getaddrinfo) -> str:
+    """Validate an untrusted CDN hop without pinning a specific host."""
+    _validated(url, None, resolver)
     return url
 
 
@@ -153,13 +159,15 @@ def head_check(
     allowed_hosts: list[str],
     resolver=socket.getaddrinfo,
     client_factory=httpx.Client,
+    allow_public_redirects: bool = False,
 ) -> HeadInfo:
     current = url
+    permitted = list(allowed_hosts)
     client = client_factory()
     redirects = 0
     try:
         while True:
-            pinned, headers, extensions = pin_url(current, allowed_hosts, resolver)
+            pinned, headers, extensions = pin_url(current, permitted, resolver)
             headers = {**headers, "accept-encoding": "identity"}
             try:
                 resp = client.request(
@@ -182,7 +190,14 @@ def head_check(
                     next_url = str(httpx.URL(current).join(location))
                 except httpx.InvalidURL as exc:
                     raise UrlRejected(f"invalid redirect: {location}") from exc
-                current = validate_url(next_url, allowed_hosts, resolver)
+                if allow_public_redirects:
+                    next_url = validate_public_url(next_url, resolver)
+                    next_host = urlsplit(next_url).hostname or ""
+                    if next_host and next_host not in permitted:
+                        permitted.append(next_host)
+                else:
+                    next_url = validate_url(next_url, allowed_hosts, resolver)
+                current = next_url
                 redirects += 1
                 continue
             if resp.status_code != 200:
@@ -209,14 +224,16 @@ def hash_download(
     max_bytes: int = DEFAULT_HASH_MAX_BYTES,
     resolver=socket.getaddrinfo,
     client_factory=httpx.Client,
+    allow_public_redirects: bool = False,
 ) -> HashInfo:
     """Stream a file through the URL guard and return its SHA-256 and size."""
     current = url
+    permitted = list(allowed_hosts)
     redirects = 0
     client = client_factory()
     try:
         while True:
-            pinned, headers, extensions = pin_url(current, allowed_hosts, resolver)
+            pinned, headers, extensions = pin_url(current, permitted, resolver)
             headers = {**headers, "accept-encoding": "identity"}
             with client.stream(
                 "GET",
@@ -236,7 +253,14 @@ def hash_download(
                         next_url = str(httpx.URL(current).join(location))
                     except httpx.InvalidURL as exc:
                         raise UrlRejected(f"invalid redirect: {location}") from exc
-                    current = validate_url(next_url, allowed_hosts, resolver)
+                    if allow_public_redirects:
+                        next_url = validate_public_url(next_url, resolver)
+                        next_host = urlsplit(next_url).hostname or ""
+                        if next_host and next_host not in permitted:
+                            permitted.append(next_host)
+                    else:
+                        next_url = validate_url(next_url, allowed_hosts, resolver)
+                    current = next_url
                     redirects += 1
                     continue
                 if resp.status_code != 200:
