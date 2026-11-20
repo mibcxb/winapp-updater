@@ -9,7 +9,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.db import init_db
 from app.main import create_app
-from app.models import AppRow, JobRow, SiteRequestRow
+from app.models import AppRow, JobRow, ReleaseRow, SiteRequestRow
 
 
 def _demo_engine():
@@ -87,6 +87,38 @@ def test_refresh_enqueues_job(client):
     resp = client.post("/api/apps/demo/app/refresh", headers={"X-Admin-Token": "secret"})
     assert resp.status_code == 200
     assert resp.json()["job_id"]
+
+
+def test_hash_endpoint_rejects_missing_release(client):
+    resp = client.post("/api/apps/demo/app/hash", headers={"X-Admin-Token": "secret"})
+    assert resp.status_code == 409
+
+
+def test_hash_endpoint_enqueues_backfill(client_with_engine):
+    client, engine = client_with_engine
+    with Session(engine) as s:
+        s.add(
+            ReleaseRow(
+                key="demo/app",
+                version="2.0",
+                download={
+                    "type": "direct",
+                    "url": "https://demo.com/a.exe",
+                    "sha256": None,
+                },
+                source_url="https://demo.com/",
+                confidence=0.9,
+                consecutive_hits=2,
+                published=True,
+            )
+        )
+        s.commit()
+
+    resp = client.post("/api/apps/demo/app/hash", headers={"X-Admin-Token": "secret"})
+    assert resp.status_code == 200
+    assert resp.json()["job_id"]
+    jobs = client.get("/api/jobs?key=demo/app", headers={"X-Admin-Token": "secret"}).json()["items"]
+    assert jobs[0]["type"] == "hash_release"
 
 
 def test_override_roundtrip(client):

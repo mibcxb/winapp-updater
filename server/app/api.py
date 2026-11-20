@@ -403,6 +403,26 @@ def build_router(get_session, get_settings) -> APIRouter:
             raise HTTPException(409, "job already queued")
         return {"job_id": job_id}
 
+    @router.post("/apps/{key:path}/hash", dependencies=[Depends(auth)])
+    def backfill_hash(key: str, session: Session = Depends(session_dep)):
+        if session.get(AppRow, key) is None:
+            raise HTTPException(404, "not found")
+        release = session.scalar(
+            select(ReleaseRow)
+            .where(ReleaseRow.key == key, ReleaseRow.published.is_(True))
+            .order_by(ReleaseRow.id.desc())
+            .limit(1)
+        )
+        if release is None:
+            raise HTTPException(409, "no published release")
+        download = release.download or {}
+        if download.get("type") != "direct" or not download.get("url") or download.get("sha256"):
+            raise HTTPException(409, "release already has a hash or is not direct")
+        job_id = enqueue(session, "hash_release", key)
+        if job_id is None:
+            raise HTTPException(409, "hash job already queued")
+        return {"job_id": job_id}
+
     @router.put("/apps/{key:path}/override", dependencies=[Depends(auth)])
     def put_override(key: str, body: OverrideBody, session: Session = Depends(session_dep)):
         app = session.get(AppRow, key)

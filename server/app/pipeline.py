@@ -166,6 +166,38 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> None
         logger.info("catalog.published", catalog_version=version, app_key=app.key)
 
 
+def _backfill_hash(session: Session, app: AppRow, deps: Deps) -> None:
+    release = session.scalar(
+        select(ReleaseRow)
+        .where(ReleaseRow.key == app.key, ReleaseRow.published.is_(True))
+        .order_by(ReleaseRow.id.desc())
+        .limit(1)
+    )
+    if release is None or deps.hash_check is None:
+        return
+    download = dict(release.download or {})
+    url = download.get("url")
+    if download.get("type") != "direct" or not url or download.get("sha256"):
+        return
+    try:
+        deps.validate_url(url, app.official_hosts or [])
+        info = deps.hash_check(
+            url,
+            app.official_hosts or [],
+            allow_public_redirects=deps.trust_download_hash,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("hash_release.failed", app_key=app.key, error=str(exc))
+        return
+    download["sha256"] = info.sha256
+    if getattr(info, "size", 0) > 0:
+        download["size"] = info.size
+    release.download = download
+    session.commit()
+    version = publish_catalog(session, deps.signing_key, deps.key_id, deps.storage)
+    logger.info("hash_release.published", app_key=app.key, catalog_version=version)
+
+
 def _parse_site_request(session: Session, job_id: int, request_id: str, deps: Deps) -> None:
     row = session.get(SiteRequestRow, request_id)
     if row is None or row.status not in ("pending", "failed"):
@@ -233,6 +265,10 @@ def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
             app = session.get(AppRow, job.key)
             if app is not None:
                 _refresh_app(session, app, deps, job.id)
+        elif job.type == "hash_release":
+            app = session.get(AppRow, job.key)
+            if app is not None:
+                _backfill_hash(session, app, deps)
         elif job.type == "parse_site_request":
             request_id = job.key.removeprefix("site-request/")
             _parse_site_request(session, job.id, request_id, deps)

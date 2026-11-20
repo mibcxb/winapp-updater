@@ -210,6 +210,46 @@ def test_stale_app_with_published_release_stays_in_catalog(tmp_path):
     assert entries["demo/app"]["status"] == "stale"
 
 
+def test_hash_release_backfills_missing_hash_and_publishes(tmp_path):
+    from app.extract import Candidate
+    from app.releases import upsert_release
+
+    session = _session()
+    _app(session, "demo/app", status="active")
+    release = upsert_release(
+        session,
+        "demo/app",
+        Candidate(
+            version="2.0",
+            release_date=None,
+            download_url="https://demo.com/a.exe",
+            arch="x64",
+            kind="exe",
+            size=100,
+            confidence=0.9,
+            source_url="https://demo.com/",
+            evidence_quote="2.0",
+        ),
+    )
+    release.published = True
+    session.commit()
+
+    deps = _deps(tmp_path, FakeLlm([]), {}, required_hits=1)
+    deps.hash_check = lambda url, hosts, **kw: SimpleNamespace(sha256="c" * 64, size=1234)
+    deps.trust_download_hash = True
+
+    job_id = enqueue(session, "hash_release", "demo/app")
+    handle_job(session, session.get(JobRow, job_id), deps)
+
+    session.expire_all()
+    release = session.query(ReleaseRow).one()
+    assert release.download["sha256"] == "c" * 64
+    assert release.download["size"] == 1234
+    entries = _catalog_entries(tmp_path)
+    assert entries["demo/app"]["download"]["sha256"] == "c" * 64
+    assert entries["demo/app"]["download"]["size"] == 1234
+
+
 def test_g4_landing_demotes_recorded_version_on_hit_update(tmp_path):
     session = _session()
     _app(session, "demo/app", status="active")
