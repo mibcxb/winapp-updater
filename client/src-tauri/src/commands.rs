@@ -83,6 +83,16 @@ fn verify_downloaded_file(path: &Path, entry: &CatalogEntry) -> Result<(), AppEr
     Ok(())
 }
 
+fn signature_message(status: SignatureStatus) -> &'static str {
+    match status {
+        SignatureStatus::NotSigned => {
+            "安装包没有数字签名。部分官方安装包（如 7-Zip）本身未签名；可在设置中关闭“强制校验安装包数字签名”，或打开官网手动安装。"
+        }
+        SignatureStatus::Invalid => "安装包数字签名无效，文件已删除。",
+        SignatureStatus::Valid => "",
+    }
+}
+
 pub struct AppState {
     pub data_dir: PathBuf,
     pub settings: Mutex<Settings>,
@@ -320,9 +330,14 @@ pub async fn download_update(
         allow_loopback: false,
         allow_public_redirects: settings.allow_hash_redirects && entry.download.sha256.is_some(),
     };
+    let requires_signature = settings.require_signature || entry.download.signature_required;
     let handle = app.clone();
     let state_key = entry.key.clone();
     let event_key = key.clone();
+    let _ = app.emit(
+        "download://state",
+        serde_json::json!({ "key": event_key, "state": "downloading" }),
+    );
     let result = crate::download::download(
         &entry,
         &policy,
@@ -355,7 +370,11 @@ pub async fn download_update(
             return Err(AppError::new(code, message));
         }
     };
-    if settings.require_signature || entry.download.signature_required {
+    if requires_signature {
+        let _ = app.emit(
+            "download://state",
+            serde_json::json!({ "key": key, "state": "verifying" }),
+        );
         match verify_signature(&path) {
             Ok(info) if info.status == SignatureStatus::Valid => {
                 if !signed_by_expected(&info, &entry.match_info.signer_subjects) {
@@ -366,7 +385,7 @@ pub async fn download_update(
                     );
                     return Err(AppError::new(
                         "E_DOWNLOAD_SIGNATURE",
-                        "signer subject does not match the catalog",
+                        "数字签名证书主体与目录声明不一致，文件已删除。",
                     ));
                 }
             }
@@ -378,7 +397,7 @@ pub async fn download_update(
                 );
                 return Err(AppError::new(
                     "E_DOWNLOAD_SIGNATURE",
-                    format!("{:?}", info.status),
+                    signature_message(info.status),
                 ));
             }
             Err(err) => {
@@ -387,7 +406,10 @@ pub async fn download_update(
                     "download://state",
                     serde_json::json!({ "key": key, "state": "failed" }),
                 );
-                return Err(AppError::new("E_DOWNLOAD_SIGNATURE", err.to_string()));
+                return Err(AppError::new(
+                    "E_DOWNLOAD_SIGNATURE",
+                    format!("无法校验数字签名：{err}"),
+                ));
             }
         }
     }
@@ -457,7 +479,7 @@ pub fn install_update(
                             let _ = std::fs::remove_file(&file);
                             return Err(AppError::new(
                                 "E_DOWNLOAD_SIGNATURE",
-                                "signer subject does not match the catalog",
+                                "数字签名证书主体与目录声明不一致，文件已删除。",
                             ));
                         }
                     }
@@ -465,12 +487,15 @@ pub fn install_update(
                         let _ = std::fs::remove_file(&file);
                         return Err(AppError::new(
                             "E_DOWNLOAD_SIGNATURE",
-                            format!("{:?}", info.status),
+                            signature_message(info.status),
                         ));
                     }
                     Err(err) => {
                         let _ = std::fs::remove_file(&file);
-                        return Err(AppError::new("E_DOWNLOAD_SIGNATURE", err.to_string()));
+                        return Err(AppError::new(
+                            "E_DOWNLOAD_SIGNATURE",
+                            format!("无法校验数字签名：{err}"),
+                        ));
                     }
                 }
             }

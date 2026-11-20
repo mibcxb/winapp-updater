@@ -13,6 +13,7 @@
   let error = "";
   let warning = "";
   let progress: Record<string, Progress> = {};
+  let downloadStates: Record<string, string> = {};
   let speeds: Record<string, number> = {};
   let speedSamples: Record<string, SpeedSample> = {};
   let installing: Record<string, boolean> = {};
@@ -66,6 +67,7 @@
       (event) => {
         const { key, received, total } = event.payload;
         progress = { ...progress, [key]: { received, total } };
+        downloadStates = { ...downloadStates, [key]: "downloading" };
 
         const now = performance.now();
         const previous = speedSamples[key];
@@ -91,6 +93,11 @@
         const nextSamples = { ...speedSamples };
         delete nextSamples[key];
         speedSamples = nextSamples;
+        const nextStates = { ...downloadStates };
+        delete nextStates[key];
+        downloadStates = nextStates;
+      } else {
+        downloadStates = { ...downloadStates, [key]: state };
       }
     });
 
@@ -541,8 +548,14 @@
                 {/if}
               </div>
               <div class="app-actions">
-                {#if progress[item.key]}
-                  <button class="btn btn-ghost" onclick={() => cancelDownload(item.key)}>取消</button>
+                {#if downloadStates[item.key] === "verifying"}
+                  <span class="installing"><span class="spinner" aria-hidden="true"></span>校验中…</span>
+                {:else if downloadStates[item.key] === "downloading" || progress[item.key]}
+                  {#if progress[item.key]}
+                    <button class="btn btn-ghost" onclick={() => cancelDownload(item.key)}>取消</button>
+                  {:else}
+                    <span class="installing"><span class="spinner" aria-hidden="true"></span>准备下载…</span>
+                  {/if}
                 {:else if installing[item.key]}
                   <span class="installing"><span class="spinner" aria-hidden="true"></span>安装中…</span>
                 {:else if item.download_url}

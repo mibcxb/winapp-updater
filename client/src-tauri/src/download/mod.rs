@@ -5,7 +5,7 @@ use std::io::Write;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
@@ -203,6 +203,8 @@ pub async fn download(
     let mut file = std::fs::File::create(&part_path)?;
     let mut hasher = Sha256::new();
     let mut received: u64 = 0;
+    let mut last_progress = Instant::now();
+    progress(0, total);
     let mut stream = response.bytes_stream();
     while let Some(chunk) = stream.next().await {
         if cancel.load(Ordering::Relaxed) {
@@ -212,8 +214,12 @@ pub async fn download(
         hasher.update(&chunk);
         file.write_all(&chunk)?;
         received += chunk.len() as u64;
-        progress(received, total);
+        if last_progress.elapsed() >= Duration::from_millis(100) || Some(received) == total {
+            progress(received, total);
+            last_progress = Instant::now();
+        }
     }
+    progress(received, total);
     file.sync_all()?;
     drop(file);
 
