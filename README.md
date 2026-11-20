@@ -4,6 +4,7 @@ Windows 应用更新检查器：扫描本机已安装的第三方应用，通过
 
 - 详细设计：[`docs/详细设计说明书.md`](docs/详细设计说明书.md)
 - 设计决策记录：[`docs/superpowers/specs/2026-11-18-winapp-updater-design.md`](docs/superpowers/specs/2026-11-18-winapp-updater-design.md)
+- 代理与官网提交补充设计：[`docs/superpowers/specs/2026-11-20-proxy-and-site-submissions-design.md`](docs/superpowers/specs/2026-11-20-proxy-and-site-submissions-design.md)
 - 运维：[`docs/运维手册.md`](docs/运维手册.md) · [`docs/发布检查表.md`](docs/发布检查表.md)
 - 验收：[`docs/验收清单.md`](docs/验收清单.md) · [`docs/验收记录.md`](docs/验收记录.md)
 - 实现计划：
