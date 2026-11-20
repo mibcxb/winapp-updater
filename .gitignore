@@ -46,3 +46,6 @@ keys/
 
 # --- local codegraph index ---
 .codegraph/
+
+# --- local sqlite database ---
+server/dev.db
