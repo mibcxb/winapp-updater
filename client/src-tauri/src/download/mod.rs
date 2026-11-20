@@ -39,6 +39,21 @@ impl Drop for PartFile<'_> {
     }
 }
 
+fn filename_with_kind(mut name: String, kind: Option<&str>) -> String {
+    let Some(kind) = kind.filter(|kind| matches!(*kind, "exe" | "msi")) else {
+        return name;
+    };
+    let lower = name.to_ascii_lowercase();
+    if lower.ends_with(&format!(".{kind}")) || lower.ends_with(".exe") || lower.ends_with(".msi") {
+        return name;
+    }
+    let suffix = format!(".{kind}");
+    let keep = 120usize.saturating_sub(suffix.len());
+    name = name.chars().take(keep).collect();
+    name.push_str(&suffix);
+    name
+}
+
 pub fn mark_of_the_web(path: &Path) -> std::io::Result<()> {
     let ads = format!("{}:Zone.Identifier", path.display());
     std::fs::write(ads, "[ZoneTransfer]\r\nZoneId=3\r\n")
@@ -112,8 +127,9 @@ pub async fn download(
 
     let total = response.content_length().or(entry.download.size);
     std::fs::create_dir_all(dir)?;
-    let final_path = dir.join(safe_filename(&url));
-    let part_path = dir.join(format!("{}.part", safe_filename(&url)));
+    let filename = filename_with_kind(safe_filename(&url), entry.download.file_kind.as_deref());
+    let final_path = dir.join(&filename);
+    let part_path = dir.join(format!("{filename}.part"));
     let mut part_file = PartFile::new(&part_path);
     let mut file = std::fs::File::create(&part_path)?;
     let mut hasher = Sha256::new();

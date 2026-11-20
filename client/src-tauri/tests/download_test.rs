@@ -104,6 +104,29 @@ async fn downloads_file_with_correct_hash_and_motw() {
 }
 
 #[tokio::test]
+async fn appends_kind_extension_when_url_has_none() {
+    let payload = b"hello-demo".to_vec();
+    let base = serve_once(payload.clone(), None);
+    let dir = tempfile::tempdir().unwrap();
+    let e = entry(
+        &format!("{base}/download/abc123"),
+        Some(payload.len() as u64),
+        None,
+    );
+    let path = client_lib::download::download(
+        &e,
+        &policy(&["127.0.0.1"]),
+        dir.path(),
+        "",
+        &AtomicBool::new(false),
+        |_, _| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(path.extension().and_then(|ext| ext.to_str()), Some("exe"));
+}
+
+#[tokio::test]
 async fn rejects_hash_mismatch_and_deletes_file() {
     let payload = b"hello-demo".to_vec();
     let base = serve_once(payload.clone(), None);

@@ -45,7 +45,7 @@ pub enum CatalogError {
 pub enum DownloadError {
     #[error("network error: {0}")]
     Network(String),
-    #[error("host not allowed: {0}")]
+    #[error("下载地址被阻止（域名未授权或跳转越界）：{0}")]
     Host(String),
     #[error("too many redirects")]
     Redirects,

@@ -346,7 +346,12 @@ pub async fn download_update(
                 "download://state",
                 serde_json::json!({ "key": event_key, "state": "failed" }),
             );
-            return Err(AppError::new(code, err.to_string()));
+            let message = if code == "E_DOWNLOAD_HOST" {
+                format!("{err}。请打开官网手动下载，或联系维护者补充官方 CDN 域名。")
+            } else {
+                err.to_string()
+            };
+            return Err(AppError::new(code, message));
         }
     };
     if settings.require_signature || entry.download.signature_required {
