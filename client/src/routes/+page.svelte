@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import type { Settings, UnidentifiedItem, UpdateReport } from "$lib/types";
+  import type { Settings, UnidentifiedItem, UpdateReport, UpdatableItem } from "$lib/types";
 
   type Progress = { received: number; total: number | null };
   type SpeedSample = { time: number; received: number };
@@ -17,6 +17,7 @@
   let speeds: Record<string, number> = {};
   let speedSamples: Record<string, SpeedSample> = {};
   let installing: Record<string, boolean> = {};
+  let downloadedKeys: Record<string, boolean> = {};
   let view: View = "main";
   let notice = "";
   let submitTarget: UnidentifiedItem | null = null;
@@ -83,6 +84,9 @@
 
     await listen<{ key: string; state: string }>("download://state", (event) => {
       const { key, state } = event.payload;
+      if (state === "downloaded") {
+        downloadedKeys = { ...downloadedKeys, [key]: true };
+      }
       if (state === "downloaded" || state === "failed") {
         const nextProgress = { ...progress };
         delete nextProgress[key];
@@ -160,10 +164,10 @@
     }
   }
 
-  async function install(key: string) {
+  async function install(key: string, portable: boolean) {
     installing = { ...installing, [key]: true };
     try {
-      await invoke("install_update", { key });
+      await invoke("install_update", { key, portable });
       return true;
     } catch (e) {
       error = errorText(e);
@@ -174,10 +178,18 @@
     }
   }
 
-  async function downloadAndInstall(key: string) {
-    if (await download(key)) {
-      await install(key);
+  async function downloadAndInstall(item: UpdatableItem) {
+    if (item.portable) {
+      await download(item.key);
+      return;
     }
+    if (await download(item.key)) {
+      await install(item.key, false);
+    }
+  }
+
+  function openDownloadDir(key: string) {
+    invoke("open_download_dir", { key }).catch((e) => (error = errorText(e)));
   }
 
   function cancelDownload(key: string) {
@@ -497,7 +509,7 @@
             <span>目录中没有可用于当前应用的更新。</span>
           </div>
         {:else}
-          {#each report.updatable as item (item.key)}
+          {#each report.updatable as item (item.instance_id)}
             <article class="app-row">
               <div class="app-avatar" style={`--hue: ${avatarHue(item.key)}`} aria-hidden="true">
                 {initial(item.display_name)}
@@ -513,6 +525,9 @@
                   </span>
                   {#if item.arch}<span class="tag">{item.arch}</span>{/if}
                   {#if item.size}<span class="tag">{formatBytes(item.size)}</span>{/if}
+                  {#if item.portable}
+                    <span class="tag">便携版</span>
+                  {/if}
                   {#if item.download_type === "direct" && !item.signature_required}
                     <span
                       class="tag warn"
@@ -527,6 +542,10 @@
                   {#if sourceHost(item.official_site)}
                     <span class="dot">·</span>
                     <span>{sourceHost(item.official_site)}</span>
+                  {/if}
+                  {#if item.install_path}
+                    <span class="dot">·</span>
+                    <span class="app-path" title={item.install_path}>{item.install_path}</span>
                   {/if}
                 </div>
                 <div class="version-line">
@@ -566,10 +585,43 @@
                   {/if}
                 {:else if installing[item.key]}
                   <span class="installing"><span class="spinner" aria-hidden="true"></span>安装中…</span>
+                {:else if item.portable}
+                  {#if item.download_url}
+                    <button class="btn btn-primary" onclick={() => download(item.key)}>
+                      下载安装包
+                    </button>
+                    {#if downloadedKeys[item.key]}
+                      <button class="btn btn-secondary" onclick={() => openDownloadDir(item.key)}>
+                        打开下载目录
+                      </button>
+                    {:else}
+                      <button
+                        class="btn btn-secondary"
+                        onclick={() => openSite(item.download_page || item.official_site)}
+                      >
+                        官网
+                      </button>
+                    {/if}
+                  {:else}
+                    <button
+                      class="btn btn-primary"
+                      onclick={() => openSite(item.download_page || item.official_site)}
+                    >
+                      打开下载页
+                    </button>
+                  {/if}
+                  {#if item.latest_version}
+                    <button
+                      class="btn btn-ghost"
+                      onclick={() => skipVersion(item.key, item.latest_version)}
+                    >
+                      跳过
+                    </button>
+                  {/if}
                 {:else if item.download_url}
                   <button
                     class="btn btn-primary"
-                    onclick={() => downloadAndInstall(item.key)}
+                    onclick={() => downloadAndInstall(item)}
                     disabled={installing[item.key]}
                   >
                     下载并安装
@@ -614,10 +666,18 @@
           <span class="chevron" aria-hidden="true">›</span>
         </summary>
         <div class="group-body">
-          {#each report.up_to_date as item (item.key)}
+          {#each report.up_to_date as item (item.instance_id)}
             <div class="compact-row">
               <span class="status-dot" aria-hidden="true"></span>
-              <span class="compact-name">{item.display_name}</span>
+              <span class="compact-name">
+                <span>
+                  {item.display_name}
+                  {#if item.portable}<span class="tag">便携版</span>{/if}
+                </span>
+                {#if item.install_path}
+                  <span class="compact-path" title={item.install_path}>{item.install_path}</span>
+                {/if}
+              </span>
               <span class="compact-version">{item.local_version ?? "未知"}</span>
               <button class="link-btn" onclick={() => openSite(item.official_site)}>官网</button>
             </div>
@@ -644,7 +704,12 @@
                 {initial(item.local.name)}
               </div>
               <div class="app-body">
-                <div class="app-title"><strong>{item.local.name}</strong></div>
+                <div class="app-title">
+                  <strong>{item.local.name}</strong>
+                  {#if item.local.source === "shortcut"}
+                    <span class="tag">便携版</span>
+                  {/if}
+                </div>
                 <div class="app-meta">
                   <span>{item.local.version ?? "未知版本"}</span>
                   {#if item.local.publisher}
@@ -652,6 +717,11 @@
                     <span>{item.local.publisher}</span>
                   {/if}
                 </div>
+                {#if item.local.install_path}
+                  <div class="app-path-line" title={item.local.install_path}>
+                    {item.local.install_path}
+                  </div>
+                {/if}
                 <div class="reason">{item.reason}</div>
               </div>
               <div class="app-actions">
@@ -676,9 +746,17 @@
           <span class="chevron" aria-hidden="true">›</span>
         </summary>
         <div class="group-body">
-          {#each report.skipped as item (item.key)}
+          {#each report.skipped as item (item.instance_id)}
             <div class="compact-row">
-              <span class="compact-name">{item.display_name}</span>
+              <span class="compact-name">
+                <span>
+                  {item.display_name}
+                  {#if item.portable}<span class="tag">便携版</span>{/if}
+                </span>
+                {#if item.install_path}
+                  <span class="compact-path" title={item.install_path}>{item.install_path}</span>
+                {/if}
+              </span>
               <span class="compact-version">
                 {item.local_version ?? "未知"} → {item.latest_version ?? "未知"}
               </span>
@@ -1361,6 +1439,36 @@
     margin-top: 3px;
     color: var(--muted);
     font-size: 12px;
+  }
+
+  .app-path,
+  .compact-path,
+  .app-path-line {
+    color: var(--muted);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .app-path {
+    max-width: 28ch;
+  }
+
+  .compact-name {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow: hidden;
+  }
+
+  .compact-path {
+    max-width: 100%;
+  }
+
+  .app-path-line {
+    margin-top: 2px;
+    max-width: 100%;
   }
 
   .version-line {
