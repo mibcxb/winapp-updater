@@ -311,6 +311,10 @@ pub async fn check_updates(
 ) -> Result<UpdateReport, AppError> {
     let settings = state.settings.lock().unwrap().clone();
     let mut catalog_error = None;
+    let catalog_configured = !settings.catalog_url.trim().is_empty();
+    if !catalog_configured {
+        catalog_error = Some("请先在设置中填写目录地址".into());
+    }
     let cache_dir = state.data_dir.join("catalog");
     let cache_is_fresh = catalog::cache_timestamp(&cache_dir)
         .and_then(|time| time.elapsed().ok())
@@ -318,7 +322,8 @@ pub async fn check_updates(
         .unwrap_or(false);
     let keyring = catalog::keyring();
     let cached = catalog::load_cached(&cache_dir, &keyring).ok();
-    let should_fetch = force_catalog_refresh || !cache_is_fresh || cached.is_none();
+    let should_fetch =
+        catalog_configured && (force_catalog_refresh || !cache_is_fresh || cached.is_none());
     let refreshed = if should_fetch {
         let base = settings
             .catalog_url

@@ -12,7 +12,10 @@ use crate::error::CatalogError;
 use crate::types::{Catalog, CatalogEntry, CatalogIndex, CatalogShard, KeyEntry};
 pub use verify::verify_signed;
 
+#[cfg(debug_assertions)]
 const BUILTIN_KEYRING: &str = include_str!("../../keys.dev.json");
+#[cfg(not(debug_assertions))]
+const BUILTIN_KEYRING: &str = include_str!("../../keys.prod.json");
 const CURRENT_POINTER: &str = "current";
 const GENERATIONS_DIR: &str = "generations";
 const KEEP_GENERATIONS: usize = 2;

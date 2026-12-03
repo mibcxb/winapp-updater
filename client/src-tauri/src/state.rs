@@ -32,11 +32,19 @@ fn default_true() -> bool {
     true
 }
 
+#[cfg(debug_assertions)]
+const DEFAULT_CATALOG_URL: &str = "http://127.0.0.1:18081/index.json";
+#[cfg(not(debug_assertions))]
+const DEFAULT_CATALOG_URL: &str = match option_env!("WINAPP_CATALOG_URL") {
+    Some(url) => url,
+    None => "",
+};
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
             schema_version: 1,
-            catalog_url: "https://example.com/winapp-updater/current/index.json".into(),
+            catalog_url: DEFAULT_CATALOG_URL.into(),
             auto_check_on_start: true,
             require_signature: true,
             download_concurrency: 2,

@@ -16,7 +16,16 @@ jobs:
           node-version: "22"
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
+      - name: Write production catalog keyring
+        shell: bash
+        env:
+          CATALOG_KEYRING_JSON: ${{ secrets.CATALOG_KEYRING_JSON }}
+        run: |
+          mkdir -p src-tauri
+          printf '%s' "$CATALOG_KEYRING_JSON" > src-tauri/keys.prod.json
       - run: npm run tauri build
+        env:
+          WINAPP_CATALOG_URL: ${{ vars.CATALOG_URL }}
       - uses: actions/upload-artifact@v4
         with:
           name: winapp-updater-nsis
