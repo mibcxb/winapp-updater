@@ -203,6 +203,10 @@ def _validate_override_patch(app: AppRow, patch: dict) -> None:
             _bad_override("download must be an object")
         if "type" in download and download["type"] not in DOWNLOAD_TYPES:
             _bad_override("download.type must be direct or landing")
+        if "signature_required" in download and not isinstance(
+            download["signature_required"], bool
+        ):
+            _bad_override("download.signature_required must be a boolean")
         if "url" in download:
             _validate_override_url(download["url"], "download.url", app)
 

@@ -135,6 +135,21 @@ def test_override_roundtrip(client):
     assert client.delete("/api/apps/demo/app/override", headers=h).status_code == 200
 
 
+def test_override_can_mark_download_unsigned(client):
+    h = {"X-Admin-Token": "secret"}
+    resp = client.put(
+        "/api/apps/demo/app/override",
+        headers=h,
+        json={
+            "patch": {"download": {"signature_required": False}},
+            "note": "official installer is unsigned",
+        },
+    )
+    assert resp.status_code == 200
+    detail = client.get("/api/apps/demo/app", headers=h).json()
+    assert detail["override"]["patch"]["download"]["signature_required"] is False
+
+
 def test_override_can_adopt_site_for_unresolved_app(client):
     h = {"X-Admin-Token": "secret"}
     resp = client.put(
@@ -190,6 +205,7 @@ def test_override_validation_for_unresolved_app(client, patch):
         ({"status": "bogus"}, "manual"),
         ({"download": "landing"}, "manual"),
         ({"download": {"type": "unavailable"}}, "manual"),
+        ({"download": {"signature_required": "false"}}, "manual"),
         ({"match": "oops"}, "manual"),
         ({"latest": "oops", "latest_version": "9.9"}, "manual"),
     ],
