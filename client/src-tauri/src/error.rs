@@ -99,6 +99,35 @@ impl InstallError {
 }
 
 #[derive(Debug, thiserror::Error)]
+pub enum UninstallError {
+    #[error("找不到卸载命令或应用实例，请重新扫描。")]
+    Missing,
+    #[error("已阻止不安全的卸载路径：{0}")]
+    Unsafe(String),
+    #[error("启动卸载程序失败：{0}")]
+    Launch(String),
+    #[error("已取消管理员授权，应用未卸载。")]
+    UacCancelled,
+    #[error("卸载程序退出码 {0}")]
+    Exit(i32),
+    #[error("卸载失败：{0}")]
+    Io(String),
+}
+
+impl UninstallError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            UninstallError::Missing => "E_UNINSTALL_MISSING",
+            UninstallError::Unsafe(_) => "E_UNINSTALL_UNSAFE",
+            UninstallError::Launch(_) => "E_UNINSTALL_LAUNCH",
+            UninstallError::UacCancelled => "E_UNINSTALL_UAC_CANCELLED",
+            UninstallError::Exit(_) => "E_UNINSTALL_EXIT",
+            UninstallError::Io(_) => "E_UNINSTALL_IO",
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
 pub enum VerifyError {
     #[error("signature check failed: {0}")]
     Command(String),

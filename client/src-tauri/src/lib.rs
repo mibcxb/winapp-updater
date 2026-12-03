@@ -10,6 +10,7 @@ pub mod orchestrate;
 pub mod scan;
 pub mod state;
 pub mod types;
+pub mod uninstall;
 pub mod verify;
 pub mod version;
 
