@@ -1,6 +1,6 @@
 # 应用卸载 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 在每个应用行提供“卸载”：注册表应用运行官方 `UninstallString`，便携版把安装目录和桌面快捷方式移到回收站，确认后执行并复扫。
 
@@ -46,7 +46,7 @@
 - Produces: `LocalApp.uninstall_string: Option<String>`、`LocalApp.local_id: String`。
 - `local_id` 由 `crate::scan::path_key` 生成，优先 exe 路径，其次安装目录，最后规范化名称。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 在 `client/src-tauri/tests/registry_test.rs` 追加：
 
@@ -92,13 +92,13 @@ fn captures_uninstall_string_and_local_id() {
 
 （`matcher_test` 的 `local_id` 写 `"c:\\program files\\app\\demo.exe".into()` 即可。）
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `cargo test --test registry_test --test shortcuts_test`
 
 Expected: 编译失败，提示 `LocalApp` 缺少 `uninstall_string` 或 `local_id`。
 
-- [ ] **Step 3: 实现字段**
+- [x] **Step 3: 实现字段**
 
 在 `client/src-tauri/src/types.rs` 的 `LocalApp` 中加入：
 
@@ -133,13 +133,13 @@ let local_id = exe_path
 
 注意 `target_key` 在循环中已生成，且已被 `seen_portable.insert(target_key.clone())` 保留；初始化时使用 `target_key.clone()` 避免移动后无法继续使用（如编译器报移动错误）。
 
-- [ ] **Step 4: 运行测试确认通过**
+- [x] **Step 4: 运行测试确认通过**
 
 Run: `cargo test --test registry_test --test shortcuts_test --test orchestrate_test --test matcher_test --test e2e_local_test`
 
 Expected: 全部通过。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add client/src-tauri/src/types.rs client/src-tauri/src/scan/registry.rs client/src-tauri/src/scan/shortcuts.rs client/src-tauri/tests
@@ -164,7 +164,7 @@ git commit -m "feat(client): capture uninstall metadata during scan"
 - Produces: `uninstall::run_portable_uninstall(dir: &Path) -> Result<(), UninstallError>`。
 - Produces: `UninstallError`，错误码 `E_UNINSTALL_*`。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 创建 `client/src-tauri/tests/uninstall_test.rs`：
 
@@ -239,13 +239,13 @@ fn portable_path_safety_rejects_dangerous_locations() {
 }
 ```
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `cargo test --test uninstall_test`
 
 Expected: 编译失败，提示 `client_lib::uninstall` 不存在。
 
-- [ ] **Step 3: 实现错误类型和模块**
+- [x] **Step 3: 实现错误类型和模块**
 
 在 `client/src-tauri/src/error.rs` 中加入：
 
@@ -485,13 +485,13 @@ pub fn is_safe_portable_path(
 
 在 `client/src-tauri/src/lib.rs` 中加入 `pub mod uninstall;`。
 
-- [ ] **Step 4: 运行测试确认通过**
+- [x] **Step 4: 运行测试确认通过**
 
 Run: `cargo test --test uninstall_test`
 
 Expected: 全部通过。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add client/src-tauri/src/error.rs client/src-tauri/src/lib.rs client/src-tauri/src/uninstall.rs client/src-tauri/tests/uninstall_test.rs
@@ -511,7 +511,7 @@ git commit -m "feat(client): add uninstall command parsing and portable safety"
 - Produces: `uninstall_app(app, state, local_id) -> Result<(), AppError>`，事件 `uninstall://result`。
 - Produces: `scan_apps(state)` 与 `check_updates` 每次扫描后保存 `apps`。
 
-- [ ] **Step 1: 实现 AppState 与卸载命令**
+- [x] **Step 1: 实现 AppState 与卸载命令**
 
 在 `commands.rs` 的 `AppState` 中加入：
 
@@ -621,13 +621,13 @@ fn emit_uninstall_result(
 
 在 `lib.rs` 的 `invoke_handler` 注册 `commands::uninstall_app`。
 
-- [ ] **Step 2: 运行测试确认通过**
+- [x] **Step 2: 运行测试确认通过**
 
 Run: `cargo test --lib && cargo test --test uninstall_test`
 
 Expected: 全部通过。
 
-- [ ] **Step 3: 提交**
+- [x] **Step 3: 提交**
 
 ```bash
 git add client/src-tauri/src/commands.rs client/src-tauri/src/lib.rs
@@ -647,7 +647,7 @@ git commit -m "feat(client): add uninstall command and scan cache"
 - Produces: `UpdatableItem.local_id: String`、`can_uninstall: bool`。
 - 前端 `UpdatableItem` 同名字段；`LocalApp` 增加 `uninstall_string`、`local_id`。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 在 `orchestrate_test.rs` 追加：
 
@@ -674,13 +674,13 @@ fn report_exposes_uninstall_capability() {
 }
 ```
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `cargo test --test orchestrate_test`
 
 Expected: 编译失败，提示 `UpdatableItem` 缺少 `local_id` 或 `can_uninstall`。
 
-- [ ] **Step 3: 实现报告字段**
+- [x] **Step 3: 实现报告字段**
 
 在 `UpdatableItem` 中加入：
 
@@ -711,13 +711,13 @@ Expected: 编译失败，提示 `UpdatableItem` 缺少 `local_id` 或 `can_unins
   can_uninstall: boolean;
 ```
 
-- [ ] **Step 4: 运行测试确认通过**
+- [x] **Step 4: 运行测试确认通过**
 
 Run: `cargo test --test orchestrate_test`
 
 Expected: 全部通过。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add client/src-tauri/src/orchestrate.rs client/src-tauri/tests/orchestrate_test.rs client/src/lib/types.ts
@@ -735,7 +735,7 @@ git commit -m "feat(client): expose uninstall capability in report"
 - Consumes: `UpdatableItem.local_id/can_uninstall`、`LocalApp.local_id/uninstall_string/install_path/source`。
 - Produces: `uninstall_app` 调用、`uninstall://result` 监听、确认弹窗。
 
-- [ ] **Step 1: 增加状态与事件**
+- [x] **Step 1: 增加状态与事件**
 
 在状态区加入：
 
@@ -810,7 +810,7 @@ git commit -m "feat(client): expose uninstall capability in report"
   }
 ```
 
-- [ ] **Step 2: 添加按钮**
+- [x] **Step 2: 添加按钮**
 
 可更新行：在下载/安装/跳过之后加入：
 
@@ -884,7 +884,7 @@ git commit -m "feat(client): expose uninstall capability in report"
 
 已跳过行的 `.compact-actions` 放“取消跳过”和“卸载”。
 
-- [ ] **Step 3: 添加确认弹窗**
+- [x] **Step 3: 添加确认弹窗**
 
 在提交官网弹窗之后加入：
 
@@ -920,7 +920,7 @@ git commit -m "feat(client): expose uninstall capability in report"
   {/if}
 ```
 
-- [ ] **Step 4: 增加样式**
+- [x] **Step 4: 增加样式**
 
 ```css
   .btn-danger {
@@ -954,13 +954,13 @@ git commit -m "feat(client): expose uninstall capability in report"
   }
 ```
 
-- [ ] **Step 5: 运行检查与构建**
+- [x] **Step 5: 运行检查与构建**
 
 Run: `npm run check && npm run build`
 
 Expected: 全部通过。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add client/src/routes/+page.svelte
@@ -975,14 +975,14 @@ git commit -m "feat(client): add uninstall actions and confirmation"
 - Modify: `docs/详细设计说明书.md`
 - Modify: `docs/验收清单.md`
 
-- [ ] **Step 1: 更新设计文档**
+- [x] **Step 1: 更新设计文档**
 
 - 5.3 扫描字段补充 `UninstallString`、`local_id`。
 - 5.8 UI 补充每行“卸载”、确认弹窗、注册表/便携版差异。
 - 5.9 错误码表增加 `E_UNINSTALL_*`。
 - 安全章节补充便携版回收站和路径拒绝规则。
 
-- [ ] **Step 2: 更新验收清单**
+- [x] **Step 2: 更新验收清单**
 
 在“下载与安装”或新增“卸载”章节增加：
 - 注册表应用点击卸载 → 启动官方卸载器；取消 UAC 后应用仍在列表。
@@ -990,7 +990,7 @@ git commit -m "feat(client): add uninstall actions and confirmation"
 - 没有 `UninstallString` 的注册表应用不显示卸载按钮。
 - 便携版目录命中安全规则时不执行，显示阻止原因。
 
-- [ ] **Step 3: 全量检查**
+- [x] **Step 3: 全量检查**
 
 Run: `cargo fmt --check && cargo clippy -q --all-targets -- -D warnings && cargo test`
 
@@ -1006,7 +1006,7 @@ Run: `server\.venv\Scripts\python -m ruff check app tests ..\scripts && server\.
 
 Expected: 全部通过。
 
-- [ ] **Step 4: 手工验证便携版卸载**
+- [x] **Step 4: 手工验证便携版卸载**
 
 1. 创建临时目录 `%TEMP%\winapp-uninstall-test\App`，放入任意 exe。
 2. 在桌面创建指向该 exe 的快捷方式。
@@ -1018,7 +1018,7 @@ Expected: 全部通过。
 
 Expected: 仅删除临时目录和快捷方式，回收站可恢复。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add docs/详细设计说明书.md docs/验收清单.md

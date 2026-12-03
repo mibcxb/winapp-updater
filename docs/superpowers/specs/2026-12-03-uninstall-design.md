@@ -41,6 +41,8 @@
 1. 仅 `Source::Shortcut` 且 `install_path` 存在时显示按钮。
 2. 后端安全校验，任一命中即拒绝 `E_UNINSTALL_UNSAFE`：
    - 不是绝对路径、目录不存在、不是目录；
+   - 先 `canonicalize`；规范化结果与原路径不一致（含 `..`、符号链接、junction 等路径跳转）时拒绝；
+   - 同一安装目录被多个便携实例共享时拒绝自动删除，列表显示“共享目录”，请手动处理；
    - 路径层级不足（盘符根、`C:\某目录` 这类过浅路径）；
    - 位于 `%SystemRoot%`、`%ProgramFiles%`、`%ProgramFiles(x86)%`、`%ProgramData%`；
    - 等于 `%USERPROFILE%`、`%LOCALAPPDATA%`、`%APPDATA%`、`%TEMP%`、桌面目录；
