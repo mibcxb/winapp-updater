@@ -1,6 +1,6 @@
 # 便携应用去重与路径展示 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 同一安装只列一次；不同目录的便携副本全部列出并显示安装路径；便携版只允许下载，不自动安装。
 
@@ -49,7 +49,7 @@
 - Produces: `scan::path_key(path: &Path) -> String`（小写、去尾部斜杠）。
 - Produces: `build_portable_apps(infos: Vec<ShortcutInfo>, seen_exes: &HashSet<String>, seen_locations: &HashSet<String>) -> (Vec<LocalApp>, usize)`。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 在 `client/src-tauri/tests/registry_test.rs` 追加：
 
@@ -146,13 +146,13 @@ fn dedupes_shortcuts_with_same_target_path() {
         install_path: Some(PathBuf::from(r"C:\Demo")),
 ```
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `cargo test --test registry_test --test shortcuts_test`
 
 Expected: 编译失败，提示 `LocalApp` 缺少 `install_path`，且 `build_portable_apps` 第三参类型不符。
 
-- [ ] **Step 3: 实现类型与扫描规则**
+- [x] **Step 3: 实现类型与扫描规则**
 
 在 `client/src-tauri/src/types.rs` 的 `LocalApp` 中加入：
 
@@ -245,13 +245,13 @@ let seen_locations: HashSet<String> = apps
 let (portable, skipped) = build_portable_apps(infos, &seen_exes, &seen_locations);
 ```
 
-- [ ] **Step 4: 运行测试确认通过**
+- [x] **Step 4: 运行测试确认通过**
 
 Run: `cargo test --test registry_test --test shortcuts_test --test orchestrate_test --test matcher_test --test e2e_local_test`
 
 Expected: 全部通过。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add client/src-tauri/src/types.rs client/src-tauri/src/scan client/src-tauri/src/commands.rs client/src-tauri/tests
@@ -271,7 +271,7 @@ git commit -m "feat(client): dedupe installs and keep portable copies"
 - Produces: `UpdatableItem.install_path: Option<String>`、`portable: bool`、`instance_id: String`。
 - Produces: 前端 `UpdatableItem` 同名 TypeScript 字段。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 在 `client/src-tauri/tests/orchestrate_test.rs` 追加：
 
@@ -313,13 +313,13 @@ fn report_marks_portable_items_with_path_and_unique_ids() {
 }
 ```
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `cargo test --test orchestrate_test`
 
 Expected: 编译失败，提示 `UpdatableItem` 缺少新字段。
 
-- [ ] **Step 3: 实现报告字段**
+- [x] **Step 3: 实现报告字段**
 
 在 `client/src-tauri/src/orchestrate.rs` 的 `UpdatableItem` 中加入：
 
@@ -363,13 +363,13 @@ let instance_id = format!(
   instance_id: string;
 ```
 
-- [ ] **Step 4: 运行测试确认通过**
+- [x] **Step 4: 运行测试确认通过**
 
 Run: `cargo test --test orchestrate_test`
 
 Expected: 全部通过。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add client/src-tauri/src/orchestrate.rs client/src-tauri/tests/orchestrate_test.rs client/src/lib/types.ts
@@ -389,7 +389,7 @@ git commit -m "feat(client): expose portable instances and paths"
 - Produces: `install_update(app, state, key, portable: bool)`；`portable=true` 返回 `E_INSTALL_PORTABLE`。
 - Produces: `open_download_dir(state, key) -> Result<(), AppError>`。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 在 `client/src-tauri/src/commands.rs` 的测试模块中加入：
 
@@ -402,13 +402,13 @@ fn rejects_portable_install() {
 }
 ```
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `cargo test --lib rejects_portable_install`
 
 Expected: 编译失败，提示找不到 `ensure_install_supported`。
 
-- [ ] **Step 3: 实现防线与命令**
+- [x] **Step 3: 实现防线与命令**
 
 在 `client/src-tauri/src/commands.rs` 中加入：
 
@@ -490,13 +490,13 @@ pub fn open_download_dir(
             commands::open_download_dir,
 ```
 
-- [ ] **Step 4: 运行测试确认通过**
+- [x] **Step 4: 运行测试确认通过**
 
 Run: `cargo test --lib rejects_portable_install && cargo test --test verify_install_test`
 
 Expected: 全部通过。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add client/src-tauri/src/commands.rs client/src-tauri/src/lib.rs
@@ -515,7 +515,7 @@ git commit -m "feat(client): block portable installs and open download folder"
 - Consumes: `UpdatableItem.install_path/portable/instance_id`、`LocalApp.install_path`。
 - Produces: `openDownloadDir(key)` 与便携版下载状态。
 
-- [ ] **Step 1: 更新前端状态与事件**
+- [x] **Step 1: 更新前端状态与事件**
 
 在 `+page.svelte` 的下载状态监听中，当 `state === "downloaded"` 时记录：
 
@@ -567,7 +567,7 @@ git commit -m "feat(client): block portable installs and open download folder"
 
 把现有按钮调用从 `downloadAndInstall(item.key)` 改为 `downloadAndInstall(item)`。
 
-- [ ] **Step 2: 列表 key 与路径/标签**
+- [x] **Step 2: 列表 key 与路径/标签**
 
 把 `report.updatable`、`report.up_to_date`、`report.skipped` 的 keyed each 改为 `(item.instance_id)`。
 
@@ -661,7 +661,7 @@ git commit -m "feat(client): block portable installs and open download folder"
 
 `已跳过` 行同样处理名称部分。
 
-- [ ] **Step 3: 增加样式**
+- [x] **Step 3: 增加样式**
 
 在 `<style>` 中加入：
 
@@ -699,13 +699,13 @@ git commit -m "feat(client): block portable installs and open download folder"
 
 （如果现有变量名不是 `--muted`，沿用文件里已有的 muted 颜色变量。）
 
-- [ ] **Step 4: 运行构建确认通过**
+- [x] **Step 4: 运行构建确认通过**
 
 Run: `npm run build`
 
 Expected: 构建成功，无 TypeScript/Svelte 错误。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add client/src/routes/+page.svelte client/src/lib/types.ts
@@ -721,20 +721,20 @@ git commit -m "feat(client): show portable paths and download-only actions"
 - Modify: `docs/验收清单.md`
 - Modify: `docs/运维手册.md`（如需要）
 
-- [ ] **Step 1: 更新设计文档**
+- [x] **Step 1: 更新设计文档**
 
 - 扫描章节补充：注册表与快捷方式用 `install_path` 合并；快捷方式只按 exe 路径去重；同名不同目录保留。
 - UI 章节补充：便携版标签、安装路径、下载安装包/打开下载目录、无自动安装。
 - 错误码表增加 `E_INSTALL_PORTABLE`。
 
-- [ ] **Step 2: 更新验收清单**
+- [x] **Step 2: 更新验收清单**
 
 在“扫描”增加：
 - 同一安装的注册表条目和桌面快捷方式只出现一次。
 - 同名便携副本位于不同目录时全部出现，并显示各自路径。
 - 便携版只有“下载安装包”，没有“下载并安装”。
 
-- [ ] **Step 3: 全量检查**
+- [x] **Step 3: 全量检查**
 
 Run: `server\.venv\Scripts\python -m pytest -q -m "not integration"`
 
@@ -750,14 +750,14 @@ Workdir: `client`
 
 Expected: 全部通过。
 
-- [ ] **Step 4: 手工验证**
+- [x] **Step 4: 手工验证**
 
 1. 重新扫描：Notepad-- 只出现一次，路径为 `C:\Program Files\Notepad--`。
 2. 便携版行显示“便携版”和路径；没有“下载并安装”。
 3. 点击“下载安装包”后出现“打开下载目录”，点击能打开目录。
 4. 直接调用 `install_update` 并传 `portable=true` 返回 `E_INSTALL_PORTABLE`（可在测试或调试中验证）。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add docs/详细设计说明书.md docs/验收清单.md docs/运维手册.md
