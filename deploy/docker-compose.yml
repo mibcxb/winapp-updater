@@ -19,6 +19,7 @@ services:
     build:
       context: ..
       dockerfile: server/Dockerfile
+      target: api
     command: ["alembic", "-c", "alembic.ini", "upgrade", "head"]
     environment:
       DATABASE_URL: postgresql+psycopg://app:app@db:5432/app
@@ -30,7 +31,20 @@ services:
     build:
       context: ..
       dockerfile: server/Dockerfile
+      target: api
     restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     environment:
       DATABASE_URL: postgresql+psycopg://app:app@db:5432/app
       ADMIN_TOKEN: ${ADMIN_TOKEN:?ADMIN_TOKEN must be set}
@@ -62,6 +76,7 @@ services:
     build:
       context: ..
       dockerfile: server/Dockerfile
+      target: worker
     command: ["python", "-m", "app.worker"]
     restart: unless-stopped
     shm_size: "1gb"
@@ -95,6 +110,7 @@ services:
     build:
       context: ..
       dockerfile: server/Dockerfile
+      target: api
     command: ["python", "-m", "app.scheduler"]
     restart: unless-stopped
     environment:

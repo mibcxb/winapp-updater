@@ -16,6 +16,10 @@ jobs:
           node-version: "22"
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
+      - run: npm run check
+      - run: cargo fmt --check --manifest-path src-tauri/Cargo.toml
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
       - name: Write production catalog keyring
         shell: bash
         env:
@@ -38,6 +42,16 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Server tests before image build
+        working-directory: server
+        run: |
+          pip install -e ".[dev]"
+          ruff check app tests ../scripts
+          ruff format --check app tests ../scripts
+          pytest -q -m "not integration"
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
