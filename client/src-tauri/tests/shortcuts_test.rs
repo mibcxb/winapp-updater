@@ -71,6 +71,18 @@ fn skips_shortcut_inside_registry_install_location() {
 }
 
 #[test]
+fn ignores_empty_install_location_root() {
+    let info = parse_shortcuts_json(
+        r#"[{"name":"Portable","target":"C:\\Portable\\demo.exe","company":"Demo Inc.","product":"Portable","file_version":"1.2.3"}]"#,
+    );
+    let mut locations = HashSet::new();
+    locations.insert(String::new());
+    let (apps, skipped) = build_portable_apps(info, &HashSet::new(), &locations);
+    assert_eq!(apps.len(), 1);
+    assert_eq!(skipped, 0);
+}
+
+#[test]
 fn does_not_treat_sibling_path_prefix_as_install_child() {
     let info = parse_shortcuts_json(
         r#"[{"name":"Other","target":"C:\\App2\\demo.exe","company":"Demo Inc.","product":"Other","file_version":"1.2.3"}]"#,

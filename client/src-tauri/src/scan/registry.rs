@@ -70,7 +70,7 @@ pub fn build_apps(keys: Vec<RawKey>) -> (Vec<LocalApp>, usize) {
             .get("InstallLocation")
             .map(|value| value.trim().trim_matches('"'))
             .filter(|value| !value.is_empty())
-            .map(|value| PathBuf::from(value.trim_end_matches(|c| c == '\\' || c == '/')))
+            .map(|value| PathBuf::from(value.trim_end_matches(['\\', '/'])))
             .or_else(|| {
                 exe_path.as_ref().map(|path| {
                     if path.is_dir() {

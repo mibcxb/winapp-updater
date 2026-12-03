@@ -275,11 +275,13 @@ pub fn scan_apps() -> Result<ScanResult, AppError> {
         .iter()
         .filter_map(|a| a.exe_path.as_ref())
         .map(|p| path_key(p))
+        .filter(|key| !key.is_empty())
         .collect();
     let seen_locations: HashSet<String> = apps
         .iter()
         .filter_map(|a| a.install_path.as_ref())
         .map(|p| path_key(p))
+        .filter(|key| !key.is_empty())
         .collect();
     if let Ok(infos) = scan_desktop_shortcuts() {
         let (portable, skipped) = build_portable_apps(infos, &seen_exes, &seen_locations);

@@ -60,7 +60,7 @@ pub fn build_portable_apps(
         let target_path = Path::new(&target_key);
         let inside_install = seen_locations
             .iter()
-            .any(|root| target_path.starts_with(Path::new(root)));
+            .any(|root| !root.is_empty() && target_path.starts_with(Path::new(root)));
         if seen_exes.contains(&target_key)
             || inside_install
             || !seen_portable.insert(target_key.clone())
