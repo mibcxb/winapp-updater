@@ -59,23 +59,62 @@ fn falls_back_to_product_version() {
 }
 
 #[test]
-fn skips_when_normalized_name_already_seen() {
+fn skips_shortcut_inside_registry_install_location() {
     let info = parse_shortcuts_json(
-        r#"[{"name":"New","target":"C:\\Other\\demo.exe","company":"Demo Inc.","product":"Demo Pro","file_version":"1.2.3"}]"#,
+        r#"[{"name":"notepad--","target":"C:\\Program Files\\Notepad--\\Notepad--.exe","company":"Ndd","product":"notepad--","file_version":"3.8.2.0"}]"#,
     );
-    let mut seen_names = HashSet::new();
-    seen_names.insert("demopro".to_string());
-    let (apps, skipped) = build_portable_apps(info, &HashSet::new(), &seen_names);
+    let mut locations = HashSet::new();
+    locations.insert(r"c:\program files\notepad--".to_string());
+    let (apps, skipped) = build_portable_apps(info, &HashSet::new(), &locations);
     assert!(apps.is_empty());
     assert_eq!(skipped, 1);
 }
 
 #[test]
-fn dedupes_two_shortcuts_for_same_normalized_product() {
+fn does_not_treat_sibling_path_prefix_as_install_child() {
+    let info = parse_shortcuts_json(
+        r#"[{"name":"Other","target":"C:\\App2\\demo.exe","company":"Demo Inc.","product":"Other","file_version":"1.2.3"}]"#,
+    );
+    let mut locations = HashSet::new();
+    locations.insert(r"c:\app".to_string());
+    let (apps, skipped) = build_portable_apps(info, &HashSet::new(), &locations);
+    assert_eq!(apps.len(), 1);
+    assert_eq!(skipped, 0);
+}
+
+#[test]
+fn keeps_same_name_in_different_directories() {
     let info = parse_shortcuts_json(
         r#"[
-          {"name":"One","target":"C:\\A\\demo.exe","company":"Demo Inc.","product":"Demo Pro","file_version":"1.2.3"},
-          {"name":"Two","target":"C:\\B\\demo.exe","company":"Demo Inc.","product":"Demo Pro","file_version":"1.2.3"}
+          {"name":"One","target":"C:\\PortableA\\demo.exe","company":"Demo Inc.","product":"Demo","file_version":"1.2.3"},
+          {"name":"Two","target":"C:\\PortableB\\demo.exe","company":"Demo Inc.","product":"Demo","file_version":"1.2.3"}
+        ]"#,
+    );
+    let (apps, skipped) = build_portable_apps(info, &HashSet::new(), &HashSet::new());
+    assert_eq!(apps.len(), 2);
+    assert_eq!(skipped, 0);
+    assert_eq!(
+        apps[0]
+            .install_path
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned()),
+        Some(r"C:\PortableA".to_string())
+    );
+    assert_eq!(
+        apps[1]
+            .install_path
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned()),
+        Some(r"C:\PortableB".to_string())
+    );
+}
+
+#[test]
+fn dedupes_shortcuts_with_same_target_path() {
+    let info = parse_shortcuts_json(
+        r#"[
+          {"name":"One","target":"C:\\Portable\\demo.exe","company":"Demo Inc.","product":"Demo","file_version":"1.2.3"},
+          {"name":"Two","target":"c:\\portable\\DEMO.exe","company":"Demo Inc.","product":"Demo","file_version":"1.2.3"}
         ]"#,
     );
     let (apps, skipped) = build_portable_apps(info, &HashSet::new(), &HashSet::new());

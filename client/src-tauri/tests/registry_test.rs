@@ -163,3 +163,24 @@ fn keeps_distinct_products_without_executable() {
     let (apps, _) = build_apps(raw);
     assert_eq!(apps.len(), 2);
 }
+
+#[test]
+fn derives_install_path_from_install_location() {
+    let raw = vec![key(
+        "Notepad",
+        &[
+            ("DisplayName", "Notepad-- 版本 3.8.2"),
+            ("DisplayVersion", "3.8.2"),
+            ("InstallLocation", r"C:\Program Files\Notepad--\"),
+        ],
+    )];
+    let (apps, _) = build_apps(raw);
+    assert_eq!(apps.len(), 1);
+    assert_eq!(
+        apps[0]
+            .install_path
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned()),
+        Some(r"C:\Program Files\Notepad--".to_string())
+    );
+}

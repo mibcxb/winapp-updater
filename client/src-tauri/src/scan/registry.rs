@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::error::ScanError;
 use crate::types::{LocalApp, Source};
@@ -65,12 +65,30 @@ pub fn build_apps(keys: Vec<RawKey>) -> (Vec<LocalApp>, usize) {
         if !normalized_name.is_empty() {
             seen_names.insert(normalized_name);
         }
+        let install_path = raw
+            .values
+            .get("InstallLocation")
+            .map(|value| value.trim().trim_matches('"'))
+            .filter(|value| !value.is_empty())
+            .map(|value| PathBuf::from(value.trim_end_matches(|c| c == '\\' || c == '/')))
+            .or_else(|| {
+                exe_path.as_ref().map(|path| {
+                    if path.is_dir() {
+                        path.clone()
+                    } else {
+                        path.parent()
+                            .map(Path::to_path_buf)
+                            .unwrap_or_else(|| path.clone())
+                    }
+                })
+            });
         apps.push(LocalApp {
             name,
             version: raw.values.get("DisplayVersion").cloned(),
             publisher: raw.values.get("Publisher").cloned(),
             product_name: None,
             exe_path,
+            install_path,
             source: Source::Registry,
         });
     }

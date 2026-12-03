@@ -15,6 +15,7 @@ use crate::download::registry::DownloadRegistry;
 use crate::error::AppError;
 use crate::install;
 use crate::orchestrate::{build_report, build_scan_only_report, UpdateReport};
+use crate::scan::path_key;
 use crate::scan::registry::{build_apps, scan_registry};
 use crate::scan::shortcuts::{build_portable_apps, scan_desktop_shortcuts};
 use crate::state::{data_dir, load_settings, save_settings as persist_settings, Settings};
@@ -256,15 +257,15 @@ pub fn scan_apps() -> Result<ScanResult, AppError> {
     let seen_exes: HashSet<String> = apps
         .iter()
         .filter_map(|a| a.exe_path.as_ref())
-        .map(|p| p.to_string_lossy().to_lowercase())
+        .map(|p| path_key(p))
         .collect();
-    let seen_names: HashSet<String> = apps
+    let seen_locations: HashSet<String> = apps
         .iter()
-        .map(|a| crate::matcher::normalize(&a.name))
-        .filter(|name| !name.is_empty())
+        .filter_map(|a| a.install_path.as_ref())
+        .map(|p| path_key(p))
         .collect();
     if let Ok(infos) = scan_desktop_shortcuts() {
-        let (portable, skipped) = build_portable_apps(infos, &seen_exes, &seen_names);
+        let (portable, skipped) = build_portable_apps(infos, &seen_exes, &seen_locations);
         apps.extend(portable);
         Ok(ScanResult {
             apps,

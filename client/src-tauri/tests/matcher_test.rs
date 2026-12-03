@@ -54,6 +54,7 @@ fn app(name: &str, publisher: &str, product: &str, exe: &str) -> LocalApp {
         publisher: Some(publisher.into()),
         product_name: Some(product.into()),
         exe_path: Some(PathBuf::from(format!(r"C:\Program Files\App\{exe}"))),
+        install_path: Some(PathBuf::from(r"C:\Program Files\App")),
         source: Source::Registry,
     }
 }

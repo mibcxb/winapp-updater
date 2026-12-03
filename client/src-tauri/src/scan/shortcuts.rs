@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
@@ -36,11 +36,11 @@ pub fn parse_shortcuts_json(raw: &str) -> Vec<ShortcutInfo> {
 pub fn build_portable_apps(
     infos: Vec<ShortcutInfo>,
     seen_exes: &HashSet<String>,
-    seen_names: &HashSet<String>,
+    seen_locations: &HashSet<String>,
 ) -> (Vec<LocalApp>, usize) {
     let mut apps = Vec::new();
     let mut skipped = 0;
-    let mut seen_names = seen_names.clone();
+    let mut seen_portable: HashSet<String> = HashSet::new();
     for info in infos {
         let company = info.company.clone().unwrap_or_default();
         let version = info
@@ -56,27 +56,31 @@ pub fn build_portable_apps(
             skipped += 1;
             continue;
         }
+        let target_key = crate::scan::path_key(Path::new(&info.target));
+        let target_path = Path::new(&target_key);
+        let inside_install = seen_locations
+            .iter()
+            .any(|root| target_path.starts_with(Path::new(root)));
+        if seen_exes.contains(&target_key)
+            || inside_install
+            || !seen_portable.insert(target_key.clone())
+        {
+            skipped += 1;
+            continue;
+        }
         let resolved_name = info
             .product
             .clone()
             .filter(|p| !p.trim().is_empty())
             .unwrap_or_else(|| info.name.clone());
-        let normalized = crate::matcher::normalize(&resolved_name);
-        if seen_exes.contains(&info.target.to_lowercase())
-            || (!normalized.is_empty() && seen_names.contains(&normalized))
-        {
-            skipped += 1;
-            continue;
-        }
-        if !normalized.is_empty() {
-            seen_names.insert(normalized);
-        }
+        let install_path = Path::new(&info.target).parent().map(Path::to_path_buf);
         apps.push(LocalApp {
             name: resolved_name,
             version,
             publisher: Some(company),
             product_name: info.product,
             exe_path: Some(PathBuf::from(&info.target)),
+            install_path,
             source: Source::Shortcut,
         });
     }

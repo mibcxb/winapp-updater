@@ -94,6 +94,7 @@ async fn end_to_end_fixture_to_verified_download() {
         publisher: Some("Demo Inc.".into()),
         product_name: Some("Demo App".into()),
         exe_path: Some(PathBuf::from(r"C:\Demo\demo.exe")),
+        install_path: Some(PathBuf::from(r"C:\Demo")),
         source: Source::Registry,
     };
     let report = build_report(&[app], &catalog, &BTreeMap::new());
