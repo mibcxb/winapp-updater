@@ -173,6 +173,7 @@ pub struct AppState {
     pub data_dir: PathBuf,
     pub settings: Mutex<Settings>,
     pub catalog: Mutex<Option<Catalog>>,
+    pub apps: Mutex<Vec<LocalApp>>,
     pub downloads: DownloadRegistry,
     pub download_slots: Arc<tokio::sync::Semaphore>,
     pub verified: Mutex<HashMap<String, PathBuf>>,
@@ -187,6 +188,7 @@ impl AppState {
             data_dir: dir,
             settings: Mutex::new(settings),
             catalog: Mutex::new(None),
+            apps: Mutex::new(Vec::new()),
             downloads: DownloadRegistry::new(),
             download_slots: Arc::new(tokio::sync::Semaphore::new(concurrency)),
             verified: Mutex::new(HashMap::new()),
@@ -267,8 +269,7 @@ pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<(
     Ok(())
 }
 
-#[tauri::command]
-pub fn scan_apps() -> Result<ScanResult, AppError> {
+fn scan_local_apps() -> Result<ScanResult, AppError> {
     let raw = scan_registry().map_err(|e| AppError::new("E_SCAN_REGISTRY", e.to_string()))?;
     let (mut apps, filtered) = build_apps(raw);
     let seen_exes: HashSet<String> = apps
@@ -293,6 +294,13 @@ pub fn scan_apps() -> Result<ScanResult, AppError> {
     } else {
         Ok(ScanResult { apps, filtered })
     }
+}
+
+#[tauri::command]
+pub fn scan_apps(state: State<'_, AppState>) -> Result<ScanResult, AppError> {
+    let scan = scan_local_apps()?;
+    *state.apps.lock().unwrap() = scan.apps.clone();
+    Ok(scan)
 }
 
 #[tauri::command]
@@ -337,7 +345,8 @@ pub async fn check_updates(
 
     let Some(catalog) = refreshed else {
         let started = Instant::now();
-        let scan = scan_apps()?;
+        let scan = scan_local_apps()?;
+        *state.apps.lock().unwrap() = scan.apps.clone();
         let mut report = build_scan_only_report(&scan.apps, catalog_error);
         report.scanned = scan.apps.len();
         report.filtered = scan.filtered;
@@ -347,7 +356,8 @@ pub async fn check_updates(
     *state.catalog.lock().unwrap() = Some(catalog.clone());
 
     let started = Instant::now();
-    let scan = scan_apps()?;
+    let scan = scan_local_apps()?;
+    *state.apps.lock().unwrap() = scan.apps.clone();
     let mut report = build_report(&scan.apps, &catalog, &settings.skip_versions);
     report.scanned = scan.apps.len();
     report.filtered = scan.filtered;
@@ -554,6 +564,83 @@ pub fn install_update(
     });
 
     Ok(())
+}
+
+#[tauri::command]
+pub fn uninstall_app(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    local_id: String,
+) -> Result<(), AppError> {
+    let (target, registry_installs, data_dir) = {
+        let apps = state.apps.lock().unwrap();
+        let target = apps
+            .iter()
+            .find(|item| item.local_id == local_id)
+            .cloned()
+            .ok_or_else(|| AppError::new("E_UNINSTALL_MISSING", "请先重新扫描应用列表"))?;
+        let registry_installs: Vec<PathBuf> = apps
+            .iter()
+            .filter(|item| item.source == crate::types::Source::Registry)
+            .filter_map(|item| item.install_path.clone())
+            .collect();
+        (target, registry_installs, state.data_dir.clone())
+    };
+
+    let handle = app.clone();
+    let event_id = local_id.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = match target.source {
+            crate::types::Source::Registry => target
+                .uninstall_string
+                .as_deref()
+                .and_then(crate::uninstall::parse_uninstall_command)
+                .map(|command| {
+                    crate::uninstall::launch_uninstaller(&command.program, command.args.as_deref())
+                })
+                .unwrap_or(Err(crate::error::UninstallError::Missing)),
+            crate::types::Source::Shortcut => {
+                let Some(dir) = target.install_path.as_deref() else {
+                    return emit_uninstall_result(
+                        &handle,
+                        event_id,
+                        Err(crate::error::UninstallError::Missing),
+                    );
+                };
+                match crate::uninstall::is_safe_portable_path(dir, &registry_installs, &data_dir) {
+                    Ok(()) if dir.is_dir() => crate::uninstall::run_portable_uninstall(dir),
+                    Ok(()) => Err(crate::error::UninstallError::Io("安装目录不存在".into())),
+                    Err(reason) => Err(crate::error::UninstallError::Unsafe(reason)),
+                }
+            }
+        };
+        emit_uninstall_result(&handle, event_id, result);
+    });
+    Ok(())
+}
+
+fn emit_uninstall_result(
+    app: &AppHandle,
+    local_id: String,
+    result: Result<(), crate::error::UninstallError>,
+) {
+    let payload = match result {
+        Ok(()) => serde_json::json!({
+            "local_id": local_id,
+            "ok": true,
+            "code": null,
+            "message": null,
+            "rescan": true,
+        }),
+        Err(err) => serde_json::json!({
+            "local_id": local_id,
+            "ok": false,
+            "code": err.code(),
+            "message": err.to_string(),
+            "rescan": false,
+        }),
+    };
+    let _ = app.emit("uninstall://result", payload);
 }
 
 #[tauri::command]

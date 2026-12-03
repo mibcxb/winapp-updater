@@ -39,6 +39,7 @@ pub fn run() {
             commands::check_updates,
             commands::download_update,
             commands::install_update,
+            commands::uninstall_app,
             commands::cancel_download,
             commands::submit_site_request,
             commands::skip_version,
