@@ -478,7 +478,7 @@
       </div>
       <h2>扫描本机应用，检查官方更新</h2>
       <p>
-        只从官方来源下载安装包。版本、SHA-256 与数字签名校验通过后才会启动安装器。
+        只从官方来源下载安装包。版本、SHA-256 与目录要求的数字签名校验通过后才会启动安装器。
       </p>
       <button class="btn btn-primary" onclick={() => refresh(true)}>开始检查</button>
     </section>
@@ -513,6 +513,14 @@
                   </span>
                   {#if item.arch}<span class="tag">{item.arch}</span>{/if}
                   {#if item.size}<span class="tag">{formatBytes(item.size)}</span>{/if}
+                  {#if item.download_type === "direct" && !item.signature_required}
+                    <span
+                      class="tag warn"
+                      title="目录声明该官方安装包未签名，将使用 SHA-256 校验完整性"
+                    >
+                      官方未签名
+                    </span>
+                  {/if}
                 </div>
                 <div class="app-meta">
                   <span>{item.local_name}</span>
@@ -739,9 +747,12 @@
               <input type="checkbox" bind:checked={draftSettings.auto_check_on_start} />
             </label>
             <label class="toggle-row">
-              <span>强制校验安装包数字签名</span>
+              <span>校验目录要求的数字签名</span>
               <input type="checkbox" bind:checked={draftSettings.require_signature} />
             </label>
+            <p class="hint">
+              目录标记为未签名的官方安装包（如 7-Zip）不会强制验签，但仍须通过 SHA-256；缺少 SHA-256 时不允许直链下载。
+            </p>
             <label class="toggle-row">
               <span>允许官方下载跳转到 CDN <span class="tag">需 SHA-256</span></span>
               <input type="checkbox" bind:checked={draftSettings.allow_hash_redirects} />

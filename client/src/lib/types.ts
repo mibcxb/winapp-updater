@@ -33,6 +33,7 @@ export interface UpdatableItem {
   download_url: string | null;
   arch: string | null;
   size: number | null;
+  signature_required: boolean;
   official_site: string;
   download_page: string;
   fallback_url: string;

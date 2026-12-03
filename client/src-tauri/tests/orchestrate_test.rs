@@ -107,6 +107,7 @@ fn reports_update_when_latest_is_newer() {
     assert_eq!(report.updatable.len(), 1);
     assert_eq!(report.updatable[0].latest_version.as_deref(), Some("2.0"));
     assert_eq!(report.updatable[0].download_type, "direct");
+    assert!(report.updatable[0].signature_required);
     assert_eq!(report.scanned, 1);
     assert_eq!(report.filtered, 0);
     assert_eq!(
@@ -141,4 +142,18 @@ fn incomparable_versions_go_to_unidentified() {
     );
     assert_eq!(report.unidentified.len(), 1);
     assert!(report.unidentified[0].reason.contains("无法比较"));
+}
+
+#[test]
+fn report_exposes_unsigned_catalog_entries() {
+    let mut e = entry("demo/app", "Demo", "Demo Inc.", "2.0");
+    e.download.signature_required = false;
+    e.download.sha256 = Some("abc".into());
+    let report = build_report(
+        &[local("Demo", "1.0", "Demo Inc.")],
+        &catalog(vec![e]),
+        &BTreeMap::new(),
+    );
+    assert_eq!(report.updatable.len(), 1);
+    assert!(!report.updatable[0].signature_required);
 }
