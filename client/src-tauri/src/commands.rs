@@ -122,6 +122,25 @@ fn enforce_signature(
     }
 }
 
+fn signature_preflight(
+    require_signature: bool,
+    entry: &CatalogEntry,
+    action: &str,
+) -> Result<SignaturePolicy, AppError> {
+    let policy = signature_policy(
+        require_signature,
+        &entry.download,
+        &entry.match_info.signer_subjects,
+    );
+    if policy == SignaturePolicy::MissingHash {
+        return Err(AppError::new(
+            "E_DOWNLOAD_UNVERIFIED",
+            format!("目录未要求数字签名且缺少 SHA-256，无法安全{action}。请打开官网手动安装。"),
+        ));
+    }
+    Ok(policy)
+}
+
 fn signature_message(status: SignatureStatus) -> &'static str {
     match status {
         SignatureStatus::NotSigned => {
@@ -369,17 +388,7 @@ pub async fn download_update(
         allow_loopback: false,
         allow_public_redirects: settings.allow_hash_redirects && entry.download.sha256.is_some(),
     };
-    let policy = signature_policy(
-        settings.require_signature,
-        &entry.download,
-        &entry.match_info.signer_subjects,
-    );
-    if policy == SignaturePolicy::MissingHash {
-        return Err(AppError::new(
-            "E_DOWNLOAD_UNVERIFIED",
-            "目录未要求数字签名且缺少 SHA-256，无法安全下载。请打开官网手动安装。",
-        ));
-    }
+    let policy = signature_preflight(settings.require_signature, &entry, "下载")?;
     let handle = app.clone();
     let state_key = entry.key.clone();
     let event_key = key.clone();
@@ -488,18 +497,13 @@ pub fn install_update(
     tauri::async_runtime::spawn_blocking(move || {
         let result = (|| -> Result<(), AppError> {
             verify_downloaded_file(&file, &entry)?;
-            let policy = signature_policy(
-                require_signature,
-                &entry.download,
-                &entry.match_info.signer_subjects,
-            );
-            if policy == SignaturePolicy::MissingHash {
-                let _ = std::fs::remove_file(&file);
-                return Err(AppError::new(
-                    "E_DOWNLOAD_UNVERIFIED",
-                    "目录未要求数字签名且缺少 SHA-256，无法安全安装。请打开官网手动安装。",
-                ));
-            }
+            let policy = match signature_preflight(require_signature, &entry, "安装") {
+                Ok(policy) => policy,
+                Err(err) => {
+                    let _ = std::fs::remove_file(&file);
+                    return Err(err);
+                }
+            };
             enforce_signature(&file, policy, &entry.match_info.signer_subjects)?;
             install::launch_installer(&file, &kind).map_err(|err| {
                 let code = err.code();
@@ -635,7 +639,7 @@ mod tests {
     use super::*;
     use crate::types::{DownloadInfo, Latest, MatchInfo};
 
-    fn entry(size: Option<u64>, sha256: Option<String>) -> CatalogEntry {
+    pub(super) fn entry(size: Option<u64>, sha256: Option<String>) -> CatalogEntry {
         CatalogEntry {
             key: "demo/app".into(),
             display_name: "Demo".into(),
@@ -741,6 +745,7 @@ mod tests {
 
 #[cfg(test)]
 mod signature_policy_tests {
+    use super::tests::entry;
     use super::*;
 
     #[test]
@@ -759,5 +764,21 @@ mod signature_policy_tests {
         std::fs::write(&path, b"demo").unwrap();
         assert!(enforce_signature(&path, SignaturePolicy::Skipped, &[]).is_ok());
         assert!(path.exists());
+    }
+
+    #[test]
+    fn preflight_refuses_exempt_entry_without_hash() {
+        let e = entry(None, None);
+        let err = signature_preflight(true, &e, "下载").unwrap_err();
+        assert_eq!(err.code, "E_DOWNLOAD_UNVERIFIED");
+    }
+
+    #[test]
+    fn preflight_allows_exempt_entry_with_hash() {
+        let e = entry(Some(10), Some("abc".into()));
+        assert_eq!(
+            signature_preflight(true, &e, "下载").unwrap(),
+            SignaturePolicy::Exempt
+        );
     }
 }
