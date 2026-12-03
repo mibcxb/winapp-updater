@@ -165,6 +165,29 @@ fn keeps_distinct_products_without_executable() {
 }
 
 #[test]
+fn captures_uninstall_string_and_local_id() {
+    let raw = vec![key(
+        "Demo",
+        &[
+            ("DisplayName", "Demo App"),
+            ("DisplayVersion", "1.0"),
+            ("InstallLocation", r"C:\Program Files\Demo"),
+            (
+                "UninstallString",
+                r#""C:\Program Files\Demo\uninstall.exe" /S"#,
+            ),
+        ],
+    )];
+    let (apps, _) = build_apps(raw);
+    assert_eq!(apps.len(), 1);
+    assert_eq!(
+        apps[0].uninstall_string.as_deref(),
+        Some(r#""C:\Program Files\Demo\uninstall.exe" /S"#)
+    );
+    assert_eq!(apps[0].local_id, r"c:\program files\demo");
+}
+
+#[test]
 fn derives_install_path_from_install_location() {
     let raw = vec![key(
         "Notepad",

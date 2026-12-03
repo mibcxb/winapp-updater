@@ -82,6 +82,23 @@ pub fn build_apps(keys: Vec<RawKey>) -> (Vec<LocalApp>, usize) {
                     }
                 })
             });
+        let uninstall_string = raw
+            .values
+            .get("UninstallString")
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
+        let local_id = exe_path
+            .as_ref()
+            .or(install_path.as_ref())
+            .map(|path| crate::scan::path_key(path))
+            .unwrap_or_else(|| {
+                let normalized = crate::matcher::normalize(&name);
+                if normalized.is_empty() {
+                    name.to_lowercase()
+                } else {
+                    normalized
+                }
+            });
         apps.push(LocalApp {
             name,
             version: raw.values.get("DisplayVersion").cloned(),
@@ -89,6 +106,8 @@ pub fn build_apps(keys: Vec<RawKey>) -> (Vec<LocalApp>, usize) {
             product_name: None,
             exe_path,
             install_path,
+            uninstall_string,
+            local_id,
             source: Source::Registry,
         });
     }

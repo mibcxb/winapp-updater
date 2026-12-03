@@ -16,6 +16,8 @@ pub struct LocalApp {
     pub product_name: Option<String>,
     pub exe_path: Option<PathBuf>,
     pub install_path: Option<PathBuf>,
+    pub uninstall_string: Option<String>,
+    pub local_id: String,
     pub source: Source,
 }
 

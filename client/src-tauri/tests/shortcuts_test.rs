@@ -119,6 +119,9 @@ fn keeps_same_name_in_different_directories() {
             .map(|p| p.to_string_lossy().into_owned()),
         Some(r"C:\PortableB".to_string())
     );
+    assert_eq!(apps[0].local_id, r"c:\portablea\demo.exe");
+    assert_eq!(apps[1].local_id, r"c:\portableb\demo.exe");
+    assert!(apps[0].uninstall_string.is_none());
 }
 
 #[test]

@@ -81,6 +81,8 @@ pub fn build_portable_apps(
             product_name: info.product,
             exe_path: Some(PathBuf::from(&info.target)),
             install_path,
+            uninstall_string: None,
+            local_id: target_key.clone(),
             source: Source::Shortcut,
         });
     }

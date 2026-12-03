@@ -50,6 +50,8 @@ fn local(name: &str, version: &str, publisher: &str) -> LocalApp {
         product_name: Some(name.into()),
         exe_path: Some(PathBuf::from(r"C:\Demo\demo.exe")),
         install_path: Some(PathBuf::from(r"C:\Demo")),
+        uninstall_string: None,
+        local_id: r"c:\demo\demo.exe".into(),
         source: Source::Registry,
     }
 }
