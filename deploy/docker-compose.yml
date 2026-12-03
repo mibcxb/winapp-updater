@@ -33,7 +33,7 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: postgresql+psycopg://app:app@db:5432/app
-      ADMIN_TOKEN: ${ADMIN_TOKEN:-dev-token}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?ADMIN_TOKEN must be set}
       SIGNING_KEY_B64: ${SIGNING_KEY_B64:-}
       SIGNING_KEY_ID: ${SIGNING_KEY_ID:-dev}
       STORAGE_ROOT: /srv/build/public
@@ -81,7 +81,7 @@ services:
       TRUST_DOWNLOAD_HASH: ${TRUST_DOWNLOAD_HASH:-true}
       QUARANTINE_MAX_BYTES: ${QUARANTINE_MAX_BYTES:-2097152}
       QUARANTINE_TIMEOUT_S: ${QUARANTINE_TIMEOUT_S:-10}
-      ADMIN_TOKEN: ${ADMIN_TOKEN:-dev-token}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?ADMIN_TOKEN must be set}
     volumes:
       - ../build/public:/data/public
       - ../build/evidence:/data/evidence

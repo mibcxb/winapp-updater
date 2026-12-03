@@ -228,7 +228,9 @@ def build_router(get_session, get_settings) -> APIRouter:
 
     def auth(x_admin_token: str = Header(default="")) -> None:
         expected = get_settings().admin_token
-        if not expected or x_admin_token != expected:
+        if not expected or not secrets.compare_digest(
+            x_admin_token.encode("utf-8"), expected.encode("utf-8")
+        ):
             raise HTTPException(status_code=401, detail="bad token")
 
     def session_dep() -> Session:

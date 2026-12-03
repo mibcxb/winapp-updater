@@ -310,6 +310,12 @@ def test_empty_admin_token_fails_closed(monkeypatch, tmp_path):
     assert client.get("/api/apps", headers={"X-Admin-Token": ""}).status_code == 401
 
 
+def test_dev_token_is_rejected_at_startup(monkeypatch, tmp_path):
+    monkeypatch.setenv("ADMIN_TOKEN", "dev-token")
+    with pytest.raises(RuntimeError, match="dev-token"):
+        create_app(engine=_demo_engine(), storage_root=str(tmp_path))
+
+
 def test_submit_site_request_creates_pending_and_job(client, monkeypatch):
     monkeypatch.setattr("app.api.validate_url", lambda url, hosts: url)
     resp = client.post(

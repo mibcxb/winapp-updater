@@ -51,7 +51,7 @@ class Settings:
             storage_backend=os.getenv("STORAGE_BACKEND", "local"),
             storage_root=os.getenv("STORAGE_ROOT", "./build/public"),
             public_base_url=os.getenv("PUBLIC_BASE_URL", ""),
-            admin_token=os.getenv("ADMIN_TOKEN", "dev-token"),
+            admin_token=os.getenv("ADMIN_TOKEN", ""),
             evidence_dir=os.getenv("EVIDENCE_DIR", "./evidence"),
             evidence_retention_days=int(os.getenv("EVIDENCE_RETENTION_DAYS", "30")),
             discovery_threshold=float(os.getenv("DISCOVERY_THRESHOLD", "0.60")),

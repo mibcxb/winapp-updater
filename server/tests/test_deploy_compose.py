@@ -34,6 +34,8 @@ def test_compose_is_valid_and_wires_init_and_runtime_services():
     ):
         assert key in api_env
     assert api_env["STORAGE_ROOT"] == "/srv/build/public"
+    assert "dev-token" not in api_env["ADMIN_TOKEN"]
+    assert api_env["ADMIN_TOKEN"].startswith("${ADMIN_TOKEN:?")
     assert any(
         "../build/public:/srv/build/public" in volume for volume in services["api"]["volumes"]
     )

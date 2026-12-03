@@ -24,6 +24,10 @@ def create_app(
         settings = Settings(**{**settings.__dict__, "admin_token": admin_token})
     if storage_root:
         settings = Settings(**{**settings.__dict__, "storage_root": storage_root})
+    if settings.admin_token == "dev-token":
+        raise RuntimeError(
+            "ADMIN_TOKEN must not be dev-token; set a strong token or leave it empty to disable admin"
+        )
     engine = engine or make_engine(settings.database_url)
     init_db(engine)
     factory = sessionmaker(engine, expire_on_commit=False)
