@@ -20,6 +20,7 @@ export interface LocalApp {
   publisher: string | null;
   product_name: string | null;
   exe_path: string | null;
+  install_path: string | null;
   source: Source;
 }
 

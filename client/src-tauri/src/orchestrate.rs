@@ -57,11 +57,13 @@ fn to_item(
         .as_ref()
         .or(app.exe_path.as_ref())
         .map(|path| path.to_string_lossy().to_string());
-    let instance_id = format!(
-        "{}@{}",
-        entry.key,
-        install_path.as_deref().unwrap_or(&app.name).to_lowercase()
-    );
+    let instance_identity = app
+        .exe_path
+        .as_ref()
+        .or(app.install_path.as_ref())
+        .map(|path| path.to_string_lossy().to_string())
+        .unwrap_or_else(|| app.name.clone());
+    let instance_id = format!("{}@{}", entry.key, instance_identity.to_lowercase());
     UpdatableItem {
         key: entry.key.clone(),
         display_name: entry.display_name.clone(),

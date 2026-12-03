@@ -160,6 +160,25 @@ fn report_exposes_unsigned_catalog_entries() {
 }
 
 #[test]
+fn report_gives_same_directory_copies_unique_ids() {
+    let e = entry("demo/app", "Demo", "Demo Inc.", "2.0");
+    let mut first = local("Demo", "1.0", "Demo Inc.");
+    first.source = Source::Shortcut;
+    first.install_path = Some(PathBuf::from(r"C:\Portable"));
+    first.exe_path = Some(PathBuf::from(r"C:\Portable\first.exe"));
+
+    let mut second = first.clone();
+    second.exe_path = Some(PathBuf::from(r"C:\Portable\second.exe"));
+
+    let report = build_report(&[first, second], &catalog(vec![e]), &BTreeMap::new());
+    assert_eq!(report.updatable.len(), 2);
+    assert_ne!(
+        report.updatable[0].instance_id,
+        report.updatable[1].instance_id
+    );
+}
+
+#[test]
 fn report_marks_portable_items_with_path_and_unique_ids() {
     let mut e = entry("demo/app", "Demo", "Demo Inc.", "2.0");
     e.download.signature_required = false;
