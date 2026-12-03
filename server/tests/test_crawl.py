@@ -56,7 +56,7 @@ def test_robots_disallowed_raises_and_allowed_path_passes(tmp_path, monkeypatch)
         status_code=200,
         text="User-agent: *\nDisallow: /blocked\n",
     )
-    monkeypatch.setattr("app.crawl.httpx.get", lambda *args, **kwargs: response)
+    monkeypatch.setattr("app.crawl._robots_get", lambda *args, **kwargs: response)
     monkeypatch.setattr("app.crawl.validate_url", lambda url, hosts: url)
     monkeypatch.setattr(
         "app.crawl.pin_url",
@@ -141,14 +141,14 @@ def test_guard_robots_hop_allows_public_https():
 def test_robots_fetch_stops_after_five_redirects(tmp_path, monkeypatch):
     calls = []
 
-    def fake_get(url, **kwargs):
+    def fake_get(url, *args, **kwargs):
         calls.append(url)
         return SimpleNamespace(
             status_code=302,
             headers={"location": f"https://example.com/robots-{len(calls)}"},
         )
 
-    monkeypatch.setattr("app.crawl.httpx.get", fake_get)
+    monkeypatch.setattr("app.crawl._robots_get", fake_get)
     monkeypatch.setattr("app.crawl.validate_url", _allow)
     crawler = PlaywrightCrawler(DomainRateLimiter(interval_s=0), tmp_path)
 

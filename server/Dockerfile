@@ -14,7 +14,7 @@ RUN pip install --no-cache-dir .
 
 FROM base AS api
 EXPOSE 8000
-CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips=127.0.0.1"]
 
 FROM base AS worker
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
