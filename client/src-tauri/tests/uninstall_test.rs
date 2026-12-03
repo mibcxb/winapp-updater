@@ -1,8 +1,10 @@
 use std::path::{Path, PathBuf};
 
 use client_lib::error::UninstallError;
+use client_lib::types::{LocalApp, Source};
 use client_lib::uninstall::{
-    is_safe_portable_path, parse_uninstall_command, portable_uninstall_script, uninstaller_command,
+    canonicalize_portable_dir, is_safe_portable_path, parse_uninstall_command,
+    portable_dir_is_shared, portable_uninstall_script, uninstaller_command,
 };
 
 #[test]
@@ -54,6 +56,61 @@ fn builds_interactive_uninstall_command() {
 }
 
 #[test]
+fn keeps_quoted_msi_arguments_together() {
+    let (_, args) = uninstaller_command("msiexec.exe", Some(r#"/i "C:\Path with space\app.msi""#));
+    let script = args.join(" ");
+    assert!(script.contains("-ArgumentList @("));
+    assert!(script.contains(r#""C:\Path with space\app.msi""#));
+}
+
+#[test]
+fn canonicalizes_and_rejects_path_traversal() {
+    let base = std::env::temp_dir().join("winapp-canonical-test");
+    let app = base.join("App");
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::write(app.join("demo.exe"), b"demo").unwrap();
+
+    assert!(canonicalize_portable_dir(&app).is_ok());
+    let traversal = app.join("..").join("App");
+    assert!(canonicalize_portable_dir(&traversal).is_err());
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+fn portable(local_id: &str, dir: &str) -> LocalApp {
+    LocalApp {
+        name: "Demo".into(),
+        version: Some("1.0".into()),
+        publisher: Some("Demo Inc.".into()),
+        product_name: Some("Demo".into()),
+        exe_path: Some(PathBuf::from(format!(r"{dir}\demo.exe"))),
+        install_path: Some(PathBuf::from(dir)),
+        uninstall_string: None,
+        local_id: local_id.into(),
+        source: Source::Shortcut,
+    }
+}
+
+#[test]
+fn detects_shared_portable_directories() {
+    let a = portable("a", r"C:\Shared");
+    let b = portable("b", r"C:\Shared");
+    let c = portable("c", r"C:\Other");
+
+    assert!(portable_dir_is_shared(
+        "a",
+        Path::new(r"C:\Shared"),
+        &[a.clone(), b.clone()]
+    ));
+    assert!(!portable_dir_is_shared(
+        "a",
+        Path::new(r"C:\Shared"),
+        &[a, c]
+    ));
+}
+
+#[test]
 fn portable_script_uses_recycle_bin_and_removes_shortcuts() {
     let script = portable_uninstall_script(Path::new(r"C:\Portable\Demo"));
     assert!(script.contains("SendToRecycleBin"));
@@ -85,4 +142,10 @@ fn portable_path_safety_rejects_dangerous_locations() {
     )
     .is_err());
     assert!(is_safe_portable_path(Path::new(r"C:\Portable\App2"), &installs, &data_dir).is_ok());
+    assert!(is_safe_portable_path(
+        Path::new(r"C:\Portable\App"),
+        &[PathBuf::from(r"C:\")],
+        &data_dir
+    )
+    .is_ok());
 }

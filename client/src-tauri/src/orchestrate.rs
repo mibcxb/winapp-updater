@@ -1,5 +1,5 @@
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::Serialize;
 
@@ -53,6 +53,7 @@ fn to_item(
     app: &LocalApp,
     entry: &crate::types::CatalogEntry,
     confidence: Confidence,
+    shared_portable: bool,
 ) -> UpdatableItem {
     let install_path = app
         .install_path
@@ -82,7 +83,7 @@ fn to_item(
         instance_id,
         local_id: app.local_id.clone(),
         can_uninstall: app.uninstall_string.is_some()
-            || (app.source == Source::Shortcut && app.install_path.is_some()),
+            || (app.source == Source::Shortcut && app.install_path.is_some() && !shared_portable),
         official_site: entry.official_site.clone(),
         download_page: entry.download_page.clone(),
         fallback_url: entry.fallback_url.clone(),
@@ -125,6 +126,15 @@ pub fn build_report(
     let mut unidentified = Vec::new();
     let mut skipped = Vec::new();
 
+    let mut portable_dirs: HashMap<String, usize> = HashMap::new();
+    for app in apps {
+        if app.source == Source::Shortcut {
+            if let Some(dir) = &app.install_path {
+                *portable_dirs.entry(crate::scan::path_key(dir)).or_default() += 1;
+            }
+        }
+    }
+
     let matcher = Matcher::new(&catalog.entries);
     for app in apps {
         let Some(result) = matcher.match_app(app) else {
@@ -135,7 +145,19 @@ pub fn build_report(
             continue;
         };
         let entry = result.entry;
-        let item = to_item(app, entry, result.confidence);
+        let shared_portable = app.source == Source::Shortcut
+            && app
+                .install_path
+                .as_ref()
+                .map(|dir| {
+                    portable_dirs
+                        .get(&crate::scan::path_key(dir))
+                        .copied()
+                        .unwrap_or(0)
+                        > 1
+                })
+                .unwrap_or(false);
+        let item = to_item(app, entry, result.confidence, shared_portable);
         let Some(latest) = entry.latest.version.clone() else {
             if entry.download.kind == "landing" {
                 updatable.push(item);

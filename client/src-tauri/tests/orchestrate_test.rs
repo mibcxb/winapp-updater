@@ -183,6 +183,25 @@ fn report_exposes_uninstall_capability() {
 }
 
 #[test]
+fn shared_portable_directory_hides_uninstall() {
+    let e = entry("demo/app", "Demo", "Demo Inc.", "2.0");
+
+    let mut first = local("Demo", "1.0", "Demo Inc.");
+    first.source = Source::Shortcut;
+    first.install_path = Some(PathBuf::from(r"C:\Shared"));
+    first.exe_path = Some(PathBuf::from(r"C:\Shared\first.exe"));
+    first.local_id = r"c:\shared\first.exe".into();
+
+    let mut second = first.clone();
+    second.exe_path = Some(PathBuf::from(r"C:\Shared\second.exe"));
+    second.local_id = r"c:\shared\second.exe".into();
+
+    let report = build_report(&[first, second], &catalog(vec![e]), &BTreeMap::new());
+    assert_eq!(report.updatable.len(), 2);
+    assert!(report.updatable.iter().all(|item| !item.can_uninstall));
+}
+
+#[test]
 fn report_gives_same_directory_copies_unique_ids() {
     let e = entry("demo/app", "Demo", "Demo Inc.", "2.0");
     let mut first = local("Demo", "1.0", "Demo Inc.");

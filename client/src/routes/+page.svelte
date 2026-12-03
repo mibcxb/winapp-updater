@@ -630,6 +630,11 @@
                   {#if item.portable}
                     <span class="tag">便携版</span>
                   {/if}
+                  {#if item.portable && !item.can_uninstall}
+                    <span class="tag warn" title="该目录包含其他便携应用，无法自动卸载">
+                      共享目录
+                    </span>
+                  {/if}
                   {#if item.download_type === "direct" && !item.signature_required}
                     <span
                       class="tag warn"

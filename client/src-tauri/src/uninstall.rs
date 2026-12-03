@@ -59,18 +59,46 @@ fn ps_literal(value: &str) -> String {
     value.replace('\'', "''")
 }
 
+fn split_args(raw: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    for ch in raw.chars() {
+        if ch == '"' {
+            in_quotes = !in_quotes;
+            current.push(ch);
+        } else if ch.is_whitespace() && !in_quotes {
+            if !current.is_empty() {
+                args.push(std::mem::take(&mut current));
+            }
+        } else {
+            current.push(ch);
+        }
+    }
+    if !current.is_empty() {
+        args.push(current);
+    }
+    args
+}
+
 pub fn uninstaller_command(program: &str, args: Option<&str>) -> (String, Vec<String>) {
     let program = ps_literal(program);
-    let launch = match args.filter(|value| !value.trim().is_empty()) {
-        Some(args) => format!(
-            "-FilePath ([Environment]::ExpandEnvironmentVariables('{program}')) \
-             -ArgumentList ([Environment]::ExpandEnvironmentVariables('{}')) -Verb RunAs -Wait",
-            ps_literal(args)
-        ),
-        None => format!(
-            "-FilePath ([Environment]::ExpandEnvironmentVariables('{program}')) -Verb RunAs -Wait"
-        ),
-    };
+    let argument_list = args
+        .map(split_args)
+        .filter(|tokens| !tokens.is_empty())
+        .map(|tokens| {
+            let items = tokens
+                .iter()
+                .map(|token| format!("'{}'", ps_literal(token)))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(" -ArgumentList @({items})")
+        })
+        .unwrap_or_default();
+    let launch = format!(
+        "-FilePath ([Environment]::ExpandEnvironmentVariables('{program}'))\
+         {argument_list} -Verb RunAs -Wait"
+    );
     let script = format!(
         "$ErrorActionPreference = 'Stop'; try {{ Start-Process {launch} }} \
          catch {{ if ($_.Exception.Message -match 'cancel|取消') {{ exit 1223 }}; throw }}"
@@ -84,6 +112,35 @@ pub fn uninstaller_command(program: &str, args: Option<&str>) -> (String, Vec<St
             script,
         ],
     )
+}
+
+pub fn canonicalize_portable_dir(dir: &Path) -> Result<PathBuf, String> {
+    let canonical = std::fs::canonicalize(dir).map_err(|err| format!("无法解析安装目录：{err}"))?;
+    let text = canonical.to_string_lossy();
+    let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
+    let canonical = PathBuf::from(text);
+    if path_key(&canonical) != path_key(dir) {
+        return Err("安装目录包含链接或路径跳转，已阻止".into());
+    }
+    Ok(canonical)
+}
+
+pub fn portable_dir_is_shared(
+    target_id: &str,
+    target_dir: &Path,
+    apps: &[crate::types::LocalApp],
+) -> bool {
+    let key = path_key(target_dir);
+    apps.iter().any(|app| {
+        app.local_id.as_str() != target_id
+            && app.source == crate::types::Source::Shortcut
+            && app
+                .install_path
+                .as_ref()
+                .map(|path| path_key(path))
+                .as_deref()
+                == Some(key.as_str())
+    })
 }
 
 pub fn launch_uninstaller(program: &str, args: Option<&str>) -> Result<(), UninstallError> {
@@ -194,6 +251,9 @@ pub fn is_safe_portable_path(
         return Err("安装目录属于本应用数据目录".into());
     }
     for install in registry_installs {
+        if install.components().count() < 3 {
+            continue;
+        }
         if under(dir, install) || under(install, dir) {
             return Err("安装目录与已安装应用重叠".into());
         }

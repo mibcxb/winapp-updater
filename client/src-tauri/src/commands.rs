@@ -572,7 +572,7 @@ pub fn uninstall_app(
     state: State<'_, AppState>,
     local_id: String,
 ) -> Result<(), AppError> {
-    let (target, registry_installs, data_dir) = {
+    let (target, registry_installs, data_dir, portable_dir) = {
         let apps = state.apps.lock().unwrap();
         let target = apps
             .iter()
@@ -584,7 +584,32 @@ pub fn uninstall_app(
             .filter(|item| item.source == crate::types::Source::Registry)
             .filter_map(|item| item.install_path.clone())
             .collect();
-        (target, registry_installs, state.data_dir.clone())
+        let portable_dir = if target.source == crate::types::Source::Shortcut {
+            let Some(dir) = target.install_path.as_deref() else {
+                return Err(AppError::new(
+                    "E_UNINSTALL_MISSING",
+                    "找不到便携版安装目录，请重新扫描",
+                ));
+            };
+            if crate::uninstall::portable_dir_is_shared(&target.local_id, dir, &apps) {
+                return Err(AppError::new(
+                    "E_UNINSTALL_UNSAFE",
+                    "该目录包含其他便携应用，已阻止自动删除，请手动处理。",
+                ));
+            }
+            Some(
+                crate::uninstall::canonicalize_portable_dir(dir)
+                    .map_err(|reason| AppError::new("E_UNINSTALL_UNSAFE", reason))?,
+            )
+        } else {
+            None
+        };
+        (
+            target,
+            registry_installs,
+            state.data_dir.clone(),
+            portable_dir,
+        )
     };
 
     let handle = app.clone();
@@ -600,7 +625,7 @@ pub fn uninstall_app(
                 })
                 .unwrap_or(Err(crate::error::UninstallError::Missing)),
             crate::types::Source::Shortcut => {
-                let Some(dir) = target.install_path.as_deref() else {
+                let Some(dir) = portable_dir.as_deref() else {
                     return emit_uninstall_result(
                         &handle,
                         event_id,
