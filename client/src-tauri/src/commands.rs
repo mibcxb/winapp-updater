@@ -43,6 +43,23 @@ fn sanitize_path_component(raw: &str) -> String {
     }
 }
 
+fn ensure_install_supported(portable: bool) -> Result<(), AppError> {
+    if portable {
+        return Err(AppError::new(
+            "E_INSTALL_PORTABLE",
+            "便携版不支持自动安装，请下载安装包后手动解压覆盖。",
+        ));
+    }
+    Ok(())
+}
+
+fn download_dir(data_dir: &Path, key: &str, version: &str) -> PathBuf {
+    data_dir
+        .join("downloads")
+        .join(sanitize_path_component(&key.replace('/', "_")))
+        .join(sanitize_path_component(version))
+}
+
 fn hash_file(path: &Path) -> std::io::Result<String> {
     let mut file = std::fs::File::open(path)?;
     let mut hasher = Sha256::new();
@@ -361,11 +378,7 @@ pub async fn download_update(
         .version
         .clone()
         .unwrap_or_else(|| "unknown".into());
-    let dir = state
-        .data_dir
-        .join("downloads")
-        .join(sanitize_path_component(&entry.key.replace('/', "_")))
-        .join(sanitize_path_component(&version));
+    let dir = download_dir(&state.data_dir, &entry.key, &version);
     let Some(task) = state.downloads.start(&entry.key) else {
         return Err(AppError::new(
             "E_DOWNLOAD_BUSY",
@@ -464,7 +477,9 @@ pub fn install_update(
     app: AppHandle,
     state: State<'_, AppState>,
     key: String,
+    portable: bool,
 ) -> Result<(), AppError> {
+    ensure_install_supported(portable)?;
     let (entry, file, kind) = {
         let catalog = state
             .catalog
@@ -623,6 +638,31 @@ pub fn open_log_dir() -> Result<(), AppError> {
 }
 
 #[tauri::command]
+pub fn open_download_dir(state: State<'_, AppState>, key: String) -> Result<(), AppError> {
+    let catalog = state
+        .catalog
+        .lock()
+        .unwrap()
+        .clone()
+        .ok_or_else(|| AppError::new("E_OPEN", "catalog not loaded"))?;
+    let entry = catalog
+        .entries
+        .iter()
+        .find(|entry| entry.key == key)
+        .ok_or_else(|| AppError::new("E_OPEN", "entry not found"))?;
+    let version = entry
+        .latest
+        .version
+        .clone()
+        .unwrap_or_else(|| "unknown".into());
+    let dir = download_dir(&state.data_dir, &entry.key, &version);
+    if !dir.exists() {
+        return Err(AppError::new("E_OPEN", "下载目录不存在，请先下载安装包。"));
+    }
+    open::that(dir).map_err(|err| AppError::new("E_OPEN", err.to_string()))
+}
+
+#[tauri::command]
 pub fn get_catalog_status(state: State<'_, AppState>) -> serde_json::Value {
     let catalog = state.catalog.lock().unwrap();
     match catalog.as_ref() {
@@ -772,6 +812,13 @@ mod signature_policy_tests {
         let e = entry(None, None);
         let err = signature_preflight(true, &e, "下载").unwrap_err();
         assert_eq!(err.code, "E_DOWNLOAD_UNVERIFIED");
+    }
+
+    #[test]
+    fn rejects_portable_install() {
+        let err = ensure_install_supported(true).unwrap_err();
+        assert_eq!(err.code, "E_INSTALL_PORTABLE");
+        assert!(ensure_install_supported(false).is_ok());
     }
 
     #[test]
