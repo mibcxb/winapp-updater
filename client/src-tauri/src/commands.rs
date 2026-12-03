@@ -19,7 +19,9 @@ use crate::scan::registry::{build_apps, scan_registry};
 use crate::scan::shortcuts::{build_portable_apps, scan_desktop_shortcuts};
 use crate::state::{data_dir, load_settings, save_settings as persist_settings, Settings};
 use crate::types::{Catalog, CatalogEntry, LocalApp};
-use crate::verify::{signed_by_expected, verify_signature, SignatureStatus};
+use crate::verify::{
+    signature_policy, signed_by_expected, verify_signature, SignaturePolicy, SignatureStatus,
+};
 
 fn sanitize_path_component(raw: &str) -> String {
     let mapped: String = raw
@@ -83,10 +85,47 @@ fn verify_downloaded_file(path: &Path, entry: &CatalogEntry) -> Result<(), AppEr
     Ok(())
 }
 
+fn enforce_signature(
+    path: &Path,
+    policy: SignaturePolicy,
+    signer_subjects: &[String],
+) -> Result<(), AppError> {
+    if policy != SignaturePolicy::Required {
+        return Ok(());
+    }
+    match verify_signature(path) {
+        Ok(info) if info.status == SignatureStatus::Valid => {
+            if signed_by_expected(&info, signer_subjects) {
+                Ok(())
+            } else {
+                let _ = std::fs::remove_file(path);
+                Err(AppError::new(
+                    "E_DOWNLOAD_SIGNATURE",
+                    "数字签名证书主体与目录声明不一致，文件已删除。",
+                ))
+            }
+        }
+        Ok(info) => {
+            let _ = std::fs::remove_file(path);
+            Err(AppError::new(
+                "E_DOWNLOAD_SIGNATURE",
+                signature_message(info.status),
+            ))
+        }
+        Err(err) => {
+            let _ = std::fs::remove_file(path);
+            Err(AppError::new(
+                "E_DOWNLOAD_SIGNATURE",
+                format!("无法校验数字签名：{err}"),
+            ))
+        }
+    }
+}
+
 fn signature_message(status: SignatureStatus) -> &'static str {
     match status {
         SignatureStatus::NotSigned => {
-            "安装包没有数字签名。部分官方安装包（如 7-Zip）本身未签名；可在设置中关闭“强制校验安装包数字签名”，或打开官网手动安装。"
+            "安装包没有数字签名，且目录未允许此应用豁免验签；文件已删除。请打开官网手动安装。"
         }
         SignatureStatus::Invalid => "安装包数字签名无效，文件已删除。",
         SignatureStatus::Valid => "",
@@ -325,12 +364,22 @@ pub async fn download_update(
         return Err(AppError::new("E_DOWNLOAD_CANCELLED", "download cancelled"));
     }
     state.verified.lock().unwrap().remove(&key);
-    let policy = DownloadPolicy {
+    let download_policy = DownloadPolicy {
         allowed_hosts: entry.allowed_hosts.clone(),
         allow_loopback: false,
         allow_public_redirects: settings.allow_hash_redirects && entry.download.sha256.is_some(),
     };
-    let requires_signature = settings.require_signature || entry.download.signature_required;
+    let policy = signature_policy(
+        settings.require_signature,
+        &entry.download,
+        &entry.match_info.signer_subjects,
+    );
+    if policy == SignaturePolicy::MissingHash {
+        return Err(AppError::new(
+            "E_DOWNLOAD_UNVERIFIED",
+            "目录未要求数字签名且缺少 SHA-256，无法安全下载。请打开官网手动安装。",
+        ));
+    }
     let handle = app.clone();
     let state_key = entry.key.clone();
     let event_key = key.clone();
@@ -340,7 +389,7 @@ pub async fn download_update(
     );
     let result = crate::download::download(
         &entry,
-        &policy,
+        &download_policy,
         &dir,
         &settings.proxy_url,
         &cancel,
@@ -370,47 +419,17 @@ pub async fn download_update(
             return Err(AppError::new(code, message));
         }
     };
-    if requires_signature {
+    if policy == SignaturePolicy::Required {
         let _ = app.emit(
             "download://state",
             serde_json::json!({ "key": key, "state": "verifying" }),
         );
-        match verify_signature(&path) {
-            Ok(info) if info.status == SignatureStatus::Valid => {
-                if !signed_by_expected(&info, &entry.match_info.signer_subjects) {
-                    let _ = std::fs::remove_file(&path);
-                    let _ = app.emit(
-                        "download://state",
-                        serde_json::json!({ "key": key, "state": "failed" }),
-                    );
-                    return Err(AppError::new(
-                        "E_DOWNLOAD_SIGNATURE",
-                        "数字签名证书主体与目录声明不一致，文件已删除。",
-                    ));
-                }
-            }
-            Ok(info) => {
-                let _ = std::fs::remove_file(&path);
-                let _ = app.emit(
-                    "download://state",
-                    serde_json::json!({ "key": key, "state": "failed" }),
-                );
-                return Err(AppError::new(
-                    "E_DOWNLOAD_SIGNATURE",
-                    signature_message(info.status),
-                ));
-            }
-            Err(err) => {
-                let _ = std::fs::remove_file(&path);
-                let _ = app.emit(
-                    "download://state",
-                    serde_json::json!({ "key": key, "state": "failed" }),
-                );
-                return Err(AppError::new(
-                    "E_DOWNLOAD_SIGNATURE",
-                    format!("无法校验数字签名：{err}"),
-                ));
-            }
+        if let Err(err) = enforce_signature(&path, policy, &entry.match_info.signer_subjects) {
+            let _ = app.emit(
+                "download://state",
+                serde_json::json!({ "key": key, "state": "failed" }),
+            );
+            return Err(err);
         }
     }
     if let Some(key_dir) = dir.parent() {
@@ -463,42 +482,25 @@ pub fn install_update(
             .ok_or_else(|| AppError::new("E_INSTALL_LAUNCH", "installer not downloaded"))?;
         (entry, file, kind)
     };
-    let require_signature = {
-        let settings = state.settings.lock().unwrap();
-        settings.require_signature || entry.download.signature_required
-    };
+    let require_signature = state.settings.lock().unwrap().require_signature;
 
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let result = (|| -> Result<(), AppError> {
             verify_downloaded_file(&file, &entry)?;
-            if require_signature {
-                match verify_signature(&file) {
-                    Ok(info) if info.status == SignatureStatus::Valid => {
-                        if !signed_by_expected(&info, &entry.match_info.signer_subjects) {
-                            let _ = std::fs::remove_file(&file);
-                            return Err(AppError::new(
-                                "E_DOWNLOAD_SIGNATURE",
-                                "数字签名证书主体与目录声明不一致，文件已删除。",
-                            ));
-                        }
-                    }
-                    Ok(info) => {
-                        let _ = std::fs::remove_file(&file);
-                        return Err(AppError::new(
-                            "E_DOWNLOAD_SIGNATURE",
-                            signature_message(info.status),
-                        ));
-                    }
-                    Err(err) => {
-                        let _ = std::fs::remove_file(&file);
-                        return Err(AppError::new(
-                            "E_DOWNLOAD_SIGNATURE",
-                            format!("无法校验数字签名：{err}"),
-                        ));
-                    }
-                }
+            let policy = signature_policy(
+                require_signature,
+                &entry.download,
+                &entry.match_info.signer_subjects,
+            );
+            if policy == SignaturePolicy::MissingHash {
+                let _ = std::fs::remove_file(&file);
+                return Err(AppError::new(
+                    "E_DOWNLOAD_UNVERIFIED",
+                    "目录未要求数字签名且缺少 SHA-256，无法安全安装。请打开官网手动安装。",
+                ));
             }
+            enforce_signature(&file, policy, &entry.match_info.signer_subjects)?;
             install::launch_installer(&file, &kind).map_err(|err| {
                 let code = err.code();
                 AppError::new(code, err.to_string())
@@ -734,5 +736,28 @@ mod tests {
         let expected = hex::encode(Sha256::digest(payload)).to_uppercase();
         let e = entry(Some(payload.len() as u64), Some(expected));
         assert!(verify_downloaded_file(&path, &e).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod signature_policy_tests {
+    use super::*;
+
+    #[test]
+    fn exempt_policy_keeps_file_without_running_authenticode() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("setup.exe");
+        std::fs::write(&path, b"demo").unwrap();
+        assert!(enforce_signature(&path, SignaturePolicy::Exempt, &[]).is_ok());
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn skipped_policy_keeps_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("setup.exe");
+        std::fs::write(&path, b"demo").unwrap();
+        assert!(enforce_signature(&path, SignaturePolicy::Skipped, &[]).is_ok());
+        assert!(path.exists());
     }
 }
