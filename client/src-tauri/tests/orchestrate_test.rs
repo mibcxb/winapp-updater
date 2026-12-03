@@ -162,6 +162,27 @@ fn report_exposes_unsigned_catalog_entries() {
 }
 
 #[test]
+fn report_exposes_uninstall_capability() {
+    let mut registry = local("Demo", "1.0", "Demo Inc.");
+    registry.uninstall_string = Some(r#""C:\Demo\uninstall.exe""#.into());
+
+    let mut portable = local("Demo", "1.0", "Demo Inc.");
+    portable.source = Source::Shortcut;
+    portable.exe_path = Some(PathBuf::from(r"C:\Portable\demo.exe"));
+    portable.install_path = Some(PathBuf::from(r"C:\Portable"));
+    portable.local_id = r"c:\portable\demo.exe".into();
+
+    let report = build_report(
+        &[registry, portable],
+        &catalog(vec![entry("demo/app", "Demo", "Demo Inc.", "2.0")]),
+        &BTreeMap::new(),
+    );
+    assert_eq!(report.updatable.len(), 2);
+    assert!(report.updatable.iter().all(|item| item.can_uninstall));
+    assert_ne!(report.updatable[0].local_id, report.updatable[1].local_id);
+}
+
+#[test]
 fn report_gives_same_directory_copies_unique_ids() {
     let e = entry("demo/app", "Demo", "Demo Inc.", "2.0");
     let mut first = local("Demo", "1.0", "Demo Inc.");

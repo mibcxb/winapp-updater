@@ -21,6 +21,8 @@ export interface LocalApp {
   product_name: string | null;
   exe_path: string | null;
   install_path: string | null;
+  uninstall_string: string | null;
+  local_id: string;
   source: Source;
 }
 
@@ -38,6 +40,8 @@ export interface UpdatableItem {
   install_path: string | null;
   portable: boolean;
   instance_id: string;
+  local_id: string;
+  can_uninstall: boolean;
   official_site: string;
   download_page: string;
   fallback_url: string;

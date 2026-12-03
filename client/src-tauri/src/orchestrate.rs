@@ -22,6 +22,8 @@ pub struct UpdatableItem {
     pub install_path: Option<String>,
     pub portable: bool,
     pub instance_id: String,
+    pub local_id: String,
+    pub can_uninstall: bool,
     pub official_site: String,
     pub download_page: String,
     pub fallback_url: String,
@@ -78,6 +80,9 @@ fn to_item(
         install_path,
         portable: app.source == Source::Shortcut,
         instance_id,
+        local_id: app.local_id.clone(),
+        can_uninstall: app.uninstall_string.is_some()
+            || (app.source == Source::Shortcut && app.install_path.is_some()),
         official_site: entry.official_site.clone(),
         download_page: entry.download_page.clone(),
         fallback_url: entry.fallback_url.clone(),
