@@ -296,9 +296,15 @@ fn scan_local_apps() -> Result<ScanResult, AppError> {
     }
 }
 
+async fn scan_local_apps_async() -> Result<ScanResult, AppError> {
+    tauri::async_runtime::spawn_blocking(scan_local_apps)
+        .await
+        .map_err(|err| AppError::new("E_SCAN_REGISTRY", err.to_string()))?
+}
+
 #[tauri::command]
-pub fn scan_apps(state: State<'_, AppState>) -> Result<ScanResult, AppError> {
-    let scan = scan_local_apps()?;
+pub async fn scan_apps(state: State<'_, AppState>) -> Result<ScanResult, AppError> {
+    let scan = scan_local_apps_async().await?;
     *state.apps.lock().unwrap() = scan.apps.clone();
     Ok(scan)
 }
@@ -350,7 +356,7 @@ pub async fn check_updates(
 
     let Some(catalog) = refreshed else {
         let started = Instant::now();
-        let scan = scan_local_apps()?;
+        let scan = scan_local_apps_async().await?;
         *state.apps.lock().unwrap() = scan.apps.clone();
         let mut report = build_scan_only_report(&scan.apps, catalog_error);
         report.scanned = scan.apps.len();
@@ -361,7 +367,7 @@ pub async fn check_updates(
     *state.catalog.lock().unwrap() = Some(catalog.clone());
 
     let started = Instant::now();
-    let scan = scan_local_apps()?;
+    let scan = scan_local_apps_async().await?;
     *state.apps.lock().unwrap() = scan.apps.clone();
     let mut report = build_report(&scan.apps, &catalog, &settings.skip_versions);
     report.scanned = scan.apps.len();
@@ -464,7 +470,27 @@ pub async fn download_update(
             "download://state",
             serde_json::json!({ "key": key, "state": "verifying" }),
         );
-        if let Err(err) = enforce_signature(&path, policy, &entry.match_info.signer_subjects) {
+        let verify_path = path.clone();
+        let signer_subjects = entry.match_info.signer_subjects.clone();
+        let verification = tauri::async_runtime::spawn_blocking(move || {
+            enforce_signature(&verify_path, policy, &signer_subjects)
+        })
+        .await;
+        let verification = match verification {
+            Ok(result) => result,
+            Err(err) => {
+                let _ = std::fs::remove_file(&path);
+                let _ = app.emit(
+                    "download://state",
+                    serde_json::json!({ "key": key, "state": "failed" }),
+                );
+                return Err(AppError::new(
+                    "E_DOWNLOAD_SIGNATURE",
+                    format!("数字签名校验任务失败：{err}"),
+                ));
+            }
+        };
+        if let Err(err) = verification {
             let _ = app.emit(
                 "download://state",
                 serde_json::json!({ "key": key, "state": "failed" }),

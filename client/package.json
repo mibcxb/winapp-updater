@@ -15,7 +15,6 @@
   "license": "MIT",
   "dependencies": {
     "@tauri-apps/api": "^2",
-    "@tauri-apps/plugin-opener": "^2",
     "pinyin-pro": "^3.29.5"
   },
   "devDependencies": {

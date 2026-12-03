@@ -55,7 +55,9 @@ fn builds_interactive_installer_commands() {
     assert_eq!(program, "powershell");
     let joined = args.join(" ");
     assert!(joined.contains("RunAs"));
-    assert!(joined.contains("-Wait"));
+    assert!(joined.contains("-PassThru"));
+    assert!(joined.contains("WaitForExit"));
+    assert!(joined.contains("ExitCode"));
     assert!(joined.contains("$ErrorActionPreference = 'Stop'"));
     assert!(joined.contains("C:\\Temp\\setup.exe"));
     assert!(!joined.contains("/qn"));
@@ -66,7 +68,9 @@ fn builds_interactive_installer_commands() {
     let joined = args.join(" ");
     assert!(joined.contains("msiexec"));
     assert!(joined.contains("/i"));
-    assert!(joined.contains("-Wait"));
+    assert!(joined.contains("-PassThru"));
+    assert!(joined.contains("WaitForExit"));
+    assert!(joined.contains("ExitCode"));
     assert!(joined.contains("$ErrorActionPreference = 'Stop'"));
     assert!(!joined.contains("/qn"));
     assert!(!joined.contains("/quiet"));

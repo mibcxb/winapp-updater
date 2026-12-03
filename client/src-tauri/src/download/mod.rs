@@ -2,7 +2,7 @@ pub mod guard;
 pub mod registry;
 
 use std::io::Write;
-use std::net::{IpAddr, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -97,9 +97,12 @@ fn is_public_ip(ip: IpAddr) -> bool {
     }
 }
 
-async fn ensure_public_redirect(url: &Url, policy: &DownloadPolicy) -> Result<(), DownloadError> {
+async fn ensure_public_redirect(
+    url: &Url,
+    policy: &DownloadPolicy,
+) -> Result<Vec<SocketAddr>, DownloadError> {
     if policy.allow_loopback && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "::1")) {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let host = url
         .host_str()
@@ -114,18 +117,19 @@ async fn ensure_public_redirect(url: &Url, policy: &DownloadPolicy) -> Result<()
     .await;
     let addresses = match resolved {
         Ok(Ok(addresses)) => addresses,
-        // In proxy/intranet setups the proxy may be the only resolver. The
-        // server already validated the CDN chain; let the proxy proceed.
         Ok(Err(err)) => {
-            tracing::warn!(?err, "failed to resolve redirect host locally");
-            return Ok(());
+            return Err(DownloadError::Host(format!("重定向域名解析失败：{err}")));
         }
         Err(err) => {
-            tracing::warn!(?err, "redirect DNS worker failed");
-            return Ok(());
+            return Err(DownloadError::Host(format!(
+                "重定向域名解析任务失败：{err}"
+            )));
         }
     };
-    for address in addresses {
+    if addresses.is_empty() {
+        return Err(DownloadError::Host("重定向域名没有可用地址".into()));
+    }
+    for address in &addresses {
         if !is_public_ip(address.ip()) {
             return Err(DownloadError::Host(format!(
                 "private address: {}",
@@ -133,7 +137,38 @@ async fn ensure_public_redirect(url: &Url, policy: &DownloadPolicy) -> Result<()
             )));
         }
     }
-    Ok(())
+    Ok(addresses)
+}
+
+fn build_download_client(
+    proxy_url: &str,
+    resolve: Option<(&str, &[SocketAddr])>,
+) -> Result<reqwest::Client, DownloadError> {
+    let mut builder = crate::net::client_builder(proxy_url)
+        .map_err(DownloadError::Network)?
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none());
+    if let Some((host, addresses)) = resolve {
+        if !addresses.is_empty() {
+            builder = builder.resolve_to_addrs(host, addresses);
+        }
+    }
+    builder
+        .build()
+        .map_err(|err| DownloadError::Network(err.to_string()))
+}
+
+async fn send_download_request(
+    proxy_url: &str,
+    url: &Url,
+    resolve: Option<(&str, &[SocketAddr])>,
+) -> Result<reqwest::Response, DownloadError> {
+    build_download_client(proxy_url, resolve)?
+        .get(url.clone())
+        .send()
+        .await
+        .map_err(|err| DownloadError::Network(err.to_string()))
 }
 
 pub async fn download(
@@ -152,19 +187,8 @@ pub async fn download(
     let mut url = Url::parse(raw_url).map_err(|_| DownloadError::Host("bad url".into()))?;
     validate_download_url(&url, policy)?;
 
-    let client = crate::net::client_builder(proxy_url)
-        .map_err(DownloadError::Network)?
-        .connect_timeout(Duration::from_secs(15))
-        .read_timeout(Duration::from_secs(30))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|e| DownloadError::Network(e.to_string()))?;
-
-    let mut response = client
-        .get(url.clone())
-        .send()
-        .await
-        .map_err(|e| DownloadError::Network(e.to_string()))?;
+    let mut pinned: Option<(String, Vec<SocketAddr>)> = None;
+    let mut response = send_download_request(proxy_url, &url, None).await?;
     for _ in 0..5 {
         if !response.status().is_redirection() {
             break;
@@ -179,13 +203,14 @@ pub async fn download(
         if policy.allow_public_redirects
             && !host_allowed(url.host_str().unwrap_or(""), &policy.allowed_hosts)
         {
-            ensure_public_redirect(&url, policy).await?;
+            let addresses = ensure_public_redirect(&url, policy).await?;
+            let host = url.host_str().unwrap_or("").to_string();
+            pinned = (!addresses.is_empty()).then_some((host, addresses));
         }
-        response = client
-            .get(url.clone())
-            .send()
-            .await
-            .map_err(|e| DownloadError::Network(e.to_string()))?;
+        let resolve = pinned
+            .as_ref()
+            .map(|(host, addresses)| (host.as_str(), addresses.as_slice()));
+        response = send_download_request(proxy_url, &url, resolve).await?;
     }
     if !response.status().is_success() {
         return Err(DownloadError::Network(format!(

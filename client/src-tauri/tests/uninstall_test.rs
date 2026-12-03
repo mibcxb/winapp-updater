@@ -50,7 +50,9 @@ fn builds_interactive_uninstall_command() {
     let script = args.join(" ");
     assert!(script.contains("Start-Process"));
     assert!(script.contains("-Verb RunAs"));
-    assert!(script.contains("-Wait"));
+    assert!(script.contains("-PassThru"));
+    assert!(script.contains("WaitForExit"));
+    assert!(script.contains("ExitCode"));
     assert!(!script.contains("/quiet"));
     assert!(!script.contains("/qn"));
 }

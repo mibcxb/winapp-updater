@@ -9,8 +9,12 @@ fn quote_ps(path: &Path) -> String {
 
 fn install_script(launch: &str) -> String {
     format!(
-        "$ErrorActionPreference = 'Stop'; try {{ Start-Process {launch} -Wait }} \
-         catch {{ if ($_.Exception.Message -match 'cancel|取消') {{ exit 1223 }}; throw }}"
+        "$ErrorActionPreference = 'Stop'; try {{ \
+         $p = Start-Process {launch} -PassThru; \
+         $p.WaitForExit(); \
+         if ($null -eq $p.ExitCode) {{ exit 1 }}; \
+         exit $p.ExitCode \
+         }} catch {{ if ($_.Exception.Message -match 'cancel|取消') {{ exit 1223 }}; throw }}"
     )
 }
 

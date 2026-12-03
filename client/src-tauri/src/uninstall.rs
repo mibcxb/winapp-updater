@@ -97,11 +97,15 @@ pub fn uninstaller_command(program: &str, args: Option<&str>) -> (String, Vec<St
         .unwrap_or_default();
     let launch = format!(
         "-FilePath ([Environment]::ExpandEnvironmentVariables('{program}'))\
-         {argument_list} -Verb RunAs -Wait"
+         {argument_list} -Verb RunAs"
     );
     let script = format!(
-        "$ErrorActionPreference = 'Stop'; try {{ Start-Process {launch} }} \
-         catch {{ if ($_.Exception.Message -match 'cancel|取消') {{ exit 1223 }}; throw }}"
+        "$ErrorActionPreference = 'Stop'; try {{ \
+         $p = Start-Process {launch} -PassThru; \
+         $p.WaitForExit(); \
+         if ($null -eq $p.ExitCode) {{ exit 1 }}; \
+         exit $p.ExitCode \
+         }} catch {{ if ($_.Exception.Message -match 'cancel|取消') {{ exit 1223 }}; throw }}"
     );
     (
         "powershell".into(),

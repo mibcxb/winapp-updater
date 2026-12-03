@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import { listen } from "@tauri-apps/api/event";
+  import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { pinyin } from "pinyin-pro";
   import type { Settings, UnidentifiedItem, UpdateReport, UpdatableItem } from "$lib/types";
 
@@ -28,6 +28,13 @@
   };
   let uninstallTarget: UninstallTarget | null = null;
   let uninstalling: Record<string, boolean> = {};
+  let unlisteners: UnlistenFn[] = [];
+  let refreshSeq = 0;
+
+  onDestroy(() => {
+    for (const unlisten of unlisteners) unlisten();
+    unlisteners = [];
+  });
   let view: View = "main";
   let notice = "";
   let submitTarget: UnidentifiedItem | null = null;
@@ -112,7 +119,7 @@
       error = errorText(e);
     }
 
-    await listen<{ key: string; received: number; total: number | null }>(
+    unlisteners.push(await listen<{ key: string; received: number; total: number | null }>(
       "download://progress",
       (event) => {
         const { key, received, total } = event.payload;
@@ -129,9 +136,9 @@
           speedSamples = { ...speedSamples, [key]: { time: now, received } };
         }
       },
-    );
+    ));
 
-    await listen<{ key: string; state: string }>("download://state", (event) => {
+    unlisteners.push(await listen<{ key: string; state: string }>("download://state", (event) => {
       const { key, state } = event.payload;
       if (state === "downloaded") {
         downloadedKeys = { ...downloadedKeys, [key]: true };
@@ -152,9 +159,9 @@
       } else {
         downloadStates = { ...downloadStates, [key]: state };
       }
-    });
+    }));
 
-    await listen<{
+    unlisteners.push(await listen<{
       key: string;
       ok: boolean;
       code: string | null;
@@ -172,9 +179,9 @@
       if (rescan) {
         void refresh(false);
       }
-    });
+    }));
 
-    await listen<{
+    unlisteners.push(await listen<{
       local_id: string;
       ok: boolean;
       code: string | null;
@@ -192,11 +199,11 @@
       if (rescan) {
         void refresh(false);
       }
-    });
+    }));
 
-    await listen<string>("log://warning", (event) => {
+    unlisteners.push(await listen<string>("log://warning", (event) => {
       warning = event.payload;
-    });
+    }));
 
     await loadCatalogStatus();
     if (settings?.auto_check_on_start) {
@@ -205,32 +212,39 @@
   });
 
   async function refresh(force = true) {
+    const seq = ++refreshSeq;
     busy = true;
     error = "";
     try {
-      report = sortReport(
+      const next = sortReport(
         await invoke<UpdateReport>("check_updates", {
           forceCatalogRefresh: force,
         }),
       );
+      if (seq !== refreshSeq) return;
+      report = next;
       await loadCatalogStatus();
       if (settings) {
         settings.last_check_at = new Date().toISOString();
         invoke("save_settings", { settings }).catch((e) => (warning = errorText(e)));
       }
     } catch (e) {
-      error = errorText(e);
+      if (seq === refreshSeq) error = errorText(e);
     } finally {
-      busy = false;
+      if (seq === refreshSeq) busy = false;
     }
   }
 
   async function download(key: string) {
+    downloadStates = { ...downloadStates, [key]: "downloading" };
     try {
       await invoke("download_update", { key });
       return true;
     } catch (e) {
       error = errorText(e);
+      const next = { ...downloadStates };
+      delete next[key];
+      downloadStates = next;
       return false;
     }
   }
@@ -481,12 +495,49 @@
   function dismissReportError() {
     report = report ? { ...report, catalog_error: null } : null;
   }
+
+  function focusTrap(node: HTMLElement) {
+    const previous = document.activeElement as HTMLElement | null;
+    const selector =
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const focusables = () =>
+      Array.from(node.querySelectorAll<HTMLElement>(selector)).filter(
+        (element) => element.getAttribute("aria-hidden") !== "true",
+      );
+    const preferred = node.querySelector<HTMLElement>("[data-autofocus]");
+    (preferred ?? focusables()[0])?.focus();
+
+    function onKeydown(event: KeyboardEvent) {
+      if (event.key !== "Tab") return;
+      const items = focusables();
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    node.addEventListener("keydown", onKeydown);
+    return {
+      destroy() {
+        node.removeEventListener("keydown", onKeydown);
+        previous?.focus();
+      },
+    };
+  }
 </script>
 
 <svelte:window
   onkeydown={(event) => {
     if (event.key !== "Escape") return;
-    if (submitTarget) {
+    if (uninstallTarget) {
+      uninstallTarget = null;
+    } else if (submitTarget) {
       submitTarget = null;
     } else if (view !== "main") {
       backToMain();
@@ -689,6 +740,9 @@
                     <button class="btn btn-ghost" onclick={() => cancelDownload(item.key)}>取消</button>
                   {:else}
                     <span class="installing"><span class="spinner" aria-hidden="true"></span>准备下载…</span>
+                    <button class="btn btn-ghost" onclick={() => cancelDownload(item.key)}>
+                      取消
+                    </button>
                   {/if}
                 {:else if installing[item.key]}
                   <span class="installing"><span class="spinner" aria-hidden="true"></span>安装中…</span>
@@ -844,7 +898,7 @@
           <span class="chevron" aria-hidden="true">›</span>
         </summary>
         <div class="group-body">
-          {#each report.unidentified as item, index (index)}
+          {#each report.unidentified as item (item.local.local_id)}
             <article class="app-row">
               <div
                 class="app-avatar muted-avatar"
@@ -1115,7 +1169,7 @@
 
   {#if submitTarget}
     <div class="drawer-backdrop" role="presentation">
-      <div class="modal" role="dialog" aria-modal="true" aria-label="提交官网">
+      <div class="modal" role="dialog" aria-modal="true" aria-label="提交官网" use:focusTrap>
         <header class="drawer-head">
           <h2>提交官网</h2>
           <button class="icon-btn" aria-label="关闭提交" onclick={() => (submitTarget = null)}>×</button>
@@ -1127,7 +1181,12 @@
           </p>
           <label class="field">
             <span>官网或官方下载页 URL</span>
-            <input bind:value={submitUrl} placeholder="https://example.com/download" spellcheck="false" />
+            <input
+              bind:value={submitUrl}
+              placeholder="https://example.com/download"
+              spellcheck="false"
+              data-autofocus
+            />
           </label>
           <p class="hint">
             提交后由服务端在隔离环境静态解析，管理员审核通过后才会进入目录。请勿提交网盘、论坛或软件下载站链接。
@@ -1145,7 +1204,7 @@
 
   {#if uninstallTarget}
     <div class="drawer-backdrop" role="presentation">
-      <div class="modal" role="dialog" aria-modal="true" aria-label="确认卸载">
+      <div class="modal" role="dialog" aria-modal="true" aria-label="确认卸载" use:focusTrap>
         <header class="drawer-head">
           <h2>卸载应用</h2>
           <button
@@ -1173,7 +1232,7 @@
         </div>
         <footer class="drawer-foot">
           <button class="btn btn-ghost" onclick={() => (uninstallTarget = null)}>取消</button>
-          <button class="btn btn-danger" onclick={confirmUninstall}>确认卸载</button>
+          <button class="btn btn-danger" onclick={confirmUninstall} data-autofocus>确认卸载</button>
         </footer>
       </div>
     </div>
