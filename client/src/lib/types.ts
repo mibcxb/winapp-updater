@@ -34,6 +34,9 @@ export interface UpdatableItem {
   arch: string | null;
   size: number | null;
   signature_required: boolean;
+  install_path: string | null;
+  portable: boolean;
+  instance_id: string;
   official_site: string;
   download_page: string;
   fallback_url: string;

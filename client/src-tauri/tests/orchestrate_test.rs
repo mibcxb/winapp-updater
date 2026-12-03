@@ -158,3 +158,35 @@ fn report_exposes_unsigned_catalog_entries() {
     assert_eq!(report.updatable.len(), 1);
     assert!(!report.updatable[0].signature_required);
 }
+
+#[test]
+fn report_marks_portable_items_with_path_and_unique_ids() {
+    let mut e = entry("demo/app", "Demo", "Demo Inc.", "2.0");
+    e.download.signature_required = false;
+    e.download.sha256 = Some("abc".into());
+
+    let mut portable = local("Demo", "1.0", "Demo Inc.");
+    portable.source = Source::Shortcut;
+    portable.exe_path = Some(PathBuf::from(r"C:\PortableA\demo.exe"));
+    portable.install_path = Some(PathBuf::from(r"C:\PortableA"));
+
+    let mut second = portable.clone();
+    second.exe_path = Some(PathBuf::from(r"C:\PortableB\demo.exe"));
+    second.install_path = Some(PathBuf::from(r"C:\PortableB"));
+
+    let report = build_report(&[portable, second], &catalog(vec![e]), &BTreeMap::new());
+    assert_eq!(report.updatable.len(), 2);
+    assert!(report.updatable[0].portable);
+    assert_eq!(
+        report.updatable[0].install_path.as_deref(),
+        Some(r"C:\PortableA")
+    );
+    assert_eq!(
+        report.updatable[1].install_path.as_deref(),
+        Some(r"C:\PortableB")
+    );
+    assert_ne!(
+        report.updatable[0].instance_id,
+        report.updatable[1].instance_id
+    );
+}

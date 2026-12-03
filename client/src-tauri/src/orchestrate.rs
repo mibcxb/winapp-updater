@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use crate::matcher::{Confidence, Matcher};
-use crate::types::{Catalog, LocalApp};
+use crate::types::{Catalog, LocalApp, Source};
 use crate::version::compare_str;
 
 #[derive(Debug, Clone, Serialize)]
@@ -19,6 +19,9 @@ pub struct UpdatableItem {
     pub arch: Option<String>,
     pub size: Option<u64>,
     pub signature_required: bool,
+    pub install_path: Option<String>,
+    pub portable: bool,
+    pub instance_id: String,
     pub official_site: String,
     pub download_page: String,
     pub fallback_url: String,
@@ -49,6 +52,16 @@ fn to_item(
     entry: &crate::types::CatalogEntry,
     confidence: Confidence,
 ) -> UpdatableItem {
+    let install_path = app
+        .install_path
+        .as_ref()
+        .or(app.exe_path.as_ref())
+        .map(|path| path.to_string_lossy().to_string());
+    let instance_id = format!(
+        "{}@{}",
+        entry.key,
+        install_path.as_deref().unwrap_or(&app.name).to_lowercase()
+    );
     UpdatableItem {
         key: entry.key.clone(),
         display_name: entry.display_name.clone(),
@@ -60,6 +73,9 @@ fn to_item(
         arch: entry.download.arch.clone(),
         size: entry.download.size,
         signature_required: entry.download.signature_required,
+        install_path,
+        portable: app.source == Source::Shortcut,
+        instance_id,
         official_site: entry.official_site.clone(),
         download_page: entry.download_page.clone(),
         fallback_url: entry.fallback_url.clone(),
