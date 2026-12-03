@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use crate::error::VerifyError;
+use crate::types::DownloadInfo;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignatureStatus {
@@ -13,6 +14,41 @@ pub enum SignatureStatus {
 pub struct SignatureInfo {
     pub status: SignatureStatus,
     pub signer_subject: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignaturePolicy {
+    /// 必须通过 Authenticode 校验并匹配 signer_subjects。
+    Required,
+    /// 目录声明官方未签名；跳过验签，但调用方必须已有 SHA-256。
+    Exempt,
+    /// 用户关闭了全局签名校验。
+    Skipped,
+    /// 目录声明未签名且没有 SHA-256，禁止下载。
+    MissingHash,
+}
+
+pub fn signature_policy(
+    require_signature: bool,
+    download: &DownloadInfo,
+    signer_subjects: &[String],
+) -> SignaturePolicy {
+    if !require_signature {
+        return SignaturePolicy::Skipped;
+    }
+    if download.signature_required || !signer_subjects.is_empty() {
+        return SignaturePolicy::Required;
+    }
+    let has_hash = download
+        .sha256
+        .as_deref()
+        .map(|value| !value.trim().is_empty())
+        .unwrap_or(false);
+    if has_hash {
+        SignaturePolicy::Exempt
+    } else {
+        SignaturePolicy::MissingHash
+    }
 }
 
 pub fn parse_signature_status(raw: &str) -> SignatureStatus {

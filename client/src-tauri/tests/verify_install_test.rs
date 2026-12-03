@@ -1,9 +1,10 @@
 use std::path::Path;
 
 use client_lib::install::{install_error_for_code, installer_command};
+use client_lib::types::DownloadInfo;
 use client_lib::verify::{
-    parse_signature_output, parse_signature_status, signed_by_expected, SignatureInfo,
-    SignatureStatus,
+    parse_signature_output, parse_signature_status, signature_policy, signed_by_expected,
+    SignatureInfo, SignaturePolicy, SignatureStatus,
 };
 
 #[test]
@@ -92,4 +93,60 @@ fn quotes_msi_path_with_spaces() {
     assert!(!joined.contains("/qn"));
     assert!(!joined.contains("/quiet"));
     assert!(!joined.contains("/silent"));
+}
+
+fn download(signature_required: bool, sha256: Option<&str>) -> DownloadInfo {
+    DownloadInfo {
+        kind: "direct".into(),
+        url: Some("https://demo.com/a.exe".into()),
+        arch: Some("x64".into()),
+        file_kind: Some("exe".into()),
+        size: None,
+        sha256: sha256.map(str::to_string),
+        signature_required,
+        install_args: None,
+    }
+}
+
+#[test]
+fn signature_policy_follows_global_switch_and_entry_opt_out() {
+    let subjects: Vec<String> = vec![];
+    assert_eq!(
+        signature_policy(true, &download(true, None), &subjects),
+        SignaturePolicy::Required
+    );
+    assert_eq!(
+        signature_policy(true, &download(false, Some("abc")), &subjects),
+        SignaturePolicy::Exempt
+    );
+    assert_eq!(
+        signature_policy(false, &download(true, None), &subjects),
+        SignaturePolicy::Skipped
+    );
+    assert_eq!(
+        signature_policy(false, &download(false, Some("abc")), &subjects),
+        SignaturePolicy::Skipped
+    );
+}
+
+#[test]
+fn signature_policy_refuses_unsigned_entry_without_hash() {
+    let subjects: Vec<String> = vec![];
+    assert_eq!(
+        signature_policy(true, &download(false, None), &subjects),
+        SignaturePolicy::MissingHash
+    );
+    assert_eq!(
+        signature_policy(true, &download(false, Some("   ")), &subjects),
+        SignaturePolicy::MissingHash
+    );
+}
+
+#[test]
+fn pinned_signer_subjects_override_unsigned_exemption() {
+    let subjects = vec!["Demo Inc.".to_string()];
+    assert_eq!(
+        signature_policy(true, &download(false, Some("abc")), &subjects),
+        SignaturePolicy::Required
+    );
 }
