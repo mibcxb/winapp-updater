@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
+  import { pinyin } from "pinyin-pro";
   import type { Settings, UnidentifiedItem, UpdateReport, UpdatableItem } from "$lib/types";
 
   type Progress = { received: number; total: number | null };
@@ -31,6 +32,45 @@
     apps?: number;
     key_id?: string;
   } | null = null;
+
+  const itemCollator = new Intl.Collator("en", {
+    numeric: true,
+    sensitivity: "base",
+  });
+
+  function sortName(name: string) {
+    return pinyin(name, { toneType: "none", nonZh: "consecutive" });
+  }
+
+  function comparePath(a: string | null | undefined, b: string | null | undefined) {
+    return itemCollator.compare(a ?? "", b ?? "");
+  }
+
+  function sortUpdatable(items: UpdatableItem[]) {
+    return [...items].sort(
+      (a, b) =>
+        itemCollator.compare(sortName(a.display_name), sortName(b.display_name)) ||
+        comparePath(a.install_path, b.install_path),
+    );
+  }
+
+  function sortUnidentified(items: UnidentifiedItem[]) {
+    return [...items].sort(
+      (a, b) =>
+        itemCollator.compare(sortName(a.local.name), sortName(b.local.name)) ||
+        comparePath(a.local.install_path, b.local.install_path),
+    );
+  }
+
+  function sortReport(next: UpdateReport): UpdateReport {
+    return {
+      ...next,
+      updatable: sortUpdatable(next.updatable),
+      up_to_date: sortUpdatable(next.up_to_date),
+      skipped: sortUpdatable(next.skipped),
+      unidentified: sortUnidentified(next.unidentified),
+    };
+  }
 
   function errorText(e: unknown) {
     if (e && typeof e === "object" && "message" in e) {
@@ -139,9 +179,11 @@
     busy = true;
     error = "";
     try {
-      report = await invoke<UpdateReport>("check_updates", {
-        forceCatalogRefresh: force,
-      });
+      report = sortReport(
+        await invoke<UpdateReport>("check_updates", {
+          forceCatalogRefresh: force,
+        }),
+      );
       await loadCatalogStatus();
       if (settings) {
         settings.last_check_at = new Date().toISOString();
