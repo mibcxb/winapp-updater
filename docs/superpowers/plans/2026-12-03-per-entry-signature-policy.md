@@ -1,6 +1,6 @@
 # 按条目数字签名策略 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 让全局签名开关开启时，目录中 `signature_required=false` 的官方未签名安装包仍可在 SHA-256 保护下下载安装。
 
@@ -39,7 +39,7 @@
 - Consumes: `crate::types::DownloadInfo`（字段 `signature_required: bool`、`sha256: Option<String>`）。
 - Produces: `pub enum SignaturePolicy { Required, Exempt, Skipped, MissingHash }`（`Debug, Clone, Copy, PartialEq, Eq`）与 `pub fn signature_policy(require_signature: bool, download: &DownloadInfo, signer_subjects: &[String]) -> SignaturePolicy`。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 在 `client/src-tauri/tests/verify_install_test.rs` 顶部导入改为：
 
@@ -111,13 +111,13 @@ fn pinned_signer_subjects_override_unsigned_exemption() {
 }
 ```
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `cargo test --test verify_install_test`
 
 Expected: 编译失败，提示找不到 `signature_policy` 与 `SignaturePolicy`。
 
-- [ ] **Step 3: 实现策略函数**
+- [x] **Step 3: 实现策略函数**
 
 在 `client/src-tauri/src/verify.rs` 顶部加入：
 
@@ -164,13 +164,13 @@ pub fn signature_policy(
 }
 ```
 
-- [ ] **Step 4: 运行测试确认通过**
+- [x] **Step 4: 运行测试确认通过**
 
 Run: `cargo test --test verify_install_test`
 
 Expected: 全部通过。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add client/src-tauri/src/verify.rs client/src-tauri/tests/verify_install_test.rs
@@ -189,7 +189,7 @@ git commit -m "feat(client): add per-entry signature policy"
 - Consumes: Task 1 的 `SignaturePolicy` 与 `signature_policy`。
 - Produces: 私有函数 `fn enforce_signature(path: &Path, policy: SignaturePolicy, signer_subjects: &[String]) -> Result<(), AppError>`；下载命令在 `MissingHash` 时返回 `E_DOWNLOAD_UNVERIFIED`。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 在 `client/src-tauri/src/commands.rs` 末尾追加：
 
@@ -218,13 +218,13 @@ mod signature_policy_tests {
 }
 ```
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `cargo test --lib signature_policy_tests`
 
 Expected: 编译失败，提示找不到 `enforce_signature` 或未导入 `SignaturePolicy`。
 
-- [ ] **Step 3: 实现策略接线**
+- [x] **Step 3: 实现策略接线**
 
 在 `client/src-tauri/src/commands.rs` 的 verify 导入中加入 `SignaturePolicy` 与 `signature_policy`：
 
@@ -358,13 +358,13 @@ if policy == SignaturePolicy::MissingHash {
 enforce_signature(&file, policy, &entry.match_info.signer_subjects)?;
 ```
 
-- [ ] **Step 4: 运行测试确认通过**
+- [x] **Step 4: 运行测试确认通过**
 
 Run: `cargo test --lib signature_policy_tests && cargo test --test verify_install_test`
 
 Expected: 全部通过。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add client/src-tauri/src/commands.rs
@@ -384,7 +384,7 @@ git commit -m "feat(client): honor per-entry signature exemptions"
 **Interfaces:**
 - Produces: `UpdatableItem.signature_required: bool`，序列化后由前端 `UpdatableItem.signature_required` 读取。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 在 `client/src-tauri/tests/orchestrate_test.rs` 的 `report.updatable[0].download_type` 断言后追加：
 
@@ -410,13 +410,13 @@ fn report_exposes_unsigned_catalog_entries() {
 }
 ```
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `cargo test --test orchestrate_test`
 
 Expected: 编译失败，提示 `UpdatableItem` 没有 `signature_required` 字段。
 
-- [ ] **Step 3: 实现字段与界面**
+- [x] **Step 3: 实现字段与界面**
 
 在 `client/src-tauri/src/orchestrate.rs` 的 `UpdatableItem` 中 `pub size: Option<u64>,` 后加入：
 
@@ -481,7 +481,7 @@ Expected: 编译失败，提示 `UpdatableItem` 没有 `signature_required` 字�
         只从官方来源下载安装包。版本、SHA-256 与目录要求的数字签名校验通过后才会启动安装器。
 ```
 
-- [ ] **Step 4: 运行测试与构建确认通过**
+- [x] **Step 4: 运行测试与构建确认通过**
 
 Run: `cargo test --test orchestrate_test`
 
@@ -491,7 +491,7 @@ Run: `npm run build`
 
 Expected: 构建成功，无 TypeScript/Svelte 错误。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add client/src-tauri/src/orchestrate.rs client/src-tauri/tests/orchestrate_test.rs client/src/lib/types.ts client/src/routes/+page.svelte
@@ -510,7 +510,7 @@ git commit -m "feat(client): show unsigned catalog entries"
 - Consumes: 现有 `_validate_override_patch(app: AppRow, patch: dict) -> None`。
 - Produces: `download.signature_required` 非布尔时返回 400；布尔值可正常保存。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 在 `server/tests/test_api.py` 的 `test_override_roundtrip` 后追加：
 
@@ -536,13 +536,13 @@ def test_override_can_mark_download_unsigned(client):
         ({"download": {"signature_required": "false"}}, "manual"),
 ```
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `server\.venv\Scripts\python -m pytest tests/test_api.py -k "mark_download_unsigned or invalid_patch" -q`
 
 Expected: 新增正例失败（非布尔值被接受），或参数化用例失败。
 
-- [ ] **Step 3: 实现校验**
+- [x] **Step 3: 实现校验**
 
 在 `server/app/api.py` 的 `_validate_override_patch` 中，`if "download" in patch:` 分支内、`download.type` 校验之后加入：
 
@@ -553,13 +553,13 @@ Expected: 新增正例失败（非布尔值被接受），或参数化用例失�
             _bad_override("download.signature_required must be a boolean")
 ```
 
-- [ ] **Step 4: 运行测试确认通过**
+- [x] **Step 4: 运行测试确认通过**
 
 Run: `server\.venv\Scripts\python -m pytest tests/test_api.py -q`
 
 Expected: 全部通过。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 git add server/app/api.py server/tests/test_api.py
@@ -580,14 +580,14 @@ git commit -m "feat(server): validate signature_required overrides"
 - Consumes: 前四个任务的行为。
 - Produces: 文档与新策略一致；全量测试与 7-Zip 演示通过。
 
-- [ ] **Step 1: 更新设计文档**
+- [x] **Step 1: 更新设计文档**
 
 - 5.7 第 5 条改为：校验顺序 size → SHA-256 → 仅当 `settings.require_signature && download.signature_required`（或存在 `signer_subjects`）时校验 Authenticode；`signature_required=false` 且全局开启时必须存在 SHA-256，否则拒绝直链下载并返回 `E_DOWNLOAD_UNVERIFIED`。
 - 5.8 设置项“要求签名校验”改为“校验目录要求的数字签名”，补充豁免说明。
 - 5.9 表格增加 `E_DOWNLOAD_UNVERIFIED`：目录声明未签名但缺少 SHA-256，提示打开官网。
 - 第 11 节风险表把“未签名应用走 landing”改为“可标记 `signature_required=false`，但必须有 SHA-256；无哈希则走 landing”。
 
-- [ ] **Step 2: 更新运维手册**
+- [x] **Step 2: 更新运维手册**
 
 在 3.3 固定签名主体之后新增：
 
@@ -606,14 +606,14 @@ curl -X POST -H "X-Admin-Token: $TOKEN" http://localhost:8000/api/publish
 发布前确认 `GET /api/apps/vendor/app` 返回的 override 已生效，并抽查目录条目的 `download.sha256` 非空。
 ```
 
-- [ ] **Step 3: 更新验收与发布检查表**
+- [x] **Step 3: 更新验收与发布检查表**
 
 - 验收清单第 4 节把“数字签名无效/未签名”一条拆成两条：
   - 未豁免的未签名包：报错并删除，无“仍要安装”。
   - 已豁免且有 SHA-256 的未签名包：显示“官方未签名”，下载通过哈希校验后可安装。
 - 发布检查表在“缺 SHA-256 的已发布 direct 条目…”条目后增加：所有 `signature_required=false` 的条目必须已有 SHA-256；抽查 override 与目录一致。
 
-- [ ] **Step 4: 运行全量检查**
+- [x] **Step 4: 运行全量检查**
 
 Run: `server\.venv\Scripts\python -m pytest -q -m "not integration"`
 
@@ -635,7 +635,7 @@ Workdir: `client`
 
 Expected: 构建成功。
 
-- [ ] **Step 5: 端到端验证 7-Zip**
+- [x] **Step 5: 端到端验证 7-Zip**
 
 1. 在 `127.0.0.1:18081` 提供 `%LOCALAPPDATA%\winapp-updater\catalog` 静态目录。
 2. 启动 API（`STORAGE_ROOT=..\build\public`）并运行 `npm run tauri dev`。
@@ -645,7 +645,7 @@ Expected: 构建成功。
 
 Expected: 7-Zip 可安装；Chrome/Git 仍受签名策略保护。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 git add docs/详细设计说明书.md docs/运维手册.md docs/验收清单.md docs/发布检查表.md
