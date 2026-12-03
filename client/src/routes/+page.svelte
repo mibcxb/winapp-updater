@@ -19,6 +19,15 @@
   let speedSamples: Record<string, SpeedSample> = {};
   let installing: Record<string, boolean> = {};
   let downloadedKeys: Record<string, boolean> = {};
+  type UninstallTarget = {
+    localId: string;
+    name: string;
+    publisher: string | null;
+    path: string | null;
+    portable: boolean;
+  };
+  let uninstallTarget: UninstallTarget | null = null;
+  let uninstalling: Record<string, boolean> = {};
   let view: View = "main";
   let notice = "";
   let submitTarget: UnidentifiedItem | null = null;
@@ -165,6 +174,26 @@
       }
     });
 
+    await listen<{
+      local_id: string;
+      ok: boolean;
+      code: string | null;
+      message: string | null;
+      rescan: boolean;
+    }>("uninstall://result", (event) => {
+      const { local_id, ok, message, rescan } = event.payload;
+      const next = { ...uninstalling };
+      delete next[local_id];
+      uninstalling = next;
+      if (!ok) {
+        error = message ?? "卸载失败";
+        return;
+      }
+      if (rescan) {
+        void refresh(false);
+      }
+    });
+
     await listen<string>("log://warning", (event) => {
       warning = event.payload;
     });
@@ -232,6 +261,37 @@
 
   function openDownloadDir(key: string) {
     invoke("open_download_dir", { key }).catch((e) => (error = errorText(e)));
+  }
+
+  function canUninstallLocal(local: UnidentifiedItem["local"]) {
+    return local.source === "registry"
+      ? !!local.uninstall_string
+      : !!local.install_path;
+  }
+
+  function askUninstall(
+    localId: string,
+    name: string,
+    publisher: string | null,
+    path: string | null,
+    portable: boolean,
+  ) {
+    uninstallTarget = { localId, name, publisher, path, portable };
+  }
+
+  async function confirmUninstall() {
+    if (!uninstallTarget) return;
+    const target = uninstallTarget;
+    uninstallTarget = null;
+    uninstalling = { ...uninstalling, [target.localId]: true };
+    try {
+      await invoke("uninstall_app", { localId: target.localId });
+    } catch (e) {
+      error = errorText(e);
+      const next = { ...uninstalling };
+      delete next[target.localId];
+      uninstalling = next;
+    }
   }
 
   function cancelDownload(key: string) {
@@ -627,6 +687,8 @@
                   {/if}
                 {:else if installing[item.key]}
                   <span class="installing"><span class="spinner" aria-hidden="true"></span>安装中…</span>
+                {:else if uninstalling[item.local_id]}
+                  <span class="installing"><span class="spinner" aria-hidden="true"></span>卸载中…</span>
                 {:else if item.portable}
                   {#if item.download_url}
                     <button class="btn btn-primary" onclick={() => download(item.key)}>
@@ -693,6 +755,24 @@
                     </button>
                   {/if}
                 {/if}
+                {#if item.can_uninstall && !uninstalling[item.local_id]}
+                  <button
+                    class="btn btn-ghost danger-text"
+                    disabled={!!downloadStates[item.key] ||
+                      !!progress[item.key] ||
+                      !!installing[item.key]}
+                    onclick={() =>
+                      askUninstall(
+                        item.local_id,
+                        item.display_name,
+                        null,
+                        item.install_path,
+                        item.portable,
+                      )}
+                  >
+                    卸载
+                  </button>
+                {/if}
               </div>
             </article>
           {/each}
@@ -721,7 +801,30 @@
                 {/if}
               </span>
               <span class="compact-version">{item.local_version ?? "未知"}</span>
-              <button class="link-btn" onclick={() => openSite(item.official_site)}>官网</button>
+              {#if uninstalling[item.local_id]}
+                <span class="compact-actions">
+                  <span class="installing"><span class="spinner" aria-hidden="true"></span>卸载中…</span>
+                </span>
+              {:else}
+                <span class="compact-actions">
+                  <button class="link-btn" onclick={() => openSite(item.official_site)}>官网</button>
+                  {#if item.can_uninstall}
+                    <button
+                      class="link-btn danger-text"
+                      onclick={() =>
+                        askUninstall(
+                          item.local_id,
+                          item.display_name,
+                          null,
+                          item.install_path,
+                          item.portable,
+                        )}
+                    >
+                      卸载
+                    </button>
+                  {/if}
+                </span>
+              {/if}
             </div>
           {/each}
         </div>
@@ -767,12 +870,33 @@
                 <div class="reason">{item.reason}</div>
               </div>
               <div class="app-actions">
-                <button class="btn btn-secondary" onclick={() => searchSite(item.local.name)}>
-                  搜索官网
-                </button>
-                <button class="btn btn-ghost" onclick={() => openSubmit(item)}>
-                  提交官网
-                </button>
+                {#if uninstalling[item.local.local_id]}
+                  <span class="installing">
+                    <span class="spinner" aria-hidden="true"></span>卸载中…
+                  </span>
+                {:else}
+                  <button class="btn btn-secondary" onclick={() => searchSite(item.local.name)}>
+                    搜索官网
+                  </button>
+                  <button class="btn btn-ghost" onclick={() => openSubmit(item)}>
+                    提交官网
+                  </button>
+                  {#if canUninstallLocal(item.local)}
+                    <button
+                      class="btn btn-ghost danger-text"
+                      onclick={() =>
+                        askUninstall(
+                          item.local.local_id,
+                          item.local.name,
+                          item.local.publisher,
+                          item.local.install_path,
+                          item.local.source === "shortcut",
+                        )}
+                    >
+                      卸载
+                    </button>
+                  {/if}
+                {/if}
               </div>
             </article>
           {/each}
@@ -802,7 +926,30 @@
               <span class="compact-version">
                 {item.local_version ?? "未知"} → {item.latest_version ?? "未知"}
               </span>
-              <button class="link-btn" onclick={() => unskipVersion(item.key)}>取消跳过</button>
+              {#if uninstalling[item.local_id]}
+                <span class="compact-actions">
+                  <span class="installing"><span class="spinner" aria-hidden="true"></span>卸载中…</span>
+                </span>
+              {:else}
+                <span class="compact-actions">
+                  <button class="link-btn" onclick={() => unskipVersion(item.key)}>取消跳过</button>
+                  {#if item.can_uninstall}
+                    <button
+                      class="link-btn danger-text"
+                      onclick={() =>
+                        askUninstall(
+                          item.local_id,
+                          item.display_name,
+                          null,
+                          item.install_path,
+                          item.portable,
+                        )}
+                    >
+                      卸载
+                    </button>
+                  {/if}
+                </span>
+              {/if}
             </div>
           {/each}
         </div>
@@ -986,6 +1133,42 @@
           <button class="btn btn-primary" onclick={submitSiteRequest} disabled={submitting}>
             {submitting ? "提交中…" : "提交"}
           </button>
+        </footer>
+      </div>
+    </div>
+  {/if}
+
+  {#if uninstallTarget}
+    <div class="drawer-backdrop" role="presentation">
+      <div class="modal" role="dialog" aria-modal="true" aria-label="确认卸载">
+        <header class="drawer-head">
+          <h2>卸载应用</h2>
+          <button
+            class="icon-btn"
+            aria-label="关闭卸载"
+            onclick={() => (uninstallTarget = null)}
+          >
+            ×
+          </button>
+        </header>
+        <div class="modal-body">
+          <p class="hint">
+            应用：<strong>{uninstallTarget.name}</strong>
+            {#if uninstallTarget.publisher} · {uninstallTarget.publisher}{/if}
+          </p>
+          {#if uninstallTarget.portable}
+            <p class="danger-note">
+              将把 <code>{uninstallTarget.path ?? "未知目录"}</code> 整个目录和指向它的桌面快捷方式移到回收站，可从回收站恢复。
+            </p>
+          {:else}
+            <p class="hint">
+              将启动应用登记的官方卸载程序，可能需要管理员权限；取消 UAC 不会卸载，应用不会使用静默参数。
+            </p>
+          {/if}
+        </div>
+        <footer class="drawer-foot">
+          <button class="btn btn-ghost" onclick={() => (uninstallTarget = null)}>取消</button>
+          <button class="btn btn-danger" onclick={confirmUninstall}>确认卸载</button>
         </footer>
       </div>
     </div>
@@ -1511,6 +1694,37 @@
   .app-path-line {
     margin-top: 2px;
     max-width: 100%;
+  }
+
+  .btn-danger {
+    background: #dc2626;
+    border-color: #dc2626;
+    color: #fff;
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background: #b91c1c;
+    border-color: #b91c1c;
+  }
+
+  .danger-text {
+    color: #dc2626;
+  }
+
+  .danger-note {
+    color: #b91c1c;
+    line-height: 1.6;
+  }
+
+  .danger-note code {
+    overflow-wrap: anywhere;
+  }
+
+  .compact-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    align-items: center;
   }
 
   .version-line {
