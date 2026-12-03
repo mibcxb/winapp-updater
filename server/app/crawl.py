@@ -13,7 +13,7 @@ from urllib.robotparser import RobotFileParser
 
 import httpx
 
-from app.urlguard import MAX_REDIRECTS, REDIRECT_STATUSES, UrlRejected, validate_url
+from app.urlguard import MAX_REDIRECTS, REDIRECT_STATUSES, UrlRejected, pin_url, validate_url
 
 MAX_TEXT_CHARS = 12000
 MAX_HTML_CHARS = 500_000
@@ -174,14 +174,18 @@ class PlaywrightCrawler:
         current = f"{origin}/robots.txt"
         redirects = 0
         while True:
+            host = urlsplit(current).hostname or ""
             try:
+                pinned, headers, extensions = pin_url(current, [host])
+                headers = {**headers, "User-Agent": BOT_USER_AGENT}
                 response = httpx.get(
-                    current,
-                    headers={"User-Agent": BOT_USER_AGENT},
+                    pinned,
+                    headers=headers,
+                    extensions=extensions,
                     follow_redirects=False,
                     timeout=10,
                 )
-            except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError):
+            except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError, UrlRejected):
                 return None
             if response.status_code in REDIRECT_STATUSES:
                 if redirects >= MAX_REDIRECTS:

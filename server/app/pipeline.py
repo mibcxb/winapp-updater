@@ -160,10 +160,16 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> None
     if outcome.publish:
         row.published = True
     app.status = status
-    session.commit()
     if outcome.publish:
-        version = publish_catalog(session, deps.signing_key, deps.key_id, deps.storage)
+        try:
+            version = publish_catalog(session, deps.signing_key, deps.key_id, deps.storage)
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
         logger.info("catalog.published", catalog_version=version, app_key=app.key)
+    else:
+        session.commit()
 
 
 def _backfill_hash(session: Session, app: AppRow, deps: Deps) -> None:

@@ -26,3 +26,20 @@ def test_baseline_migration_creates_schema(tmp_path):
         "audit_log",
         "site_requests",
     } <= tables
+
+
+def test_site_requests_migration_upgrades_from_previous_revision(tmp_path):
+    url = f"sqlite+pysqlite:///{tmp_path / 'upgrade.db'}"
+    config = Config(str(ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(ROOT / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+    engine = create_engine(url)
+
+    command.upgrade(config, "20261119_0001")
+    assert "site_requests" not in set(inspect(engine).get_table_names())
+
+    command.upgrade(config, "head")
+    assert "site_requests" in set(inspect(engine).get_table_names())
+
+    command.downgrade(config, "20261119_0001")
+    assert "site_requests" not in set(inspect(engine).get_table_names())

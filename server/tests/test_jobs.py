@@ -72,6 +72,21 @@ def test_fail_requeues_with_backoff():
         assert claim(s, "worker-1") is None
 
 
+def test_claim_is_exclusive_on_sqlite(tmp_path):
+    engine = create_engine(f"sqlite+pysqlite:///{tmp_path / 'jobs.sqlite'}")
+    init_db(engine)
+    with Session(engine) as s:
+        assert enqueue(s, "publish", "catalog") is not None
+
+    with Session(engine) as a, Session(engine) as b:
+        job_a = claim(a, "w1")
+        job_b = claim(b, "w2")
+        assert job_a is not None
+        assert job_a.status == "running"
+        assert job_a.locked_by == "w1"
+        assert job_b is None
+
+
 def test_claim_fail_backoff_tracks_fail_streak():
     engine = create_engine("sqlite+pysqlite:///:memory:")
     init_db(engine)

@@ -101,8 +101,7 @@ def _validated_submission_url(value: str) -> str:
 
 def _submitter_hash(request: Request) -> str:
     host = request.client.host if request.client else "unknown"
-    agent = request.headers.get("user-agent", "")
-    return hashlib.sha256(f"{host}|{agent}".encode()).hexdigest()[:32]
+    return hashlib.sha256(host.encode()).hexdigest()[:32]
 
 
 def _bad_override(detail: str) -> None:
@@ -150,6 +149,10 @@ def _validate_override_url(value: object, field: str, app: AppRow) -> None:
     # official site here; the pipeline persists it only after URL validation.
     if app.official_hosts and not host_allowed(host, app.official_hosts or []):
         _bad_override(f"{field} host is not allowed: {host}")
+    try:
+        validate_url(value, [host])
+    except UrlRejected as exc:
+        _bad_override(f"{field} is unsafe: {exc}")
 
 
 def _url_registrable_domain(value: object) -> str | None:

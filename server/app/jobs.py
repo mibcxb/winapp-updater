@@ -57,19 +57,24 @@ def claim(session: Session, worker_id: str) -> JobRow | None:
         session.commit()
         return session.get(JobRow, row.id) if row else None
 
-    job = session.scalar(
-        select(JobRow)
-        .where(JobRow.status == "queued", JobRow.run_after <= datetime.now(UTC))
-        .order_by(JobRow.run_after)
-        .limit(1)
-    )
-    if job is None:
-        return None
-    job.status = "running"
-    job.locked_by = worker_id
-    job.locked_at = utcnow()
+    row = session.execute(
+        text(
+            """
+            UPDATE jobs SET status='running', locked_by=:worker, locked_at=:now
+            WHERE id = (
+                SELECT id FROM jobs
+                WHERE status='queued' AND run_after <= :now
+                ORDER BY run_after
+                LIMIT 1
+            )
+            AND status='queued'
+            RETURNING id
+            """
+        ),
+        {"worker": worker_id, "now": datetime.now(UTC)},
+    ).first()
     session.commit()
-    return job
+    return session.get(JobRow, row.id) if row else None
 
 
 def complete(session: Session, job_id: int) -> None:

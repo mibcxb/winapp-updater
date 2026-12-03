@@ -135,6 +135,21 @@ def test_override_roundtrip(client):
     assert client.delete("/api/apps/demo/app/override", headers=h).status_code == 200
 
 
+def test_override_rejects_private_dns_resolution(client, monkeypatch):
+    from app.urlguard import UrlRejected
+
+    def reject(url, hosts):
+        raise UrlRejected("private address")
+
+    monkeypatch.setattr("app.api.validate_url", reject)
+    resp = client.put(
+        "/api/apps/demo/unresolved/override",
+        headers={"X-Admin-Token": "secret"},
+        json={"patch": {"official_site": "https://internal.example/"}, "note": "unsafe"},
+    )
+    assert resp.status_code == 400
+
+
 def test_override_can_mark_download_unsigned(client):
     h = {"X-Admin-Token": "secret"}
     resp = client.put(
@@ -150,7 +165,8 @@ def test_override_can_mark_download_unsigned(client):
     assert detail["override"]["patch"]["download"]["signature_required"] is False
 
 
-def test_override_can_adopt_site_for_unresolved_app(client):
+def test_override_can_adopt_site_for_unresolved_app(client, monkeypatch):
+    monkeypatch.setattr("app.api.validate_url", lambda url, hosts: url)
     h = {"X-Admin-Token": "secret"}
     resp = client.put(
         "/api/apps/demo/unresolved/override",
@@ -255,7 +271,8 @@ def test_override_deep_merges_into_published_entry(client, tmp_path):
     assert entry["match"]["publisher_names"] == ["Demo Inc."]
 
 
-def test_override_without_allowed_hosts_derives_them_from_urls(client, tmp_path):
+def test_override_without_allowed_hosts_derives_them_from_urls(client, tmp_path, monkeypatch):
+    monkeypatch.setattr("app.api.validate_url", lambda url, hosts: url)
     h = {"X-Admin-Token": "secret"}
     resp = client.put(
         "/api/apps/demo/unresolved/override",
@@ -369,8 +386,14 @@ def test_site_request_rate_limit(monkeypatch, tmp_path):
     app = create_app(engine=_demo_engine(), admin_token="secret", storage_root=str(tmp_path))
     client = TestClient(app)
     body = {"display_name": "New App", "url": "https://new.example/"}
-    assert client.post("/api/site-requests", json=body).status_code == 202
-    assert client.post("/api/site-requests", json=body).status_code == 429
+    assert (
+        client.post("/api/site-requests", json=body, headers={"User-Agent": "agent-a"}).status_code
+        == 202
+    )
+    assert (
+        client.post("/api/site-requests", json=body, headers={"User-Agent": "agent-b"}).status_code
+        == 429
+    )
 
 
 @pytest.mark.parametrize(

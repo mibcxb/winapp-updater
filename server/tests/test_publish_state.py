@@ -185,6 +185,31 @@ def test_failed_gate_observation_does_not_count_as_a_hit(tmp_path):
     assert rows[0].published is True
 
 
+def test_publish_failure_leaves_release_unpublished(tmp_path, monkeypatch):
+    session = _session()
+    _app(session, "demo/app")
+    llm = FakeLlm([_extract("4.0"), _extract("4.0")])
+    deps = _deps(tmp_path, llm, {"https://demo.com/": _page()})
+
+    from app import pipeline
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("storage down")
+
+    monkeypatch.setattr(pipeline, "publish_catalog", boom)
+
+    _run(session, deps, "demo/app")
+    _run(session, deps, "demo/app")
+
+    session.expire_all()
+    rows = session.query(ReleaseRow).all()
+    assert rows[0].published is False
+    job = session.query(JobRow).order_by(JobRow.id.desc()).first()
+    assert job is not None
+    assert job.attempts == 1
+    assert "storage down" in (job.error or "")
+
+
 def test_stale_app_with_published_release_stays_in_catalog(tmp_path):
     session = _session()
     _app(session, "demo/app")

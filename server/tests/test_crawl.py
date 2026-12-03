@@ -58,6 +58,10 @@ def test_robots_disallowed_raises_and_allowed_path_passes(tmp_path, monkeypatch)
     )
     monkeypatch.setattr("app.crawl.httpx.get", lambda *args, **kwargs: response)
     monkeypatch.setattr("app.crawl.validate_url", lambda url, hosts: url)
+    monkeypatch.setattr(
+        "app.crawl.pin_url",
+        lambda url, hosts: (url, {"host": "example.com"}, {"sni_hostname": "example.com"}),
+    )
     crawler = PlaywrightCrawler(DomainRateLimiter(interval_s=0), tmp_path)
 
     crawler._check_robots("https://example.com/allowed")
