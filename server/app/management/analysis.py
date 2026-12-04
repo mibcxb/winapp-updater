@@ -14,7 +14,7 @@ from app.config import Settings
 from app.extract import Candidate
 from app.gates import evaluate
 from app.jobs import enqueue
-from app.models import AnalysisRow, AppRow, AuditRow, ReleaseRow
+from app.models import AnalysisRow, AppRow, AuditRow, OverrideRow, ReleaseRow, utcnow
 from app.publish import LocalStorage, publish_catalog
 from app.releases import upsert_release
 from app.urlguard import UrlRejected, hash_download, head_check, validate_url
@@ -119,6 +119,7 @@ def _candidate_from_result(result: dict) -> Candidate:
         confidence=float(confidence),
         source_url=result.get("source_url") or "",
         evidence_quote=result.get("evidence_quote") or "",
+        sha256=result.get("sha256"),
     )
 
 
@@ -170,8 +171,8 @@ def adopt_analysis(
     if app is None:
         raise AnalysisConflict(f"app not found: {target_key}")
 
-    if mode == "manual_verify" and not (note or "").strip():
-        raise AnalysisConflict("manual_verify requires a note")
+    if mode in ("manual_verify", "force") and not (note or "").strip():
+        raise AnalysisConflict(f"{mode} requires a note")
 
     candidate = _candidate_from_result(analysis.result or {})
 
@@ -189,9 +190,6 @@ def adopt_analysis(
         hosts.append(download_domain)
         allowed_host = download_domain
 
-    app.official_hosts = hosts
-    app.download_page = candidate.source_url
-
     previous_version = _previous_version(session, app.key)
     required_hits = settings.consecutive_hits_required
     hits = required_hits if mode == "manual_verify" else 1
@@ -199,7 +197,7 @@ def adopt_analysis(
     outcome = evaluate(
         candidate,
         previous_version,
-        app.official_hosts,
+        hosts,
         required_hits,
         hits,
         validate=validate_url,
@@ -232,35 +230,71 @@ def adopt_analysis(
         except (binascii.Error, ValueError, TypeError) as exc:
             raise AnalysisConflict("SIGNING_KEY_B64 invalid") from exc
 
-    release = upsert_release(
-        session,
-        app.key,
-        candidate,
-        download_type=outcome.download_type,
-        size=outcome.size,
-        sha256=outcome.sha256,
-    )
-    release.published = publishing
-    session.commit()
-
+    override = session.get(OverrideRow, app.key)
+    override_before = dict(override.patch or {}) if override is not None else None
     catalog_version: str | None = None
-    if publishing and signing_key is not None:
-        catalog_version = publish_catalog(
-            session,
-            signing_key,
-            settings.signing_key_id,
-            LocalStorage(settings.storage_root),
-        )
 
-    analysis.status = "adopted" if publishing else "saved"
-    analysis.adopted_mode = mode
+    try:
+        release = upsert_release(
+            session,
+            app.key,
+            candidate,
+            download_type=outcome.download_type,
+            size=outcome.size,
+            sha256=outcome.sha256,
+        )
+        # Never unpublish a live release when saving a draft. New rows already
+        # default to unpublished.
+        if publishing:
+            release.published = True
+
+        app.official_hosts = hosts
+        app.download_page = candidate.source_url
+        if mode in PUBLISHED_MODES:
+            app.status = outcome.status
+        elif app.status not in ("active", "stale"):
+            app.status = "landing"
+        app.last_run_at = utcnow()
+
+        override_after: dict | None = None
+        if override is not None:
+            patch = dict(override.patch or {})
+            patch["download_page"] = candidate.source_url
+            patch["allowed_hosts"] = sorted(
+                set(patch.get("allowed_hosts") or []) | set(app.official_hosts or [])
+            )
+            override.patch = patch
+            override.updated_by = "management"
+            override_after = dict(patch)
+
+        analysis.status = "adopted" if publishing else "saved"
+        analysis.adopted_mode = mode
+
+        if publishing and signing_key is not None:
+            catalog_version = publish_catalog(
+                session,
+                signing_key,
+                settings.signing_key_id,
+                LocalStorage(settings.storage_root),
+            )
+        session.commit()
+    except AnalysisConflict:
+        session.rollback()
+        raise
+    except Exception as exc:
+        session.rollback()
+        raise AnalysisConflict(f"catalog publish failed: {exc}") from exc
+
     detail = {
         "mode": mode,
         "app_key": app.key,
         "catalog_version": catalog_version,
+        "note": note,
     }
     if allowed_host is not None:
         detail["allowed_host"] = allowed_host
+    if override is not None:
+        detail["override"] = {"before": override_before, "after": override_after}
     session.add(
         AuditRow(
             actor="management",

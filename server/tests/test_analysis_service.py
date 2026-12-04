@@ -19,6 +19,7 @@ from app.models import (
     AppRow,
     AuditRow,
     JobRow,
+    OverrideRow,
     PublishRunRow,
     ReleaseRow,
     utcnow,
@@ -466,6 +467,24 @@ def test_force_requires_persist(session, settings, monkeypatch):
     assert session.get(AnalysisRow, row.id).status == "parsed"
 
 
+def test_force_requires_note(session, settings, monkeypatch):
+    _app(session)
+    row = _analysis(session)
+    _patch_evaluate(monkeypatch, _gate(publish=False, persist=True))
+
+    with pytest.raises(analysis_service.AnalysisConflict, match="force requires a note"):
+        analysis_service.adopt_analysis(
+            session,
+            row.id,
+            mode="force",
+            note="   ",
+            allow_host=False,
+            settings=settings,
+        )
+
+    assert _latest_release(session) is None
+
+
 def test_force_publishes_when_persist_without_publish(session, settings, monkeypatch):
     _app(session)
     row = _analysis(session)
@@ -486,6 +505,11 @@ def test_force_publishes_when_persist_without_publish(session, settings, monkeyp
     release = _latest_release(session)
     assert release is not None and release.published is True
     assert session.get(AnalysisRow, row.id).adopted_mode == "force"
+
+    audit = next(
+        a for a in session.query(AuditRow).all() if a.action == "analysis.adopt"
+    )
+    assert audit.detail["note"] == "manual override"
 
 
 def test_force_conflicts_when_gate_would_publish(session, settings, monkeypatch):
@@ -549,6 +573,11 @@ def test_manual_verify_uses_required_hits_and_publishes(session, settings, monke
     assert result["catalog_version"]
     assert _latest_release(session).published is True
 
+    audit = next(
+        a for a in session.query(AuditRow).all() if a.action == "analysis.adopt"
+    )
+    assert audit.detail["note"] == "checked by hand"
+
 
 def test_manual_verify_requires_persist(session, settings, monkeypatch):
     _app(session)
@@ -609,6 +638,193 @@ def test_save_conflicts_when_not_persistable(session, settings, monkeypatch):
             allow_host=False,
             settings=settings,
         )
+
+
+def test_save_keeps_existing_published_release_published(
+    session, settings, monkeypatch
+):
+    _app(session)
+    existing = ReleaseRow(
+        key="demo",
+        version="2.0",
+        download={"type": "direct"},
+        source_url="https://demo.com/old",
+        published=True,
+    )
+    session.add(existing)
+    session.commit()
+    row = _analysis(session)
+    _patch_evaluate(monkeypatch, _gate(publish=False, persist=True))
+
+    result = analysis_service.adopt_analysis(
+        session,
+        row.id,
+        mode="save",
+        note="",
+        allow_host=False,
+        settings=settings,
+    )
+
+    assert result["status"] == "saved"
+    session.expire_all()
+    refreshed = session.get(ReleaseRow, existing.id)
+    assert refreshed.published is True
+
+
+def test_publish_sets_active_status_for_unresolved_app(
+    session, settings, monkeypatch
+):
+    app = _app(session, status="unresolved")
+    row = _analysis(session)
+    _patch_evaluate(monkeypatch, _gate(publish=True, persist=True, status="active"))
+
+    analysis_service.adopt_analysis(
+        session,
+        row.id,
+        mode="publish",
+        note="",
+        allow_host=False,
+        settings=settings,
+    )
+
+    refreshed = session.get(AppRow, app.key)
+    assert refreshed.status == "active"
+    assert refreshed.last_run_at is not None
+
+
+def test_publish_sets_landing_status_for_unresolved_app(
+    session, settings, monkeypatch
+):
+    app = _app(session, status="unresolved")
+    row = _analysis(session)
+    _patch_evaluate(
+        monkeypatch,
+        _gate(publish=True, persist=True, status="landing", download_type="landing"),
+    )
+
+    analysis_service.adopt_analysis(
+        session,
+        row.id,
+        mode="publish",
+        note="",
+        allow_host=False,
+        settings=settings,
+    )
+
+    assert session.get(AppRow, app.key).status == "landing"
+
+
+def test_save_keeps_active_app_status(session, settings, monkeypatch):
+    app = _app(session, status="active")
+    row = _analysis(session)
+    _patch_evaluate(monkeypatch, _gate(publish=False, persist=True))
+
+    analysis_service.adopt_analysis(
+        session,
+        row.id,
+        mode="save",
+        note="",
+        allow_host=False,
+        settings=settings,
+    )
+
+    refreshed = session.get(AppRow, app.key)
+    assert refreshed.status == "active"
+    assert refreshed.last_run_at is not None
+
+
+def test_adopt_merges_existing_override(session, settings, monkeypatch):
+    app = _app(session)
+    session.add(
+        OverrideRow(
+            key="demo",
+            patch={
+                "download_page": "https://old.example.com/",
+                "allowed_hosts": ["legacy.com"],
+                "display_name": "Custom Demo",
+                "official_site": "https://custom.example.com/",
+            },
+            note="keep this note",
+        )
+    )
+    session.commit()
+    row = _analysis(session)
+    _patch_evaluate(monkeypatch, _gate(publish=True, persist=True))
+
+    analysis_service.adopt_analysis(
+        session,
+        row.id,
+        mode="publish",
+        note="",
+        allow_host=False,
+        settings=settings,
+    )
+
+    override = session.get(OverrideRow, app.key)
+    assert override.note == "keep this note"
+    assert override.patch["download_page"] == "https://demo.com/download"
+    assert override.patch["allowed_hosts"] == ["demo.com", "legacy.com"]
+    assert override.patch["display_name"] == "Custom Demo"
+    assert override.patch["official_site"] == "https://custom.example.com/"
+
+    audit = next(
+        a for a in session.query(AuditRow).all() if a.action == "analysis.adopt"
+    )
+    assert audit.detail["override"]["before"]["download_page"] == (
+        "https://old.example.com/"
+    )
+    assert audit.detail["override"]["after"]["download_page"] == (
+        "https://demo.com/download"
+    )
+
+
+def test_adopt_reconstructs_candidate_sha256(session, settings, monkeypatch):
+    _app(session)
+    digest = "a" * 64
+    row = _analysis(session, result={**CANDIDATE, "sha256": digest})
+    calls = _patch_evaluate(monkeypatch, _gate(publish=False, persist=True))
+
+    analysis_service.adopt_analysis(
+        session,
+        row.id,
+        mode="save",
+        note="",
+        allow_host=False,
+        settings=settings,
+    )
+
+    assert calls["candidate"].sha256 == digest
+    assert _latest_release(session).download["sha256"] == digest
+
+
+def test_catalog_failure_rolls_back_published_state(session, settings, monkeypatch):
+    app = _app(session, status="unresolved")
+    row = _analysis(session)
+    _patch_evaluate(monkeypatch, _gate(publish=True, persist=True))
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(analysis_service, "publish_catalog", boom)
+
+    with pytest.raises(
+        analysis_service.AnalysisConflict, match="catalog publish failed"
+    ):
+        analysis_service.adopt_analysis(
+            session,
+            row.id,
+            mode="publish",
+            note="",
+            allow_host=False,
+            settings=settings,
+        )
+
+    session.expire_all()
+    release = _latest_release(session)
+    assert release is not None
+    assert release.published is False
+    assert session.get(AnalysisRow, row.id).status == "parsed"
+    assert session.get(AppRow, app.key).status == "unresolved"
 
 
 def test_adopt_rejects_unknown_mode(session, settings, monkeypatch):
