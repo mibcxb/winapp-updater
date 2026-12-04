@@ -837,6 +837,14 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         session: Annotated[Session, Depends(session_dep)],
         _: Annotated[None, Depends(require_csrf)],
     ) -> dict:
+        if (
+            not body.all
+            and body.older_than_days is not None
+            and body.older_than_days < 1
+        ):
+            raise HTTPException(
+                status_code=400, detail="older_than_days must be at least 1"
+            )
         settings = get_settings()
         if body.all:
             retention_days = 0
@@ -894,6 +902,10 @@ def build_management_router(get_session, get_settings) -> APIRouter:
             raise HTTPException(
                 status_code=400, detail="statuses may only contain done and failed"
             )
+        if body.older_than_days < 1:
+            raise HTTPException(
+                status_code=400, detail="older_than_days must be at least 1"
+            )
         settings = get_settings()
         cutoff = utcnow() - timedelta(days=body.older_than_days)
         jobs = session.scalars(
@@ -943,6 +955,10 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         session: Annotated[Session, Depends(session_dep)],
         _: Annotated[None, Depends(require_csrf)],
     ) -> dict:
+        if body.older_than_days < 1:
+            raise HTTPException(
+                status_code=400, detail="older_than_days must be at least 1"
+            )
         cutoff = utcnow() - timedelta(days=body.older_than_days)
         result = session.execute(delete(AuditRow).where(AuditRow.created_at < cutoff))
         removed = result.rowcount or 0

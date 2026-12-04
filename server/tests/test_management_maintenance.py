@@ -468,6 +468,35 @@ def test_audit_list_caps_at_200(managed):
     assert body["items"][0]["detail"]["n"] == 204
 
 
+def test_destructive_maintenance_requires_positive_retention(managed):
+    client, _ = managed
+    csrf = _login(client)
+
+    for days in (0, -1):
+        assert client.post(
+            PURGE_EVIDENCE_URL,
+            json={"older_than_days": days},
+            headers=_headers(csrf),
+        ).status_code == 400
+        assert client.post(
+            PURGE_JOBS_URL,
+            json={"older_than_days": days},
+            headers=_headers(csrf),
+        ).status_code == 400
+        assert client.post(
+            PURGE_AUDIT_URL,
+            json={"older_than_days": days},
+            headers=_headers(csrf),
+        ).status_code == 400
+
+    explicit_all = client.post(
+        PURGE_EVIDENCE_URL,
+        json={"all": True, "older_than_days": -1},
+        headers=_headers(csrf),
+    )
+    assert explicit_all.status_code == 200
+
+
 def test_mutations_require_csrf(managed):
     client, _ = managed
     _login(client)
