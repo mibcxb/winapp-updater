@@ -1,9 +1,8 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { goto } from "$app/navigation";
+  import { afterNavigate, goto } from "$app/navigation";
   import { base } from "$app/paths";
   import { page } from "$app/state";
-  import { getSession, logout } from "$lib/api";
+  import { ApiError, getSession, logout } from "$lib/api";
   import "../app.css";
 
   let { children } = $props();
@@ -38,19 +37,28 @@
     return path === href || path.startsWith(`${href}/`);
   }
 
-  onMount(() => {
+  async function ensureSession() {
+    // The login route is exempt from the auth gate.
     if (isLogin) {
       ready = true;
       return;
     }
-    void (async () => {
-      try {
-        await getSession();
-        ready = true;
-      } catch {
-        await goto(LOGIN_PATH);
-      }
-    })();
+
+    try {
+      await getSession();
+      ready = true;
+    } catch (err) {
+      ready = false;
+      // api() already owns the redirect for 401 responses.
+      if (err instanceof ApiError && err.status === 401) return;
+      await goto(LOGIN_PATH);
+    }
+  }
+
+  // The root layout survives client-side navigation, so re-check the session
+  // after every navigation — including the post-login redirect back to "/".
+  afterNavigate(() => {
+    void ensureSession();
   });
 
   async function handleLogout() {

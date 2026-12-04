@@ -4,8 +4,19 @@ import type { Session } from "$lib/types";
 
 const API_BASE = `${base}/api`;
 const LOGIN_PATH = `${base}/login`;
+const LOGIN_ENDPOINT = "/login";
 
 let csrfToken: string | null = null;
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
 
 function isOnLoginPage(): boolean {
   if (typeof window === "undefined") return false;
@@ -59,10 +70,12 @@ export async function api<T>(
     credentials: "same-origin",
   });
 
-  if (response.status === 401) {
+  // A 401 from the login endpoint means a wrong password, not an expired
+  // session. Let it fall through so the server detail reaches the login page.
+  if (response.status === 401 && path !== LOGIN_ENDPOINT) {
     csrfToken = null;
     await redirectToLogin();
-    throw new Error("登录已过期，请重新登录");
+    throw new ApiError("登录已过期，请重新登录", 401);
   }
 
   if (!response.ok) {
@@ -72,8 +85,9 @@ export async function api<T>(
     } catch {
       // Non-JSON error body; fall back to the status text.
     }
-    throw new Error(
+    throw new ApiError(
       errorDetail(data, response.statusText || `请求失败 (${response.status})`),
+      response.status,
     );
   }
 
