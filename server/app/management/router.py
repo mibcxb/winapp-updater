@@ -809,7 +809,12 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         ).all()
         return {
             "items": [
-                {"kind": row.kind, "url": row.url, "sha256": row.sha256}
+                {
+                    "id": row.id,
+                    "kind": row.kind,
+                    "url": row.url,
+                    "sha256": row.sha256,
+                }
                 for row in rows
             ]
         }

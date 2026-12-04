@@ -193,8 +193,9 @@ def test_job_evidence_omits_absolute_paths(managed, tmp_path):
     assert response.status_code == 200
     items = response.json()["items"]
     assert len(items) == 1
-    assert set(items[0]) == {"kind", "url", "sha256"}
+    assert set(items[0]) == {"id", "kind", "url", "sha256"}
     assert items[0]["kind"] == "html"
+    assert items[0]["id"] > 0
     assert str(path) not in response.text
     assert "path" not in items[0]
 

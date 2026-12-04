@@ -6,11 +6,15 @@
     landing: "落地页",
     stale: "过期",
     unresolved: "未解析",
+    pending: "待处理",
+    parsing: "解析中",
     queued: "排队中",
     running: "运行中",
+    done: "已完成",
     parsed: "已解析",
     saved: "已保存",
     adopted: "已采纳",
+    approved: "已批准",
     rejected: "已拒绝",
     failed: "失败",
   };
@@ -36,7 +40,9 @@
   }
 
   .badge.active,
-  .badge.adopted {
+  .badge.adopted,
+  .badge.done,
+  .badge.approved {
     border-color: #b7e1c8;
     background: #eaf7ef;
     color: var(--success);
@@ -61,7 +67,9 @@
   }
 
   .badge.queued,
-  .badge.running {
+  .badge.running,
+  .badge.pending,
+  .badge.parsing {
     border-color: #c3d5fb;
     background: var(--accent-soft);
     color: var(--accent);
