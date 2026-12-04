@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
@@ -13,6 +13,20 @@ from app.db import init_db, make_engine
 from app.log import configure_logging
 from app.management.router import build_management_router
 from app.management.static import mount_management
+from app.runtime_settings import ensure_runtime_settings
+
+MANAGEMENT_CSP = (
+    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+    "script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
+)
+
+
+def _is_management_path(path: str) -> bool:
+    return path == "/management" or path.startswith("/management/")
+
+
+def _is_management_api(path: str) -> bool:
+    return path == "/management/api" or path.startswith("/management/api/")
 
 
 def create_app(
@@ -34,6 +48,10 @@ def create_app(
     engine = engine or make_engine(settings.database_url)
     init_db(engine)
     factory = sessionmaker(engine, expire_on_commit=False)
+    # Seed runtime settings from the API env so the first settings save does not
+    # overwrite values configured on the worker with empty defaults.
+    with factory() as session:
+        ensure_runtime_settings(session, settings)
 
     def get_session():
         session = factory()
@@ -43,6 +61,19 @@ def create_app(
             session.close()
 
     app = FastAPI(title="winapp-updater-server", version="0.1.0")
+
+    @app.middleware("http")
+    async def management_security_headers(request: Request, call_next):
+        response = await call_next(request)
+        path = request.url.path
+        if _is_management_path(path):
+            response.headers["Content-Security-Policy"] = MANAGEMENT_CSP
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            if _is_management_api(path):
+                response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:

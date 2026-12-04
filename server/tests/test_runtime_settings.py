@@ -132,6 +132,63 @@ def test_invalid_and_wrongly_typed_fields_raise(session):
         )
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("max_jobs_per_minute", 0),
+        ("consecutive_hits_required", 0),
+        ("search_provider", "google"),
+        ("discovery_threshold", -0.1),
+        ("discovery_threshold", 1.1),
+        ("llm_timeout_s", 0),
+        ("domain_rate_limit_s", -1),
+        ("quarantine_timeout_s", 0),
+        ("download_hash_max_bytes", -1),
+        ("quarantine_max_bytes", -1),
+        ("evidence_retention_days", 0),
+        ("site_request_rate_limit", -1),
+        ("site_request_max_pending", -1),
+    ],
+)
+def test_out_of_range_values_are_rejected(session, field, value):
+    env = make_env()
+    ensure_runtime_settings(session, env)
+
+    with pytest.raises(RuntimeSettingsError):
+        save_runtime_settings(
+            session, {field: value}, updated_by="tester", env=env
+        )
+
+    assert get_runtime_version(session) == 0
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("max_jobs_per_minute", 1),
+        ("consecutive_hits_required", 1),
+        ("search_provider", "bing"),
+        ("discovery_threshold", 0),
+        ("discovery_threshold", 1),
+        ("domain_rate_limit_s", 0),
+        ("download_hash_max_bytes", 0),
+        ("quarantine_max_bytes", 0),
+        ("evidence_retention_days", 1),
+        ("site_request_rate_limit", 0),
+        ("site_request_max_pending", 0),
+    ],
+)
+def test_boundary_values_are_accepted(session, field, value):
+    env = make_env()
+
+    row = save_runtime_settings(
+        session, {field: value}, updated_by="tester", env=env
+    )
+
+    assert row.version == 1
+    assert load_effective_settings(session, env).__dict__[field] == value
+
+
 def test_saving_secret_without_config_secret_fails(session):
     env = make_env(config_secret="")
     ensure_runtime_settings(session, env)

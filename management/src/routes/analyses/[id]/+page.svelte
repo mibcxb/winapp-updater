@@ -5,6 +5,17 @@
   import type { Analysis } from "$lib/types";
   import StatusBadge from "$lib/components/StatusBadge.svelte";
 
+  interface EvidenceItem {
+    id: number;
+    kind: string;
+    url: string;
+    sha256: string;
+  }
+
+  interface EvidenceList {
+    items: EvidenceItem[];
+  }
+
   const modes = [
     { value: "publish", label: "发布" },
     { value: "save", label: "仅保存" },
@@ -13,8 +24,10 @@
   ];
 
   let analysis = $state<Analysis | null>(null);
+  let evidence = $state<EvidenceItem[]>([]);
   let loading = $state(true);
   let error = $state("");
+  let evidenceError = $state("");
   let message = $state("");
 
   let mode = $state("publish");
@@ -88,6 +101,7 @@
 
   async function load(id: string, silent = false) {
     if (!silent) loading = true;
+    evidenceError = "";
     try {
       const detail = await api<Analysis>(`/analyses/${id}`);
       analysis = detail;
@@ -98,6 +112,20 @@
         detail.url
       ) {
         newSite = detail.url;
+      }
+      if (detail.job_id) {
+        try {
+          const data = await api<EvidenceList>(
+            `/jobs/${detail.job_id}/evidence`,
+          );
+          evidence = data.items;
+        } catch (err) {
+          evidence = [];
+          evidenceError =
+            err instanceof Error ? err.message : "证据加载失败";
+        }
+      } else {
+        evidence = [];
       }
     } catch (err) {
       error = err instanceof Error ? err.message : "加载失败";
@@ -234,6 +262,14 @@
 
   function appHref(key: string): string {
     return `${base}/apps/${key.split("/").map(encodeURIComponent).join("/")}`;
+  }
+
+  function evidenceHref(item: EvidenceItem): string {
+    return `${base}/api/evidence/${item.id}`;
+  }
+
+  function isImage(item: EvidenceItem): boolean {
+    return item.kind === "screenshot";
   }
 
   function formatDate(value: string | null): string {
@@ -423,6 +459,53 @@
     </div>
 
     <section class="card">
+      <div class="card-head">
+        <h2>证据文件</h2>
+        <span class="muted">{evidence.length} 个文件</span>
+      </div>
+
+      {#if evidenceError}
+        <p class="error inline" role="alert">{evidenceError}</p>
+      {/if}
+
+      {#if evidence.length === 0 && !evidenceError}
+        <p class="muted">该分析没有记录证据文件。</p>
+      {:else if evidence.length > 0}
+        <ul class="evidence-list">
+          {#each evidence as item (item.id)}
+            <li class="evidence">
+              <div class="evidence-head">
+                <span class="kind">{item.kind}</span>
+                <div class="evidence-actions">
+                  <a href={evidenceHref(item)} target="_blank" rel="noreferrer">
+                    {item.kind === "html" ? "查看" : "打开"}
+                  </a>
+                  <a href={evidenceHref(item)} download>下载</a>
+                </div>
+              </div>
+              <dl>
+                <dt>来源 URL</dt>
+                <dd>
+                  <a href={item.url} target="_blank" rel="noreferrer">{item.url}</a>
+                </dd>
+                <dt>SHA256</dt>
+                <dd><code class="sha">{item.sha256}</code></dd>
+              </dl>
+              {#if isImage(item)}
+                <img
+                  class="preview"
+                  src={evidenceHref(item)}
+                  alt={`证据截图 ${item.kind}`}
+                  loading="lazy"
+                />
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+
+    <section class="card">
       <h2>采纳</h2>
       {#if !canAdopt}
         <p class="muted">当前状态为 {analysis.status}，只有已解析（parsed）的分析可以采纳。</p>
@@ -605,6 +688,73 @@
 
   .card.wide {
     grid-column: 1 / -1;
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 12px;
+  }
+
+  .card-head h2 {
+    margin-bottom: 0;
+  }
+
+  .evidence-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .evidence {
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #fbfcfd;
+  }
+
+  .evidence-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+
+  .kind {
+    padding: 2px 9px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: #f3f4f6;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .evidence-actions {
+    display: flex;
+    gap: 14px;
+    font-size: 13px;
+  }
+
+  .sha {
+    font-size: 12px;
+    word-break: break-all;
+  }
+
+  .preview {
+    display: block;
+    max-width: 100%;
+    max-height: 320px;
+    margin-top: 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    object-fit: contain;
+    background: #fff;
   }
 
   h2 {

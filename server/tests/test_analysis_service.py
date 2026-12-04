@@ -456,8 +456,13 @@ def test_allow_host_adds_domain_and_writes_release(session, settings, monkeypatc
 
     assert "other.com" in calls["official_hosts"]
     refreshed = session.get(AppRow, app.key)
-    assert "other.com" in refreshed.official_hosts
+    # The explicitly allowed download domain lives on the override, not on the
+    # app's official hosts.
+    assert "other.com" not in refreshed.official_hosts
     assert refreshed.download_page == "https://demo.com/download"
+    override = session.get(OverrideRow, app.key)
+    assert override is not None
+    assert "other.com" in override.patch["allowed_hosts"]
     assert _latest_release(session).published is True
     assert result["status"] == "adopted"
 
@@ -465,6 +470,62 @@ def test_allow_host_adds_domain_and_writes_release(session, settings, monkeypatc
         a for a in session.query(AuditRow).all() if a.action == "analysis.adopt"
     )
     assert audit.detail["allowed_host"] == "other.com"
+
+
+def test_source_domain_is_added_to_official_hosts(session, settings, monkeypatch):
+    app = _app(session)
+    row = _analysis(
+        session,
+        result={**CANDIDATE, "source_url": "https://downloads.other.com/page"},
+    )
+    calls = _patch_evaluate(monkeypatch, _gate(publish=False, persist=True))
+
+    analysis_service.adopt_analysis(
+        session,
+        row.id,
+        mode="save",
+        note="",
+        allow_host=False,
+        settings=settings,
+    )
+
+    assert "other.com" in calls["official_hosts"]
+    refreshed = session.get(AppRow, app.key)
+    assert "other.com" in refreshed.official_hosts
+    assert session.get(OverrideRow, app.key) is None
+
+
+def test_allowed_download_host_is_reused_from_existing_override(
+    session, settings, monkeypatch
+):
+    app = _app(session)
+    session.add(
+        OverrideRow(
+            key=app.key,
+            patch={"allowed_hosts": ["other.com"]},
+            note="",
+        )
+    )
+    session.commit()
+    row = _analysis(
+        session,
+        result={**CANDIDATE, "download_url": "https://cdn.other.com/a.exe"},
+    )
+    calls = _patch_evaluate(monkeypatch, _gate(publish=False, persist=True))
+
+    analysis_service.adopt_analysis(
+        session,
+        row.id,
+        mode="save",
+        note="",
+        allow_host=False,
+        settings=settings,
+    )
+
+    assert "other.com" in calls["official_hosts"]
+    assert "other.com" not in session.get(AppRow, app.key).official_hosts
+    override = session.get(OverrideRow, app.key)
+    assert "other.com" in override.patch["allowed_hosts"]
 
 
 # ---------------------------------------------------------------------------

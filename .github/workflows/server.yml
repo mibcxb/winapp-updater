@@ -46,6 +46,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
+      - name: Migration round-trip on Postgres
+        run: |
+          alembic upgrade head
+          alembic downgrade 20261120_0002
+          alembic upgrade head
+        env:
+          DATABASE_URL: postgresql+psycopg://app:app@localhost:5432/app
       - run: pytest -q tests/test_jobs.py tests/test_postgres_api.py -m integration
         env:
           DATABASE_URL: postgresql+psycopg://app:app@localhost:5432/app

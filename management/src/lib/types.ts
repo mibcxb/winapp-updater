@@ -102,6 +102,7 @@ export interface Analysis {
   adopted_mode: string | null;
   result: AnalysisResult | null;
   error: string | null;
+  job_id: number | null;
   created_at: string;
 }
 

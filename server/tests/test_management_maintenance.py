@@ -13,7 +13,14 @@ from sqlalchemy.pool import StaticPool
 from app.extract import Candidate
 from app.main import create_app
 from app.management.auth import hash_password
-from app.models import AppRow, AuditRow, EvidenceRow, JobRow, utcnow
+from app.models import (
+    AppRow,
+    AuditRow,
+    EvidenceRow,
+    JobRow,
+    RuntimeSettingsRow,
+    utcnow,
+)
 from app.publish import LocalStorage
 from app.releases import upsert_release
 
@@ -221,6 +228,73 @@ def test_purge_evidence_older_than_days_only_removes_expired(managed, tmp_path):
 
     with Session(engine) as db:
         assert len(db.scalars(select(EvidenceRow)).all()) == 1
+
+
+def test_purge_evidence_never_unlinks_outside_evidence_dir(managed, tmp_path):
+    client, engine = managed
+    outside = tmp_path / "outside-secret.txt"
+    outside.write_text("do not delete", encoding="utf-8")
+    with Session(engine) as db:
+        job = JobRow(type="refresh_app", key="demo/app", status="done")
+        db.add(job)
+        db.commit()
+        row = EvidenceRow(
+            job_id=job.id,
+            key="demo/app",
+            kind="html",
+            url="https://demo.com/outside",
+            sha256="a" * 64,
+            path=str(outside),
+            created_at=utcnow(),
+        )
+        db.add(row)
+        db.commit()
+        evidence_id = row.id
+
+    csrf = _login(client)
+    response = client.post(
+        PURGE_EVIDENCE_URL, json={"all": True}, headers=_headers(csrf)
+    )
+    assert response.status_code == 200
+    assert response.json() == {"removed": 1}
+    assert outside.exists()
+
+    with Session(engine) as db:
+        assert db.get(EvidenceRow, evidence_id) is None
+
+
+def test_purge_evidence_uses_runtime_retention_default(managed, tmp_path):
+    client, engine = managed
+    old_file = _evidence_file(tmp_path, "runtime-old.png")
+    with Session(engine) as db:
+        job = JobRow(type="refresh_app", key="demo/app", status="done")
+        db.add(job)
+        db.commit()
+        db.add(
+            EvidenceRow(
+                job_id=job.id,
+                key="demo/app",
+                kind="html",
+                url="https://demo.com/old",
+                sha256="a" * 64,
+                path=str(old_file),
+                created_at=utcnow() - timedelta(days=10),
+            )
+        )
+        settings_row = db.get(RuntimeSettingsRow, 1)
+        assert settings_row is not None
+        settings_row.data = {
+            **(settings_row.data or {}),
+            "evidence_retention_days": 5,
+        }
+        settings_row.version = 1
+        db.commit()
+
+    csrf = _login(client)
+    response = client.post(PURGE_EVIDENCE_URL, json={}, headers=_headers(csrf))
+    assert response.status_code == 200
+    assert response.json() == {"removed": 1}
+    assert not old_file.exists()
 
 
 def test_purge_jobs_removes_old_finished_only(managed, tmp_path):
@@ -435,7 +509,12 @@ def test_audit_list_filters_and_limits(managed):
     _login(client)
 
     body = client.get(AUDIT_URL).json()
-    assert [row["detail"]["n"] for row in body["items"]] == [3, 2, 1]
+    assert body["items"][0]["action"] == "login"
+    assert [row["detail"]["n"] for row in body["items"] if "n" in row["detail"]] == [
+        3,
+        2,
+        1,
+    ]
     assert {"id", "actor", "action", "key", "detail", "created_at"} <= set(
         body["items"][0]
     )
@@ -446,9 +525,9 @@ def test_audit_list_filters_and_limits(managed):
     assert [row["detail"]["n"] for row in client.get(
         AUDIT_URL, params={"key": "alpha"}
     ).json()["items"]] == [1]
-    assert [row["detail"]["n"] for row in client.get(
-        AUDIT_URL, params={"limit": 2}
-    ).json()["items"]] == [3, 2]
+    limited = client.get(AUDIT_URL, params={"limit": 2}).json()["items"]
+    assert limited[0]["action"] == "login"
+    assert limited[1]["detail"]["n"] == 3
 
 
 def test_audit_list_caps_at_200(managed):
@@ -463,7 +542,9 @@ def test_audit_list_caps_at_200(managed):
         db.commit()
 
     _login(client)
-    body = client.get(AUDIT_URL, params={"limit": 1000}).json()
+    body = client.get(
+        AUDIT_URL, params={"action": "noise", "limit": 1000}
+    ).json()
     assert len(body["items"]) == 200
     assert body["items"][0]["detail"]["n"] == 204
 

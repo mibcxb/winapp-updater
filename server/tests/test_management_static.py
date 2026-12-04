@@ -72,3 +72,31 @@ def test_missing_dist_skips_mount(monkeypatch, tmp_path):
 
     assert response.status_code == 404
     assert "text/html" not in response.headers["content-type"]
+
+
+def test_management_responses_have_security_headers(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path, _make_dist(tmp_path))
+
+    page = client.get("/management/")
+    assert page.status_code == 200
+    assert page.headers["x-frame-options"] == "DENY"
+    assert page.headers["referrer-policy"] == "no-referrer"
+    assert page.headers["x-content-type-options"] == "nosniff"
+    assert "default-src 'self'" in page.headers["content-security-policy"]
+    assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
+
+    api = client.get("/management/api/session")
+    assert api.status_code == 401
+    assert api.headers["cache-control"] == "no-store"
+    assert api.headers["x-frame-options"] == "DENY"
+
+
+def test_public_api_does_not_get_management_headers(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path, _make_dist(tmp_path))
+
+    response = client.get("/api/apps")
+
+    assert response.status_code == 401
+    assert "content-security-policy" not in response.headers
+    assert "x-frame-options" not in response.headers
+    assert response.headers.get("cache-control") != "no-store"

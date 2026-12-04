@@ -179,7 +179,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
 
     def require_session(request: Request) -> dict:
         settings = get_settings()
-        if not settings.session_secret:
+        if not settings.management_ui_password_hash or not settings.session_secret:
             raise HTTPException(status_code=401, detail="not authenticated")
         token = request.cookies.get(COOKIE_NAME)
         claims = verify_session(token, settings.session_secret) if token else None
@@ -201,15 +201,23 @@ def build_management_router(get_session, get_settings) -> APIRouter:
     ) -> None:
         expected = claims.get("csrf")
         provided = request.headers.get("X-CSRF-Token")
-        if (
-            not isinstance(expected, str)
-            or not provided
-            or not hmac.compare_digest(provided, expected)
-        ):
+        if not isinstance(expected, str) or not provided:
+            raise HTTPException(status_code=403, detail="invalid csrf token")
+        try:
+            expected_bytes = expected.encode("ascii")
+            provided_bytes = provided.encode("ascii")
+        except UnicodeEncodeError as exc:
+            raise HTTPException(status_code=403, detail="invalid csrf token") from exc
+        if not hmac.compare_digest(provided_bytes, expected_bytes):
             raise HTTPException(status_code=403, detail="invalid csrf token")
 
     @router.post("/login")
-    def login(body: LoginBody, request: Request, response: Response) -> dict:
+    def login(
+        body: LoginBody,
+        request: Request,
+        response: Response,
+        session: Annotated[Session, Depends(session_dep)],
+    ) -> dict:
         settings = get_settings()
         if not settings.management_ui_password_hash or not settings.session_secret:
             raise HTTPException(status_code=503, detail="management console disabled")
@@ -218,8 +226,24 @@ def build_management_router(get_session, get_settings) -> APIRouter:
             raise HTTPException(status_code=429, detail="too many login attempts")
         if not verify_password(body.password, settings.management_ui_password_hash):
             limiter.record_failure(ip)
+            session.add(
+                AuditRow(
+                    actor="anonymous",
+                    action="login_failed",
+                    detail={"ip": ip, "reason": "bad_password"},
+                )
+            )
+            session.commit()
             raise HTTPException(status_code=401, detail="invalid password")
         limiter.record_success(ip)
+        session.add(
+            AuditRow(
+                actor="management",
+                action="login",
+                detail={"ip": ip},
+            )
+        )
+        session.commit()
         token = sign_session(
             {"sub": "management", "csrf": new_csrf()}, settings.session_secret
         )
@@ -262,6 +286,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
             "adopted_mode": row.adopted_mode,
             "result": row.result,
             "error": row.error,
+            "job_id": row.job_id,
             "created_at": row.created_at,
         }
 
@@ -310,7 +335,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         session: Annotated[Session, Depends(session_dep)],
         _: Annotated[None, Depends(require_csrf)],
     ) -> dict:
-        settings = get_settings()
+        settings = load_effective_settings(session, get_settings())
         try:
             return adopt_analysis(
                 session,
@@ -968,7 +993,9 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         elif body.older_than_days is not None:
             retention_days = body.older_than_days
         else:
-            retention_days = settings.evidence_retention_days
+            retention_days = load_effective_settings(
+                session, settings
+            ).evidence_retention_days
         removed = purge_evidence(
             session, Path(settings.evidence_dir), utcnow(), retention_days
         )

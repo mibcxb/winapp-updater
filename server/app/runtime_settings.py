@@ -39,6 +39,7 @@ EDITABLE_FIELDS: dict[str, type] = {
 
 _ENCRYPTED_PREFIX = "enc:"
 _UNCHANGED = "__unchanged__"
+_SEARCH_PROVIDERS = frozenset({"fake", "bing"})
 
 
 class RuntimeSettingsError(Exception):
@@ -90,6 +91,39 @@ def _coerce_value(name: str, expected: type, value: Any) -> Any:
             raise RuntimeSettingsError(f"{name} must be a str")
         return value
     raise RuntimeSettingsError(f"{name} has an unsupported type")
+
+
+def _validate_range(
+    name: str, value: Any, *, minimum: float, maximum: float | None = None
+) -> None:
+    if value < minimum:
+        raise RuntimeSettingsError(f"{name} must be >= {minimum}")
+    if maximum is not None and value > maximum:
+        raise RuntimeSettingsError(f"{name} must be <= {maximum}")
+
+
+def _validate_value(name: str, value: Any) -> None:
+    if name in {"max_jobs_per_minute", "consecutive_hits_required"}:
+        _validate_range(name, value, minimum=1)
+    elif name == "search_provider":
+        if value not in _SEARCH_PROVIDERS:
+            raise RuntimeSettingsError("search_provider must be one of fake, bing")
+    elif name == "discovery_threshold":
+        _validate_range(name, value, minimum=0, maximum=1)
+    elif name == "llm_timeout_s":
+        if value <= 0:
+            raise RuntimeSettingsError("llm_timeout_s must be > 0")
+    elif name == "domain_rate_limit_s":
+        _validate_range(name, value, minimum=0)
+    elif name == "quarantine_timeout_s":
+        if value <= 0:
+            raise RuntimeSettingsError("quarantine_timeout_s must be > 0")
+    elif name in {"download_hash_max_bytes", "quarantine_max_bytes"}:
+        _validate_range(name, value, minimum=0)
+    elif name == "evidence_retention_days":
+        _validate_range(name, value, minimum=1)
+    elif name in {"site_request_rate_limit", "site_request_max_pending"}:
+        _validate_range(name, value, minimum=0)
 
 
 def _seed_data(env: Settings) -> dict[str, Any]:
@@ -177,6 +211,8 @@ def save_runtime_settings(
             raise RuntimeSettingsError(f"{name} is not an editable setting")
         expected = EDITABLE_FIELDS[name]
         coerced = _coerce_value(name, expected, value)
+        if name not in SECRET_FIELDS:
+            _validate_value(name, coerced)
         if (
             name in SECRET_FIELDS
             and coerced

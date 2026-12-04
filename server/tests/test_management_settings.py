@@ -10,7 +10,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.main import create_app
 from app.management.auth import hash_password
-from app.models import AuditRow
+from app.models import AuditRow, RuntimeSettingsRow
 from app.search import BingSearch, SearchHit
 
 LOGIN_URL = "/management/api/login"
@@ -57,6 +57,19 @@ def _login(client: TestClient) -> str:
     return client.get(SESSION_URL).json()["csrf_token"]
 
 
+def test_create_app_seeds_runtime_settings_from_api_env(monkeypatch, tmp_path):
+    engine = _engine()
+    _make_client(monkeypatch, tmp_path, engine=engine)
+
+    with Session(engine) as db:
+        row = db.get(RuntimeSettingsRow, 1)
+    assert row is not None
+    assert row.version == 0
+    assert row.data["llm_model"] == "env-model"
+    assert row.data["llm_base_url"] == "https://llm.example/v1"
+    assert row.data["llm_api_key"].startswith("enc:")
+
+
 def test_get_settings_requires_auth(client):
     assert client.get(SETTINGS_URL).status_code == 401
 
@@ -73,10 +86,10 @@ def test_get_settings_masks_llm_api_key(client):
     assert "configured" in response.text
 
 
-def test_get_settings_does_not_create_runtime_settings_row(client, monkeypatch):
+def test_get_settings_does_not_advance_version(client):
     _login(client)
     assert client.get(SETTINGS_URL).status_code == 200
-    # A second read must not have advanced the version (i.e. no row created).
+    # Reads must not save or bump the version; create_app already seeded row 1.
     assert client.get(SETTINGS_URL).json()["version"] == 0
 
 
@@ -109,10 +122,9 @@ def test_put_writes_audit_row(monkeypatch, tmp_path):
     assert response.status_code == 200
 
     with Session(engine) as db:
-        rows = db.query(AuditRow).all()
+        rows = db.query(AuditRow).filter(AuditRow.action == "settings.update").all()
     assert len(rows) == 1
     assert rows[0].actor == "management"
-    assert rows[0].action == "settings.update"
     assert rows[0].detail == {"keys": ["llm_model", "search_provider"]}
 
 

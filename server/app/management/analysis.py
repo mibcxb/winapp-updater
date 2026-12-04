@@ -176,19 +176,27 @@ def adopt_analysis(
 
     candidate = _candidate_from_result(analysis.result or {})
 
-    # Work on a copy first so a rejected host leaves the app untouched.
-    hosts = list(app.official_hosts or [])
-    source_domain = _domain(candidate.source_url)
-    if source_domain and source_domain not in hosts:
-        hosts.append(source_domain)
+    override = session.get(OverrideRow, app.key)
+    override_before = dict(override.patch or {}) if override is not None else None
 
+    # Work on copies first so a rejected host leaves the app untouched. The
+    # source page domain belongs to the app; an explicitly allowed download
+    # domain only belongs to the override's allowed_hosts.
+    official_hosts = list(app.official_hosts or [])
+    source_domain = _domain(candidate.source_url)
+    if source_domain and source_domain not in official_hosts:
+        official_hosts.append(source_domain)
+
+    override_hosts = set((override.patch or {}).get("allowed_hosts") or []) if override else set()
     allowed_host: str | None = None
     download_domain = _domain(candidate.download_url)
-    if download_domain and download_domain not in hosts:
+    if download_domain and download_domain not in set(official_hosts) | override_hosts:
         if not allow_host:
             raise AnalysisConflict("download host not allowed")
-        hosts.append(download_domain)
         allowed_host = download_domain
+        override_hosts.add(download_domain)
+
+    evaluate_hosts = sorted(set(official_hosts) | override_hosts)
 
     previous_version = _previous_version(session, app.key)
     required_hits = settings.consecutive_hits_required
@@ -197,7 +205,7 @@ def adopt_analysis(
     outcome = evaluate(
         candidate,
         previous_version,
-        hosts,
+        evaluate_hosts,
         required_hits,
         hits,
         validate=validate_url,
@@ -230,8 +238,6 @@ def adopt_analysis(
         except (binascii.Error, ValueError, TypeError) as exc:
             raise AnalysisConflict("SIGNING_KEY_B64 invalid") from exc
 
-    override = session.get(OverrideRow, app.key)
-    override_before = dict(override.patch or {}) if override is not None else None
     catalog_version: str | None = None
 
     try:
@@ -248,7 +254,7 @@ def adopt_analysis(
         if publishing:
             release.published = True
 
-        app.official_hosts = hosts
+        app.official_hosts = official_hosts
         app.download_page = candidate.source_url
         if mode in PUBLISHED_MODES:
             app.status = outcome.status
@@ -256,13 +262,22 @@ def adopt_analysis(
             app.status = "landing"
         app.last_run_at = utcnow()
 
+        if override is None and allowed_host is not None:
+            override = OverrideRow(
+                key=app.key, patch={}, note="", updated_by="management"
+            )
+            session.add(override)
+
         override_after: dict | None = None
         if override is not None:
             patch = dict(override.patch or {})
             patch["download_page"] = candidate.source_url
-            patch["allowed_hosts"] = sorted(
-                set(patch.get("allowed_hosts") or []) | set(app.official_hosts or [])
+            allowed_hosts = set(patch.get("allowed_hosts") or []) | set(
+                app.official_hosts or []
             )
+            if allowed_host is not None:
+                allowed_hosts.add(allowed_host)
+            patch["allowed_hosts"] = sorted(allowed_hosts)
             override.patch = patch
             override.updated_by = "management"
             override_after = dict(patch)

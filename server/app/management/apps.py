@@ -89,6 +89,13 @@ def create_app_row(
     key = _validate_key(key)
     if not display_name or not display_name.strip():
         raise AppValidationError("display_name is required")
+    display_name = display_name.strip()
+    if len(display_name) > 300:
+        raise AppValidationError("display_name must be at most 300 characters")
+    if len(official_site) > 500:
+        raise AppValidationError("official_site must be at most 500 characters")
+    if download_page is not None and len(download_page) > 500:
+        raise AppValidationError("download_page must be at most 500 characters")
     if session.get(AppRow, key) is not None:
         raise AppExistsError(key)
     domain = _registrable_host(official_site, "official_site")

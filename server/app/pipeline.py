@@ -338,6 +338,12 @@ def _analyze_site(session: Session, job: JobRow, deps: Deps) -> None:
             crawler,
             deps.llm,
         )
+        # Match adoption: the app's official hosts plus the candidate's source
+        # registrable domain are used for the preview gate.
+        source_host = urlsplit(candidate.source_url).hostname or ""
+        source_domain = registrable_domain(source_host) if source_host else None
+        if source_domain:
+            hosts = sorted(set(hosts) | {source_domain})
         try:
             record_evidence(
                 session,

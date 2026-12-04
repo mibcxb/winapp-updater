@@ -15,6 +15,7 @@ from app import worker as worker_module
 from app.config import Settings
 from app.crawl import FakeCrawler, Link, Page
 from app.db import init_db
+from app.extract import Candidate
 from app.gates import GateOutcome
 from app.jobs import MAX_ATTEMPTS, enqueue
 from app.llm import FakeLlm
@@ -261,6 +262,53 @@ def test_analyze_site_url_target_uses_static_crawler(session, tmp_path, monkeypa
     assert created["hosts"] == ["other.example"]
 
 
+def test_analyze_site_preview_includes_source_domain_outside_official_hosts(
+    session, tmp_path, monkeypatch
+):
+    _app(
+        session,
+        official_site="https://downloads.other.example/latest",
+        official_hosts=["demo.com"],
+    )
+    analysis = _analysis(session, status="queued")
+    job = _job(session, analysis)
+    deps = _deps(tmp_path)
+    captured: dict = {}
+
+    def fake_extract(*args, **kwargs):
+        return Candidate(
+            version="2.0",
+            release_date=None,
+            download_url="https://demo.com/a.exe",
+            arch="x64",
+            kind="exe",
+            size=1,
+            confidence=0.9,
+            source_url="https://downloads.other.example/latest",
+            evidence_quote="2.0",
+        )
+
+    def fake_evaluate(candidate, previous, hosts, required_hits, hits, **kwargs):
+        captured["hosts"] = list(hosts)
+        return GateOutcome(
+            publish=False,
+            status="landing",
+            download_type="landing",
+            reasons=[],
+            persist=True,
+        )
+
+    monkeypatch.setattr("app.pipeline.extract_release", fake_extract)
+    monkeypatch.setattr("app.pipeline.evaluate", fake_evaluate)
+
+    handle_job(session, job, deps)
+
+    session.expire_all()
+    assert session.get(AnalysisRow, analysis.id).status == "parsed"
+    assert "demo.com" in captured["hosts"]
+    assert "other.example" in captured["hosts"]
+
+
 def test_analyze_site_failure_requeues_then_marks_failed(session, tmp_path):
     _app(session)
     analysis = _analysis(session, status="queued")
@@ -330,6 +378,65 @@ def test_reload_if_needed_rebuilds_and_closes_old_crawler(monkeypatch):
     assert limiter.max_per_window == 7
     assert limiter is not old_limiter
     assert seen["settings"] is new_settings
+
+
+def test_reload_if_needed_keeps_old_deps_when_build_fails(monkeypatch):
+    closed: list[bool] = []
+
+    class OldCrawler:
+        def close(self) -> None:
+            closed.append(True)
+
+    old_deps = SimpleNamespace(crawler=OldCrawler())
+    old_limiter = worker_module.JobRateLimiter(3)
+    new_settings = replace(Settings.from_env(), max_jobs_per_minute=7)
+
+    monkeypatch.setattr(worker_module, "get_runtime_version", lambda session: 5)
+    monkeypatch.setattr(
+        worker_module, "load_effective_settings", lambda session, env: new_settings
+    )
+
+    def bad_build(settings):
+        raise SystemExit("unsupported SEARCH_PROVIDER")
+
+    monkeypatch.setattr(worker_module, "build_deps", bad_build)
+
+    deps, limiter, version = worker_module._reload_if_needed(
+        object(), Settings.from_env(), old_deps, old_limiter, 4
+    )
+
+    assert deps is old_deps
+    assert limiter is old_limiter
+    assert version == 5
+    assert closed == []
+
+
+def test_reload_if_needed_keeps_old_limiter_when_rate_limit_is_invalid(monkeypatch):
+    class OldCrawler:
+        def close(self) -> None:
+            raise AssertionError("old crawler must not be closed on failure")
+
+    old_deps = SimpleNamespace(crawler=OldCrawler())
+    old_limiter = worker_module.JobRateLimiter(3)
+    new_settings = replace(Settings.from_env(), max_jobs_per_minute=0)
+    built: list[object] = []
+
+    monkeypatch.setattr(worker_module, "get_runtime_version", lambda session: 5)
+    monkeypatch.setattr(
+        worker_module, "load_effective_settings", lambda session, env: new_settings
+    )
+    monkeypatch.setattr(
+        worker_module, "build_deps", lambda settings: built.append(settings)
+    )
+
+    deps, limiter, version = worker_module._reload_if_needed(
+        object(), Settings.from_env(), old_deps, old_limiter, 4
+    )
+
+    assert deps is old_deps
+    assert limiter is old_limiter
+    assert version == 5
+    assert built == []
 
 
 def test_reload_if_needed_is_noop_when_version_unchanged(monkeypatch):
@@ -455,9 +562,11 @@ def test_create_get_and_list_analysis(managed):
         "adopted_mode",
         "result",
         "error",
+        "job_id",
         "created_at",
     }
     assert item["id"] == analysis_id
+    assert item["job_id"] is not None
     assert item["target_type"] == "app"
     assert item["app_key"] == "demo"
     assert item["url"] == "https://demo.com/"
@@ -480,6 +589,43 @@ def test_create_get_and_list_analysis(managed):
         ANALYSES_URL, json={"target_type": "app", "app_key": "demo"}
     )
     assert without_csrf.status_code == 403
+
+
+def test_adopt_uses_runtime_hits_setting(managed, monkeypatch):
+    client, engine = managed
+    csrf = _login(client)
+    captured: dict = {}
+
+    def fake_evaluate(candidate, previous, hosts, required_hits, hits, **kwargs):
+        captured["required_hits"] = required_hits
+        captured["hits"] = hits
+        return GateOutcome(
+            publish=False,
+            status="landing",
+            download_type="landing",
+            reasons=[],
+            persist=True,
+        )
+
+    monkeypatch.setattr(analysis_service, "evaluate", fake_evaluate)
+    with Session(engine) as db:
+        row = db.get(RuntimeSettingsRow, 1)
+        assert row is not None
+        row.data = {**(row.data or {}), "consecutive_hits_required": 4}
+        row.version = 1
+        db.commit()
+        _app(db)
+        analysis = _analysis(db, status="parsed", result=CANDIDATE)
+        analysis_id = analysis.id
+
+    adopted = client.post(
+        f"{ANALYSES_URL}/{analysis_id}/adopt",
+        json={"mode": "manual_verify", "note": "checked", "allow_host": False},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert adopted.status_code == 200
+    assert adopted.json()["status"] == "adopted"
+    assert captured == {"required_hits": 4, "hits": 4}
 
 
 def test_adopt_and_reject_map_service_results(managed, monkeypatch):

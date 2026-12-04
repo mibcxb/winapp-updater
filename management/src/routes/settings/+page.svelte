@@ -137,26 +137,45 @@
   }
 
   function validate(): string {
-    const numbers: Array<[string, number, boolean]> = [
-      ["LLM 超时", llmTimeout, false],
-      ["发现阈值", discoveryThreshold, false],
-      ["连续命中次数", consecutiveHits, true],
-      ["每分钟任务数", maxJobsPerMinute, true],
+    const nonNegative: Array<[string, number, boolean]> = [
       ["域名限流间隔", domainRateLimit, false],
       ["提交限流次数", siteRequestRateLimit, true],
       ["最大待处理提交", siteRequestMaxPending, true],
       ["下载哈希最大字节数", downloadHashMaxBytes, true],
-      ["证据保留天数", evidenceRetentionDays, true],
       ["隔离区最大字节数", quarantineMaxBytes, true],
-      ["隔离区超时秒数", quarantineTimeout, false],
     ];
-    for (const [label, value, integer] of numbers) {
+    for (const [label, value, integer] of nonNegative) {
       if (!Number.isFinite(value) || value < 0) {
         return `${label}必须是不小于 0 的数字。`;
       }
       if (integer && !Number.isInteger(value)) {
         return `${label}必须是整数。`;
       }
+    }
+    if (!Number.isFinite(llmTimeout) || llmTimeout <= 0) {
+      return "LLM 超时必须大于 0。";
+    }
+    if (
+      !Number.isFinite(discoveryThreshold) ||
+      discoveryThreshold < 0 ||
+      discoveryThreshold > 1
+    ) {
+      return "发现阈值必须在 0 到 1 之间。";
+    }
+    if (!Number.isInteger(consecutiveHits) || consecutiveHits < 1) {
+      return "连续命中次数必须是不小于 1 的整数。";
+    }
+    if (!Number.isInteger(maxJobsPerMinute) || maxJobsPerMinute < 1) {
+      return "每分钟任务数必须是不小于 1 的整数。";
+    }
+    if (!Number.isInteger(evidenceRetentionDays) || evidenceRetentionDays < 1) {
+      return "证据保留天数必须是不小于 1 的整数。";
+    }
+    if (!Number.isFinite(quarantineTimeout) || quarantineTimeout <= 0) {
+      return "隔离区超时必须大于 0。";
+    }
+    if (searchProvider !== "fake" && searchProvider !== "bing") {
+      return "Search Provider 只能是 fake 或 bing。";
     }
     return "";
   }
@@ -338,7 +357,7 @@
           <input
             id="llm-timeout"
             type="number"
-            min="0"
+            min="0.1"
             step="0.1"
             bind:value={llmTimeout}
             disabled={saving}
@@ -453,7 +472,7 @@
           <input
             id="consecutive-hits"
             type="number"
-            min="0"
+            min="1"
             step="1"
             bind:value={consecutiveHits}
             disabled={saving}
@@ -499,7 +518,7 @@
           <input
             id="max-jobs"
             type="number"
-            min="0"
+            min="1"
             step="1"
             bind:value={maxJobsPerMinute}
             disabled={saving}
@@ -547,7 +566,7 @@
           <input
             id="evidence-retention"
             type="number"
-            min="0"
+            min="1"
             step="1"
             bind:value={evidenceRetentionDays}
             disabled={saving}
@@ -569,7 +588,7 @@
           <input
             id="quarantine-timeout"
             type="number"
-            min="0"
+            min="0.1"
             step="0.1"
             bind:value={quarantineTimeout}
             disabled={saving}

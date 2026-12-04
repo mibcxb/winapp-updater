@@ -347,6 +347,37 @@ def test_create_app_accepts_registrable_official_site(managed):
     assert response.json()["official_hosts"] == ["example.com"]
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {
+            "key": "too-long-name",
+            "display_name": "x" * 301,
+            "official_site": "https://demo.example.com/",
+        },
+        {
+            "key": "too-long-site",
+            "display_name": "Demo",
+            "official_site": "https://demo.example.com/" + "x" * 500,
+        },
+        {
+            "key": "too-long-download",
+            "display_name": "Demo",
+            "official_site": "https://demo.example.com/",
+            "download_page": "https://demo.example.com/" + "x" * 500,
+        },
+    ],
+)
+def test_create_app_rejects_overlong_fields_with_400(managed, payload):
+    client, _ = managed
+    csrf = _login(client)
+
+    response = client.post(
+        APPS_URL, json=payload, headers={"X-CSRF-Token": csrf}
+    )
+    assert response.status_code == 400
+
+
 def test_patch_tier_is_direct_and_status_goes_to_override(managed):
     client, engine = managed
     csrf = _login(client)

@@ -98,15 +98,24 @@ def purge_evidence(
 ) -> int:
     cutoff = now - timedelta(days=retention_days)
     rows = session.scalars(select(EvidenceRow).where(EvidenceRow.created_at < cutoff)).all()
-    base = Path(evidence_dir)
+    base = Path(evidence_dir).resolve()
     for row in rows:
         path = Path(row.path)
         if not path.is_absolute():
             path = base / path
         try:
-            path.unlink(missing_ok=True)
-        except OSError as exc:
-            logger.warning("evidence.delete_failed", path=str(path), error=str(exc))
+            resolved = path.resolve()
+        except OSError:
+            resolved = None
+        # Never unlink outside the evidence directory even if the row path is
+        # absolute or contains traversal segments.
+        if resolved is not None and resolved.is_relative_to(base):
+            try:
+                resolved.unlink(missing_ok=True)
+            except OSError as exc:
+                logger.warning(
+                    "evidence.delete_failed", path=str(resolved), error=str(exc)
+                )
         session.delete(row)
     session.commit()
     return len(rows)
