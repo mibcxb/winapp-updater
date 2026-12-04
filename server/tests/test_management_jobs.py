@@ -10,7 +10,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.main import create_app
 from app.management.auth import hash_password
-from app.models import AppRow, EvidenceRow, JobRow, SiteRequestRow, utcnow
+from app.models import AppRow, AuditRow, EvidenceRow, JobRow, SiteRequestRow, utcnow
 
 LOGIN_URL = "/management/api/login"
 SESSION_URL = "/management/api/session"
@@ -382,6 +382,51 @@ def test_approve_requires_parsed_and_creates_landing_app(managed, monkeypatch):
         f"{SITE_REQUESTS_URL}/{'p' * 32}/approve", json={"note": "no"}
     )
     assert without_csrf.status_code == 403
+
+
+def test_management_site_request_audits_use_management_actor(managed, monkeypatch):
+    client, engine = managed
+    csrf = _login(client)
+    monkeypatch.setattr("app.api.validate_url", lambda url, hosts: url)
+
+    with Session(engine) as db:
+        db.add(
+            _site_request(
+                "e" * 32,
+                status="parsed",
+                result={"source_url": "https://audit.example/download"},
+            )
+        )
+        db.add(_site_request("f" * 32, status="parsed"))
+        db.commit()
+
+    approved = client.post(
+        f"{SITE_REQUESTS_URL}/{'e' * 32}/approve",
+        json={"note": "ok"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert approved.status_code == 200
+
+    rejected = client.post(
+        f"{SITE_REQUESTS_URL}/{'f' * 32}/reject",
+        json={"note": "no"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert rejected.status_code == 200
+
+    with Session(engine) as db:
+        audit_actors = {
+            (row.action, row.actor)
+            for row in db.query(AuditRow)
+            .filter(
+                AuditRow.action.in_(
+                    ("site_request.approve", "site_request.reject")
+                )
+            )
+            .all()
+        }
+    assert ("site_request.approve", "management") in audit_actors
+    assert ("site_request.reject", "management") in audit_actors
 
 
 def test_reject_rejects_finalized_requests(managed):

@@ -731,7 +731,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         session: Annotated[Session, Depends(session_dep)],
         _: Annotated[None, Depends(require_csrf)],
     ) -> dict:
-        return approve_request(session, request_id, body.note)
+        return approve_request(session, request_id, body.note, actor="management")
 
     @router.post("/site-requests/{request_id}/reject")
     def reject_site_request(
@@ -740,7 +740,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         session: Annotated[Session, Depends(session_dep)],
         _: Annotated[None, Depends(require_csrf)],
     ) -> dict:
-        return reject_request(session, request_id, body.note)
+        return reject_request(session, request_id, body.note, actor="management")
 
     router.require_session = require_session
     router.require_csrf = require_csrf

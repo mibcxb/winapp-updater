@@ -9,7 +9,9 @@ from app.jobs import enqueue
 from app.models import AppRow, AuditRow, SiteRequestRow, utcnow
 
 
-def approve_request(session: Session, request_id: str, note: str) -> dict:
+def approve_request(
+    session: Session, request_id: str, note: str, actor: str = "api"
+) -> dict:
     """Approve a parsed site request and enqueue the first refresh job.
 
     Shared by the public admin API and the management console so both paths
@@ -62,7 +64,7 @@ def approve_request(session: Session, request_id: str, note: str) -> dict:
     row.note = note
     session.add(
         AuditRow(
-            actor="api",
+            actor=actor,
             action="site_request.approve",
             key=key,
             detail={"request_id": request_id, "source_url": source_url},
@@ -73,7 +75,9 @@ def approve_request(session: Session, request_id: str, note: str) -> dict:
     return {"ok": True, "request_id": request_id, "key": key}
 
 
-def reject_request(session: Session, request_id: str, note: str) -> dict:
+def reject_request(
+    session: Session, request_id: str, note: str, actor: str = "api"
+) -> dict:
     """Reject a site request that has not been finalized yet."""
     row = session.get(SiteRequestRow, request_id)
     if row is None:
@@ -84,7 +88,7 @@ def reject_request(session: Session, request_id: str, note: str) -> dict:
     row.note = note
     session.add(
         AuditRow(
-            actor="api",
+            actor=actor,
             action="site_request.reject",
             key=row.id,
             detail={"request_id": request_id, "note": note},
