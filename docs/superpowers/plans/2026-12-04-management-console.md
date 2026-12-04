@@ -846,6 +846,7 @@ git commit -m "feat(management): add remaining management pages"
 - Modify: `deploy/docker-compose.yml`
 - Modify: `deploy/.env.example`
 - Modify: `.gitignore`
+- Create: `.dockerignore`
 - Test: `server/tests/test_management_static.py`
 - Test: `server/tests/test_deploy_compose.py`
 
@@ -889,6 +890,7 @@ COPY --from=management /src/build ./management_dist
 - worker env 加 `CONFIG_SECRET`。
 `deploy/.env.example` 加三项并注明生成方式。
 `.gitignore` 加 `management/.svelte-kit/`、`management/build/`。
+`.dockerignore` 至少包含 `.git`、`.superpowers`、`build`、`client/node_modules`、`client/src-tauri/target`、`management/node_modules`、`management/.svelte-kit`、`management/build`、`server/.venv`、`**/__pycache__`。
 
 - [ ] **Step 4: 运行通过**
 
