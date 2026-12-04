@@ -30,6 +30,7 @@
 
   let version = $state(0);
   let loading = $state(true);
+  let loaded = $state(false);
   let error = $state("");
   let message = $state("");
 
@@ -86,9 +87,10 @@
     return { configured: false };
   }
 
-  async function load() {
+  async function load(): Promise<boolean> {
     loading = true;
     error = "";
+    message = "";
     try {
       const data = await api<SettingsResponse>("/settings");
       const settings = data.settings;
@@ -123,8 +125,12 @@
         2 * 1024 * 1024,
       );
       quarantineTimeout = asNumber(settings.quarantine_timeout_s, 10);
+      loaded = true;
+      return true;
     } catch (err) {
+      loaded = false;
       error = err instanceof Error ? err.message : "加载设置失败";
+      return false;
     } finally {
       loading = false;
     }
@@ -196,8 +202,12 @@
       });
       llmKeyInput = "";
       searchKeyInput = "";
-      await load();
-      message = `设置已保存，当前版本 v${result.version}。`;
+      const refreshed = await load();
+      if (refreshed) {
+        message = `设置已保存，当前版本 v${result.version}。`;
+      } else {
+        message = "";
+      }
     } catch (err) {
       error = err instanceof Error ? err.message : "保存设置失败";
     } finally {
@@ -286,8 +296,18 @@
   <p class="notice" role="status">{message}</p>
 {/if}
 
-{#if loading && version === 0 && !llmBaseUrl}
+{#if loading && !loaded}
   <p class="muted">正在加载设置…</p>
+{:else if !loaded}
+  <section class="card load-error">
+    <h2>无法加载设置</h2>
+    <p class="muted">
+      为避免用默认值覆盖线上配置，保存功能已禁用。请确认 API 可用后重试。
+    </p>
+    <button type="button" onclick={() => void load()} disabled={loading}>
+      {loading ? "重试中…" : "重试加载"}
+    </button>
+  </section>
 {:else}
   <form onsubmit={save}>
     <div class="sections">
@@ -562,7 +582,7 @@
     </div>
 
     <div class="save-bar">
-      <button class="primary" type="submit" disabled={saving}>
+      <button class="primary" type="submit" disabled={saving || !loaded}>
         {saving ? "保存中…" : "保存设置"}
       </button>
       <span class="muted">密钥字段留空或保持 <code>__unchanged__</code> 不会修改现有密钥。</span>
@@ -635,6 +655,14 @@
     border-radius: var(--radius);
     background: var(--surface);
     box-shadow: 0 1px 2px rgba(23, 32, 43, 0.04);
+  }
+
+  .load-error {
+    max-width: 560px;
+  }
+
+  .load-error .muted {
+    margin: 0 0 14px;
   }
 
   h2 {

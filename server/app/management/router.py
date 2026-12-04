@@ -73,7 +73,9 @@ UNCHANGED_SECRET = "__unchanged__"
 EVIDENCE_MEDIA_TYPES = {
     ".png": "image/png",
     ".json": "application/json",
-    ".html": "text/html",
+    # Captured HTML is attacker-influenced: never serve it as executable
+    # text/html on the management origin.
+    ".html": "text/plain; charset=utf-8",
 }
 
 

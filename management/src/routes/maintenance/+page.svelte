@@ -46,6 +46,7 @@
   async function initialLoad() {
     loading = true;
     error = "";
+    message = "";
     try {
       await loadStorage();
     } catch (err) {
@@ -63,13 +64,15 @@
     message = "";
     try {
       const result = await action.run();
-      message = result;
       pending = null;
       try {
         await loadStorage();
       } catch (err) {
+        message = "";
         error = err instanceof Error ? err.message : "刷新存储统计失败";
+        return;
       }
+      message = result;
     } catch (err) {
       error = err instanceof Error ? err.message : "操作失败";
     } finally {
@@ -88,7 +91,7 @@
     if (busy) return;
     const all = evidenceMode === "all";
     const days = Number(evidenceDays);
-    if (!all && (!Number.isFinite(days) || days < 1)) {
+    if (!all && (!Number.isInteger(days) || days < 1)) {
       error = "保留天数必须是不小于 1 的整数。";
       return;
     }
@@ -144,7 +147,7 @@
     event.preventDefault();
     if (busy) return;
     const days = Number(jobDays);
-    if (!Number.isFinite(days) || days < 1) {
+    if (!Number.isInteger(days) || days < 1) {
       error = "保留天数必须是不小于 1 的整数。";
       return;
     }
@@ -177,7 +180,7 @@
     event.preventDefault();
     if (busy) return;
     const days = Number(auditDays);
-    if (!Number.isFinite(days) || days < 1) {
+    if (!Number.isInteger(days) || days < 1) {
       error = "保留天数必须是不小于 1 的整数。";
       return;
     }

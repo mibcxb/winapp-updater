@@ -154,16 +154,18 @@
       <p class="error" role="alert">{evidenceError}</p>
     {/if}
 
-    {#if evidence.length === 0}
+    {#if evidence.length === 0 && !evidenceError}
       <p class="muted">该任务没有记录证据文件。</p>
-    {:else}
+    {:else if evidence.length > 0}
       <ul class="evidence-list">
         {#each evidence as item (item.id)}
           <li class="evidence">
             <div class="evidence-head">
               <span class="kind">{item.kind}</span>
               <div class="evidence-actions">
-                <a href={evidenceHref(item)} target="_blank" rel="noreferrer">打开</a>
+                <a href={evidenceHref(item)} target="_blank" rel="noreferrer">
+                  {item.kind === "html" ? "查看" : "打开"}
+                </a>
                 <a href={evidenceHref(item)} download>下载</a>
               </div>
             </div>

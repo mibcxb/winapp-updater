@@ -207,7 +207,7 @@ def test_job_evidence_omits_absolute_paths(managed, tmp_path):
     [
         (".png", "image/png"),
         (".json", "application/json"),
-        (".html", "text/html"),
+        (".html", "text/plain"),
         (".bin", "application/octet-stream"),
     ],
 )
@@ -242,6 +242,37 @@ def test_evidence_serves_file_content(managed, tmp_path, suffix, media_type):
     assert response.headers["content-type"].startswith(media_type)
 
     assert client.get(f"{EVIDENCE_URL}/999999").status_code == 404
+
+
+def test_evidence_html_is_not_served_as_executable_html(managed, tmp_path):
+    client, engine = managed
+    evidence_dir = tmp_path / "evidence"
+    evidence_dir.mkdir(parents=True)
+    payload = b"<html><script>alert(1)</script></html>"
+    path = evidence_dir / "captured.html"
+    path.write_bytes(payload)
+
+    with Session(engine) as db:
+        job = _job(key="alpha")
+        db.add(job)
+        db.flush()
+        row = EvidenceRow(
+            job_id=job.id,
+            key="alpha",
+            kind="html",
+            url="https://alpha.example/download",
+            sha256="a" * 64,
+            path=str(path),
+        )
+        db.add(row)
+        db.commit()
+        evidence_id = row.id
+
+    _login(client)
+    response = client.get(f"{EVIDENCE_URL}/{evidence_id}")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/plain")
+    assert response.content == payload
 
 
 def test_evidence_outside_evidence_dir_returns_404(managed, tmp_path):
