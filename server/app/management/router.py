@@ -1,8 +1,10 @@
 import hmac
 import time
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -30,10 +32,12 @@ from app.management.storage import storage_stats
 from app.models import (
     AppRow,
     AuditRow,
+    EvidenceRow,
     JobRow,
     OverrideRow,
     PublishRunRow,
     ReleaseRow,
+    SiteRequestRow,
 )
 from app.runtime_settings import (
     RuntimeSettingsError,
@@ -43,11 +47,18 @@ from app.runtime_settings import (
     save_runtime_settings,
 )
 from app.search import BingSearch, FakeSearch
+from app.site_requests import approve_request, reject_request
 
 COOKIE_NAME = "winapp_management"
 COOKIE_PATH = "/management"
 SESSION_MAX_AGE = 43200
 UNCHANGED_SECRET = "__unchanged__"
+
+EVIDENCE_MEDIA_TYPES = {
+    ".png": "image/png",
+    ".json": "application/json",
+    ".html": "text/html",
+}
 
 
 class LoginBody(BaseModel):
@@ -92,6 +103,10 @@ class AppBatchRequest(BaseModel):
     action: str
     status: str | None = None
     tier: str | None = None
+
+
+class SiteRequestNoteBody(BaseModel):
+    note: str = ""
 
 
 def build_management_router(get_session, get_settings) -> APIRouter:
@@ -589,6 +604,143 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         )
         session.commit()
         return {"updated": updated}
+
+    @router.get("/jobs")
+    def list_jobs(
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[dict, Depends(require_session)],
+        status: str | None = None,
+        type: str | None = None,
+        key: str | None = None,
+    ) -> dict:
+        stmt = select(JobRow).order_by(JobRow.id.desc()).limit(200)
+        if status:
+            stmt = stmt.where(JobRow.status == status)
+        if type:
+            stmt = stmt.where(JobRow.type == type)
+        if key:
+            stmt = stmt.where(JobRow.key == key)
+        return {
+            "items": [
+                {
+                    "id": job.id,
+                    "type": job.type,
+                    "key": job.key,
+                    "status": job.status,
+                    "error": job.error,
+                    "attempts": job.attempts,
+                }
+                for job in session.scalars(stmt)
+            ]
+        }
+
+    @router.get("/jobs/{job_id}")
+    def get_job(
+        job_id: int,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[dict, Depends(require_session)],
+    ) -> dict:
+        job = session.get(JobRow, job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="not found")
+        return {
+            "id": job.id,
+            "type": job.type,
+            "key": job.key,
+            "status": job.status,
+            "attempts": job.attempts,
+            "error": job.error,
+            "run_after": job.run_after,
+            "locked_by": job.locked_by,
+            "created_at": job.created_at,
+        }
+
+    @router.get("/jobs/{job_id}/evidence")
+    def job_evidence(
+        job_id: int,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[dict, Depends(require_session)],
+    ) -> dict:
+        if session.get(JobRow, job_id) is None:
+            raise HTTPException(status_code=404, detail="not found")
+        rows = session.scalars(
+            select(EvidenceRow).where(EvidenceRow.job_id == job_id)
+        ).all()
+        return {
+            "items": [
+                {"kind": row.kind, "url": row.url, "sha256": row.sha256}
+                for row in rows
+            ]
+        }
+
+    @router.get("/evidence/{evidence_id}")
+    def serve_evidence(
+        evidence_id: int,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[dict, Depends(require_session)],
+    ):
+        row = session.get(EvidenceRow, evidence_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="not found")
+        base = Path(get_settings().evidence_dir).resolve()
+        path = Path(row.path).resolve()
+        if not path.is_relative_to(base) or not path.is_file():
+            raise HTTPException(status_code=404, detail="not found")
+        media_type = EVIDENCE_MEDIA_TYPES.get(
+            path.suffix.lower(), "application/octet-stream"
+        )
+        return FileResponse(path, media_type=media_type)
+
+    @router.get("/site-requests")
+    def list_site_requests(
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[dict, Depends(require_session)],
+        status: str | None = None,
+    ) -> dict:
+        stmt = (
+            select(SiteRequestRow)
+            .order_by(SiteRequestRow.created_at.desc())
+            .limit(100)
+        )
+        if status:
+            stmt = stmt.where(SiteRequestRow.status == status)
+        return {
+            "items": [
+                {
+                    "request_id": row.id,
+                    "status": row.status,
+                    "display_name": row.display_name,
+                    "publisher": row.publisher,
+                    "product_name": row.product_name,
+                    "exe_name": row.exe_name,
+                    "version": row.version,
+                    "url": row.url,
+                    "result": row.result,
+                    "note": row.note,
+                    "error": row.error,
+                    "created_at": row.created_at,
+                }
+                for row in session.scalars(stmt)
+            ]
+        }
+
+    @router.post("/site-requests/{request_id}/approve")
+    def approve_site_request(
+        request_id: str,
+        body: SiteRequestNoteBody,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[None, Depends(require_csrf)],
+    ) -> dict:
+        return approve_request(session, request_id, body.note)
+
+    @router.post("/site-requests/{request_id}/reject")
+    def reject_site_request(
+        request_id: str,
+        body: SiteRequestNoteBody,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[None, Depends(require_csrf)],
+    ) -> dict:
+        return reject_request(session, request_id, body.note)
 
     router.require_session = require_session
     router.require_csrf = require_csrf
