@@ -11,6 +11,7 @@ from app.api import build_router
 from app.config import Settings
 from app.db import init_db, make_engine
 from app.log import configure_logging
+from app.management.router import build_management_router
 
 
 def create_app(
@@ -58,4 +59,5 @@ def create_app(
         }
 
     app.include_router(build_router(get_session, lambda: settings))
+    app.include_router(build_management_router(get_session, lambda: settings))
     return app
