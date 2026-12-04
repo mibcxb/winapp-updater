@@ -18,6 +18,8 @@ build/
 # --- Node / frontend ---
 node_modules/
 client/dist/
+management/.svelte-kit/
+management/build/
 .pnpm-store/
 *.tsbuildinfo
 

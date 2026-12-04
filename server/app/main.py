@@ -12,12 +12,14 @@ from app.config import Settings
 from app.db import init_db, make_engine
 from app.log import configure_logging
 from app.management.router import build_management_router
+from app.management.static import mount_management
 
 
 def create_app(
     engine: Engine | None = None,
     admin_token: str | None = None,
     storage_root: str | None = None,
+    management_dist: str | Path | None = None,
 ) -> FastAPI:
     configure_logging()
     settings = Settings.from_env()
@@ -60,4 +62,7 @@ def create_app(
 
     app.include_router(build_router(get_session, lambda: settings))
     app.include_router(build_management_router(get_session, lambda: settings))
+    if management_dist is None:
+        management_dist = Path(__file__).parent / "management_dist"
+    mount_management(app, Path(management_dist))
     return app

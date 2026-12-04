@@ -1,9 +1,18 @@
+FROM node:22-slim AS management
+
+WORKDIR /src
+COPY management/package*.json ./
+RUN npm ci
+COPY management/ ./
+RUN npm run build
+
 FROM python:3.12-slim AS base
 
 WORKDIR /srv
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY server/pyproject.toml ./
 COPY server/app ./app
+COPY --from=management /src/build ./app/management_dist
 COPY server/alembic.ini ./
 COPY server/migrations ./migrations
 COPY shared/schema ./shared/schema

@@ -40,6 +40,14 @@ def test_compose_is_valid_and_wires_init_and_runtime_services():
         "../build/public:/srv/build/public" in volume for volume in services["api"]["volumes"]
     )
 
+    for key in ("MANAGEMENT_UI_PASSWORD_HASH", "SESSION_SECRET", "CONFIG_SECRET"):
+        assert key in api_env
+    worker_env = services["worker"]["environment"]
+    assert "CONFIG_SECRET" in worker_env
+
     dockerfile = (ROOT / "server" / "Dockerfile").read_text(encoding="utf-8")
     assert "alembic.ini" in dockerfile
     assert "server/migrations" in dockerfile
+    assert "FROM node:22-slim AS management" in dockerfile
+    assert "management_dist" in dockerfile
+    assert dockerfile.index("AS management") < dockerfile.index("AS base")

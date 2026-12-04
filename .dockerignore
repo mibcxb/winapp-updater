@@ -1,0 +1,10 @@
+.git
+.superpowers
+build
+client/node_modules
+client/src-tauri/target
+management/node_modules
+management/.svelte-kit
+management/build
+server/.venv
+**/__pycache__

@@ -54,6 +54,9 @@ services:
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080/current}
       SITE_REQUEST_RATE_LIMIT: ${SITE_REQUEST_RATE_LIMIT:-5}
       SITE_REQUEST_MAX_PENDING: ${SITE_REQUEST_MAX_PENDING:-100}
+      MANAGEMENT_UI_PASSWORD_HASH: ${MANAGEMENT_UI_PASSWORD_HASH:-}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      CONFIG_SECRET: ${CONFIG_SECRET:-}
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -97,6 +100,7 @@ services:
       QUARANTINE_MAX_BYTES: ${QUARANTINE_MAX_BYTES:-2097152}
       QUARANTINE_TIMEOUT_S: ${QUARANTINE_TIMEOUT_S:-10}
       ADMIN_TOKEN: ${ADMIN_TOKEN:?ADMIN_TOKEN must be set}
+      CONFIG_SECRET: ${CONFIG_SECRET:-}
     volumes:
       - ../build/public:/data/public
       - ../build/evidence:/data/evidence
