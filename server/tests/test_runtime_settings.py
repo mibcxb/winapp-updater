@@ -8,7 +8,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.config import Settings
 from app.db import init_db, session_factory
-from app.models import RuntimeSettingsRow
+from app.models import AppRow, RuntimeSettingsRow
 from app.runtime_settings import (
     RuntimeSettingsCache,
     RuntimeSettingsError,
@@ -184,6 +184,38 @@ def test_empty_secret_clears_stored_value(session):
         "configured": False,
         "last4": "",
     }
+
+
+def test_reads_do_not_create_or_commit_runtime_row(engine, session):
+    env = make_env()
+    session.add(AppRow(key="pending-app", display_name="Pending"))
+
+    effective = load_effective_settings(session, env)
+    masked = masked_settings(session, env)
+
+    assert effective.llm_model == "env-model"
+    assert masked["llm_model"] == "env-model"
+    assert session.get(RuntimeSettingsRow, 1) is None
+
+    # If either read committed, this pending AppRow would survive the rollback.
+    session.rollback()
+    factory = session_factory(engine)
+    with factory() as fresh:
+        assert fresh.get(RuntimeSettingsRow, 1) is None
+        assert fresh.get(AppRow, "pending-app") is None
+
+
+def test_short_secrets_never_reveal_full_value(session):
+    env = make_env(llm_api_key="abcd", search_api_key="xyz")
+
+    masked = masked_settings(session, env)
+    assert masked["llm_api_key"] == {"configured": True, "last4": ""}
+    assert masked["search_api_key"] == {"configured": True, "last4": ""}
+
+    save_runtime_settings(session, {"llm_api_key": "wxyz"}, updated_by="tester", env=env)
+    masked = masked_settings(session, env)
+    assert masked["llm_api_key"] == {"configured": True, "last4": ""}
+    assert masked["search_api_key"] == {"configured": True, "last4": ""}
 
 
 def test_runtime_settings_cache_reuses_until_version_changes(session, monkeypatch):

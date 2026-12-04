@@ -157,8 +157,8 @@ def _merge(row_data: dict[str, Any] | None, env: Settings) -> Settings:
 
 def load_effective_settings(session: Session, env: Settings | None = None) -> Settings:
     resolved = Settings.from_env() if env is None else env
-    row = ensure_runtime_settings(session, resolved)
-    return _merge(row.data, resolved)
+    row = session.get(RuntimeSettingsRow, 1)
+    return _merge(row.data if row is not None else None, resolved)
 
 
 def save_runtime_settings(
@@ -207,10 +207,15 @@ def save_runtime_settings(
     return row
 
 
+def _last4(value: str) -> str:
+    # Never echo the whole secret: values of 4 characters or fewer stay hidden.
+    return value[-4:] if len(value) > 4 else ""
+
+
 def _mask_env_secret(value: str) -> dict[str, Any]:
     if not value:
         return {"configured": False, "last4": ""}
-    return {"configured": True, "last4": value[-4:]}
+    return {"configured": True, "last4": _last4(value)}
 
 
 def _mask_stored_secret(value: Any, env: Settings) -> dict[str, Any]:
@@ -226,12 +231,12 @@ def _mask_stored_secret(value: Any, env: Settings) -> dict[str, Any]:
         return {"configured": True, "decryption_failed": True}
     if not plaintext:
         return {"configured": False, "last4": ""}
-    return {"configured": True, "last4": plaintext[-4:]}
+    return {"configured": True, "last4": _last4(plaintext)}
 
 
 def masked_settings(session: Session, env: Settings) -> dict[str, Any]:
-    row = ensure_runtime_settings(session, env)
-    data = row.data or {}
+    row = session.get(RuntimeSettingsRow, 1)
+    data = row.data if row is not None and row.data else {}
     effective = _merge(data, env)
     masked: dict[str, Any] = {}
     for name in EDITABLE_FIELDS:
