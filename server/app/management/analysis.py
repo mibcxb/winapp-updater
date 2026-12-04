@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import secrets
 from urllib.parse import urlsplit
 
@@ -94,6 +95,7 @@ def get_analysis(session: Session, analysis_id: str) -> AnalysisRow | None:
 def list_analyses(
     session: Session, status: str | None = None, limit: int = 100
 ) -> list[AnalysisRow]:
+    limit = max(1, min(limit, 200))
     stmt = select(AnalysisRow)
     if status is not None:
         stmt = stmt.where(AnalysisRow.status == status)
@@ -225,7 +227,10 @@ def adopt_analysis(
     if publishing:
         if not settings.signing_key_b64:
             raise AnalysisConflict("SIGNING_KEY_B64 not configured")
-        signing_key = SigningKey(base64.b64decode(settings.signing_key_b64))
+        try:
+            signing_key = SigningKey(base64.b64decode(settings.signing_key_b64))
+        except (binascii.Error, ValueError, TypeError) as exc:
+            raise AnalysisConflict("SIGNING_KEY_B64 invalid") from exc
 
     release = upsert_release(
         session,

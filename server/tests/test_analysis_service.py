@@ -648,6 +648,52 @@ def test_publish_conflicts_without_signing_key(session, settings, monkeypatch):
     assert _latest_release(session) is None
 
 
+def test_publish_conflicts_with_malformed_signing_key(session, settings, monkeypatch):
+    _app(session)
+    row = _analysis(session)
+    _patch_evaluate(monkeypatch, _gate(publish=True, persist=True))
+    settings = replace(settings, signing_key_b64="not-base64")
+
+    with pytest.raises(
+        analysis_service.AnalysisConflict, match="SIGNING_KEY_B64 invalid"
+    ):
+        analysis_service.adopt_analysis(
+            session,
+            row.id,
+            mode="publish",
+            note="",
+            allow_host=False,
+            settings=settings,
+        )
+
+    assert _latest_release(session) is None
+
+
+def test_publish_conflicts_with_wrong_length_signing_key(
+    session, settings, monkeypatch
+):
+    _app(session)
+    row = _analysis(session)
+    _patch_evaluate(monkeypatch, _gate(publish=True, persist=True))
+    settings = replace(
+        settings, signing_key_b64=base64.b64encode(b"short").decode("ascii")
+    )
+
+    with pytest.raises(
+        analysis_service.AnalysisConflict, match="SIGNING_KEY_B64 invalid"
+    ):
+        analysis_service.adopt_analysis(
+            session,
+            row.id,
+            mode="publish",
+            note="",
+            allow_host=False,
+            settings=settings,
+        )
+
+    assert _latest_release(session) is None
+
+
 # ---------------------------------------------------------------------------
 # reject / read helpers
 # ---------------------------------------------------------------------------
@@ -695,3 +741,23 @@ def test_get_and_list_analyses(session):
     everything = analysis_service.list_analyses(session, limit=2)
     assert len(everything) == 2
     assert {row.id for row in everything} <= {first.id, second.id, third.id}
+
+
+def test_list_analyses_clamps_limits(session):
+    session.add_all(
+        [
+            AnalysisRow(
+                id=secrets.token_hex(16),
+                target_type="url",
+                app_key=None,
+                url=f"https://demo.com/{index}",
+                status="parsed",
+                result={},
+            )
+            for index in range(205)
+        ]
+    )
+    session.commit()
+
+    assert len(analysis_service.list_analyses(session, limit=-1)) == 1
+    assert len(analysis_service.list_analyses(session, limit=1000)) == 200
