@@ -18,7 +18,7 @@ Windows 应用更新检查器：扫描本机已安装的第三方应用，通过
 
 - 目录：<https://apps.mibcxb.org/current/index.json>
 - 客户端 API：<https://apps.mibcxb.org/winapp-api>
-- 管理台：<https://apps.mibcxb.org/management/>（部署/验证见[运维手册](docs/运维手册.md#8-管理台management)）
+- 管理台：<https://apps.mibcxb.org/management/>（部署/验证见[运维手册](docs/运维手册.md#9-管理台management)）
 
 ## 结构
 

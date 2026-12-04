@@ -18,8 +18,8 @@ def main() -> int:
         print("error: password input aborted", file=sys.stderr)
         return 1
 
-    if not password:
-        print("error: password must not be empty", file=sys.stderr)
+    if not password.strip():
+        print("error: password must not be empty or whitespace-only", file=sys.stderr)
         return 1
     if password != confirmation:
         print("error: passwords do not match", file=sys.stderr)
