@@ -20,6 +20,7 @@ from app.llm import OpenAiCompatibleClient
 from app.log import configure_logging
 from app.pipeline import Deps, run_once
 from app.publish import LocalStorage
+from app.runtime_settings import get_runtime_version, load_effective_settings
 from app.search import BingSearch, FakeSearch
 from app.urlguard import hash_download
 
@@ -84,6 +85,25 @@ def build_deps(settings: Settings) -> Deps:
     )
 
 
+def _reload_if_needed(
+    session,
+    env: Settings,
+    deps: Deps,
+    limiter: JobRateLimiter,
+    version: int,
+) -> tuple[Deps, JobRateLimiter, int]:
+    current = get_runtime_version(session)
+    if current == version:
+        return deps, limiter, version
+    settings = load_effective_settings(session, env)
+    new_deps = build_deps(settings)
+    close = getattr(deps.crawler, "close", None)
+    if callable(close):
+        close()
+    new_limiter = JobRateLimiter(settings.max_jobs_per_minute)
+    return new_deps, new_limiter, current
+
+
 def main() -> None:
     configure_logging()
     settings = Settings.from_env()
@@ -93,21 +113,27 @@ def main() -> None:
     atexit.register(deps.crawler.close)
     worker_id = f"{os.getpid()}-{uuid.uuid4().hex[:6]}"
     limiter = JobRateLimiter(settings.max_jobs_per_minute)
+    with factory() as session:
+        runtime_version = get_runtime_version(session)
     # In-process threading is intentionally not used: PlaywrightCrawler, DomainRateLimiter
     # and SQLAlchemy sessions are not thread-safe. WORKER_CONCURRENCY is handled by
     # running more worker containers (horizontal scaling).
     processed = 0
     while True:
         with factory() as session:
+            deps, limiter, runtime_version = _reload_if_needed(
+                session, settings, deps, limiter, runtime_version
+            )
             limiter.acquire()
             if run_once(session, deps, worker_id):
                 processed += 1
                 if processed % 20 == 0:
+                    effective = load_effective_settings(session, settings)
                     removed = purge_evidence(
                         session,
-                        Path(settings.evidence_dir),
+                        deps.evidence_dir,
                         datetime.now(UTC),
-                        settings.evidence_retention_days,
+                        effective.evidence_retention_days,
                     )
                     logger.info("evidence.purged", removed=removed)
             else:

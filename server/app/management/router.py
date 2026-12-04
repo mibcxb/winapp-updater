@@ -18,6 +18,14 @@ from app.api import _validate_override_patch
 from app.evidence import purge_evidence
 from app.jobs import enqueue
 from app.llm import OpenAiCompatibleClient
+from app.management.analysis import (
+    AnalysisConflict,
+    adopt_analysis,
+    create_analysis,
+    get_analysis,
+    list_analyses,
+    reject_analysis,
+)
 from app.management.apps import (
     APP_STATUSES,
     AppExistsError,
@@ -111,6 +119,23 @@ class AppBatchRequest(BaseModel):
     action: str
     status: str | None = None
     tier: str | None = None
+
+
+class AnalysisCreateRequest(BaseModel):
+    target_type: str
+    app_key: str | None = None
+    url: str | None = None
+
+
+class AnalysisAdoptRequest(BaseModel):
+    mode: str
+    note: str = ""
+    allow_host: bool = False
+    app_key: str | None = None
+
+
+class AnalysisRejectRequest(BaseModel):
+    note: str = ""
 
 
 class SiteRequestNoteBody(BaseModel):
@@ -223,6 +248,91 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         _: Annotated[None, Depends(require_csrf)],
     ) -> dict:
         response.delete_cookie(COOKIE_NAME, path=COOKIE_PATH)
+        return {"ok": True}
+
+    def _analysis_detail(row) -> dict:
+        return {
+            "id": row.id,
+            "target_type": row.target_type,
+            "app_key": row.app_key,
+            "url": row.url,
+            "status": row.status,
+            "adopted_mode": row.adopted_mode,
+            "result": row.result,
+            "error": row.error,
+            "created_at": row.created_at,
+        }
+
+    @router.get("/analyses")
+    def analyses_list(
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[dict, Depends(require_session)],
+        status: str | None = None,
+        limit: int = Query(100, ge=1),
+    ) -> dict:
+        rows = list_analyses(session, status=status, limit=limit)
+        return {"items": [_analysis_detail(row) for row in rows]}
+
+    @router.post("/analyses")
+    def analyses_create(
+        body: AnalysisCreateRequest,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[None, Depends(require_csrf)],
+    ) -> dict:
+        try:
+            row = create_analysis(
+                session,
+                target_type=body.target_type,
+                app_key=body.app_key,
+                url=body.url,
+            )
+        except AnalysisConflict as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"id": row.id, "status": row.status}
+
+    @router.get("/analyses/{analysis_id}")
+    def analyses_get(
+        analysis_id: str,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[dict, Depends(require_session)],
+    ) -> dict:
+        row = get_analysis(session, analysis_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="not found")
+        return _analysis_detail(row)
+
+    @router.post("/analyses/{analysis_id}/adopt")
+    def analyses_adopt(
+        analysis_id: str,
+        body: AnalysisAdoptRequest,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[None, Depends(require_csrf)],
+    ) -> dict:
+        settings = get_settings()
+        try:
+            return adopt_analysis(
+                session,
+                analysis_id,
+                mode=body.mode,
+                note=body.note,
+                allow_host=body.allow_host,
+                settings=settings,
+                app_key=body.app_key,
+            )
+        except AnalysisConflict as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/analyses/{analysis_id}/reject")
+    def analyses_reject(
+        analysis_id: str,
+        body: AnalysisRejectRequest,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[None, Depends(require_csrf)],
+    ) -> dict:
+        try:
+            reject_analysis(session, analysis_id, body.note)
+        except AnalysisConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         return {"ok": True}
 
     @router.get("/settings")

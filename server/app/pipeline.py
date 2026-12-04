@@ -16,9 +16,17 @@ from app.discovery import discover
 from app.evidence import record_evidence
 from app.extract import extract_release
 from app.gates import evaluate
-from app.jobs import claim, complete, fail
+from app.jobs import MAX_ATTEMPTS, claim, complete, fail
 from app.llm import LlmClient
-from app.models import AppRow, JobRow, OverrideRow, ReleaseRow, SiteRequestRow, utcnow
+from app.models import (
+    AnalysisRow,
+    AppRow,
+    JobRow,
+    OverrideRow,
+    ReleaseRow,
+    SiteRequestRow,
+    utcnow,
+)
 from app.publish import LocalStorage, publish_catalog
 from app.quarantine import StaticCrawler
 from app.releases import upsert_release
@@ -262,6 +270,123 @@ def _parse_site_request(session: Session, job_id: int, request_id: str, deps: De
     session.commit()
 
 
+def _analyze_site(session: Session, job: JobRow, deps: Deps) -> None:
+    analysis_id = job.key.removeprefix("analysis/")
+    analysis = session.get(AnalysisRow, analysis_id)
+    if analysis is None or analysis.status not in ("queued", "running"):
+        return
+    analysis.status = "running"
+    analysis.error = None
+    session.commit()
+
+    try:
+        app: AppRow | None = None
+        previous_version: str | None = None
+        if analysis.target_type == "app":
+            app = session.get(AppRow, analysis.app_key) if analysis.app_key else None
+            if app is None:
+                raise ValueError(f"app not found: {analysis.app_key}")
+            site = app.official_site or app.download_page
+            if not site:
+                site, _scored = discover(
+                    {
+                        "display_name": app.display_name,
+                        "aliases": app.aliases,
+                        "publisher_names": app.publisher_names,
+                    },
+                    deps.search,
+                    set(app.official_hosts or []),
+                    deps.threshold,
+                )
+                if not site:
+                    analysis.status = "failed"
+                    analysis.error = "no official site"
+                    session.commit()
+                    return
+            crawler = deps.crawler
+            hosts = list(app.official_hosts or [])
+            previous_version = session.scalar(
+                select(ReleaseRow.version)
+                .where(ReleaseRow.key == app.key, ReleaseRow.published.is_(True))
+                .order_by(ReleaseRow.id.desc())
+                .limit(1)
+            )
+        elif analysis.target_type == "url":
+            url = analysis.url
+            if not url:
+                raise ValueError("analysis has no url")
+            host = urlsplit(url).hostname or ""
+            deps.validate_url(url, [host])
+            root = registrable_domain(host)
+            site = url
+            hosts = [root]
+            crawler = StaticCrawler(
+                [root],
+                max_bytes=deps.quarantine_max_bytes,
+                timeout=deps.quarantine_timeout_s,
+            )
+        else:
+            raise ValueError(f"unknown target_type: {analysis.target_type}")
+
+        candidate = extract_release(
+            {
+                "display_name": app.display_name if app else "",
+                "key": app.key if app else f"analysis/{analysis.id}",
+                "aliases": app.aliases if app else [],
+            },
+            site,
+            crawler,
+            deps.llm,
+        )
+        record_evidence(
+            session,
+            job.id,
+            app.key if app else f"analysis/{analysis.id}",
+            deps.evidence_dir,
+            candidate.evidence,
+        )
+        outcome = evaluate(
+            candidate,
+            previous_version,
+            hosts,
+            deps.required_hits,
+            1,
+            validate=deps.validate_url,
+            head=deps.head_check,
+            digest=deps.hash_check,
+            max_hash_bytes=deps.hash_max_bytes,
+            trust_hash=deps.trust_download_hash,
+        )
+        analysis.result = {
+            "version": candidate.version,
+            "release_date": candidate.release_date,
+            "download_url": candidate.download_url,
+            "arch": candidate.arch,
+            "kind": candidate.kind,
+            "size": candidate.size,
+            "confidence": candidate.confidence,
+            "sha256": candidate.sha256,
+            "evidence_quote": candidate.evidence_quote,
+            "source_url": candidate.source_url,
+            "gate": {
+                "publish": outcome.publish,
+                "status": outcome.status,
+                "reasons": outcome.reasons,
+                "persist": outcome.persist,
+                "download_type": outcome.download_type,
+            },
+            "app_key": app.key if app else None,
+        }
+        analysis.status = "parsed"
+        logger.info("analysis.parsed", analysis_id=analysis.id)
+        session.commit()
+    except Exception as exc:
+        analysis.error = str(exc)[:2000]
+        analysis.status = "queued"
+        session.commit()
+        raise
+
+
 def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
     structlog.contextvars.bind_contextvars(job_id=job.id, app_key=job.key)
     started = time.monotonic()
@@ -278,6 +403,8 @@ def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
         elif job.type == "parse_site_request":
             request_id = job.key.removeprefix("site-request/")
             _parse_site_request(session, job.id, request_id, deps)
+        elif job.type == "analyze_site":
+            _analyze_site(session, job, deps)
         elif job.type == "expire_stale":
             now = utcnow()
             cutoff = now - timedelta(days=7)
@@ -298,6 +425,14 @@ def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
             raise ValueError(f"unknown job type: {job.type}")
     except RobotsDisallowed:
         logger.info("job.robots_disallowed", job_id=job.id)
+        if job.type == "analyze_site":
+            analysis = session.get(
+                AnalysisRow, job.key.removeprefix("analysis/")
+            )
+            if analysis is not None:
+                analysis.status = "failed"
+                analysis.error = "robots disallowed"
+                session.commit()
         complete(session, job.id)
         logger.info("job.complete", duration_ms=round((time.monotonic() - started) * 1000, 2))
     except Exception as exc:  # noqa: BLE001
@@ -309,6 +444,13 @@ def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
             session.commit()
         logger.warning("job.failed", error=str(exc), job_id=job.id)
         fail(session, job.id, str(exc))
+        if job.type == "analyze_site" and job.attempts >= MAX_ATTEMPTS:
+            analysis = session.get(
+                AnalysisRow, job.key.removeprefix("analysis/")
+            )
+            if analysis is not None:
+                analysis.status = "failed"
+                session.commit()
     else:
         complete(session, job.id)
         logger.info("job.complete", duration_ms=round((time.monotonic() - started) * 1000, 2))
