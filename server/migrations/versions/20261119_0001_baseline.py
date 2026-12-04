@@ -18,10 +18,17 @@ branch_labels = None
 depends_on = None
 
 
+_TABLES_OWNED_BY_LATER_MIGRATIONS = {"site_requests", "runtime_settings", "analysis_runs"}
+
+
 def _baseline_tables():
-    # site_requests is owned by the next migration; the baseline represents
-    # the schema before that table existed.
-    return [table for table in Base.metadata.sorted_tables if table.name != "site_requests"]
+    # Tables owned by later migrations are excluded; the baseline represents
+    # the schema before those tables existed.
+    return [
+        table
+        for table in Base.metadata.sorted_tables
+        if table.name not in _TABLES_OWNED_BY_LATER_MIGRATIONS
+    ]
 
 
 def upgrade() -> None:

@@ -43,3 +43,21 @@ def test_site_requests_migration_upgrades_from_previous_revision(tmp_path):
 
     command.downgrade(config, "20261119_0001")
     assert "site_requests" not in set(inspect(engine).get_table_names())
+
+
+def test_management_console_migration_creates_tables(tmp_path):
+    url = f"sqlite+pysqlite:///{tmp_path / 'management.db'}"
+    config = Config(str(ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(ROOT / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+    engine = create_engine(url)
+
+    command.upgrade(config, "20261120_0002")
+    assert not {"runtime_settings", "analysis_runs"} & set(inspect(engine).get_table_names())
+
+    command.upgrade(config, "head")
+    tables = set(inspect(engine).get_table_names())
+    assert {"runtime_settings", "analysis_runs"} <= tables
+
+    command.downgrade(config, "20261120_0002")
+    assert not {"runtime_settings", "analysis_runs"} & set(inspect(engine).get_table_names())
