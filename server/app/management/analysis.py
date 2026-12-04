@@ -269,6 +269,9 @@ def adopt_analysis(
 
         analysis.status = "adopted" if publishing else "saved"
         analysis.adopted_mode = mode
+        # Persist the resolved target so URL analyses remain adoptable (and
+        # linked to the app) after a reload.
+        analysis.app_key = app.key
 
         if publishing and signing_key is not None:
             catalog_version = publish_catalog(

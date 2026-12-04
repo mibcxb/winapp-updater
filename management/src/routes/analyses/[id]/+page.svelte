@@ -26,6 +26,7 @@
   let rejecting = $state(false);
 
   let createdKey = $state("");
+  let existingKey = $state("");
   let newKey = $state("");
   let newDisplayName = $state("");
   let newSite = $state("");
@@ -33,14 +34,29 @@
 
   const result = $derived(analysis?.result ?? null);
   const gate = $derived(result?.gate ?? null);
-  const forceDisabled = $derived(gate?.persist === false);
+  const forceDisabledReason = $derived.by(() => {
+    if (!gate) return "";
+    if (gate.persist === false) {
+      return "Gate 未允许持久化（persist=false），无法使用强制采纳。";
+    }
+    if (gate.publish === true) {
+      return "Gate 已允许发布（publish=true），无法使用强制采纳（要求持久化且不发布）。";
+    }
+    return "";
+  });
+  const forceDisabled = $derived(forceDisabledReason.length > 0);
+  const manualVerifyDisabled = $derived(gate?.persist === false);
   const canAdopt = $derived(analysis?.status === "parsed");
   const canReject = $derived(
     analysis?.status === "parsed" || analysis?.status === "saved",
   );
-  const needsApp = $derived(
+  const urlWithoutApp = $derived(
     analysis?.target_type === "url" && !analysis.app_key && !createdKey,
   );
+  const adoptKey = $derived(
+    existingKey.trim() || analysis?.app_key || createdKey,
+  );
+  const needsApp = $derived(urlWithoutApp && adoptKey.length === 0);
 
   $effect(() => {
     const id = page.params.id;
@@ -60,9 +76,12 @@
     return () => clearInterval(timer);
   });
 
-  // A force adoption only makes sense when the gate allows persisting.
+  // Adoptions that the gate/serving rules cannot satisfy fall back to publish.
   $effect(() => {
-    if (forceDisabled && mode === "force") {
+    if (
+      (mode === "force" && forceDisabled) ||
+      (mode === "manual_verify" && manualVerifyDisabled)
+    ) {
       mode = "publish";
     }
   });
@@ -92,24 +111,28 @@
     if (analysis) void load(analysis.id);
   }
 
-  async function adoptWithKey(key: string | null) {
-    if (!analysis) return;
+  async function adoptWithKey(key: string | null): Promise<boolean> {
+    if (!analysis) return false;
     if (!canAdopt) {
       error = "只有已解析（parsed）的分析可以采纳。";
-      return;
+      return false;
     }
     if (mode === "force" && forceDisabled) {
-      error = "Gate 未允许持久化（persist=false），无法强制采纳。";
-      return;
+      error = forceDisabledReason || "当前 Gate 判定不允许强制采纳。";
+      return false;
+    }
+    if (mode === "manual_verify" && manualVerifyDisabled) {
+      error = "Gate 未允许持久化（persist=false），无法使用人工确认。";
+      return false;
     }
     if ((mode === "manual_verify" || mode === "force") && !note.trim()) {
       error = `${mode === "manual_verify" ? "人工确认" : "强制"}模式必须填写说明（note）。`;
-      return;
+      return false;
     }
     const targetKey = key ?? analysis.app_key;
     if (!targetKey) {
       error = "该 URL 分析还没有关联应用，请先创建应用。";
-      return;
+      return false;
     }
 
     adopting = true;
@@ -136,11 +159,18 @@
           ? `目录版本：${response.catalog_version}。`
           : "");
       await load(analysis.id);
+      return true;
     } catch (err) {
       error = err instanceof Error ? err.message : "采纳失败";
+      return false;
     } finally {
       adopting = false;
     }
+  }
+
+  async function adopt() {
+    if (!analysis) return;
+    await adoptWithKey(existingKey.trim() || analysis.app_key || createdKey || null);
   }
 
   async function createAppAndAdopt(event: SubmitEvent) {
@@ -173,8 +203,8 @@
 
     if (!created) return;
 
-    await adoptWithKey(created.key);
-    if (error) {
+    const adopted = await adoptWithKey(created.key);
+    if (!adopted) {
       error = `应用 ${created.key} 已创建，但采纳失败：${error}`;
     }
   }
@@ -364,7 +394,7 @@
           </dl>
           {#if gate.persist === false}
             <p class="warn" role="alert">
-              Gate 未允许持久化（persist=false），强制采纳已禁用。
+              Gate 未允许持久化（persist=false），manual_verify 与 force 均不可用。
             </p>
           {/if}
           <h3>原因</h3>
@@ -402,7 +432,11 @@
             <label for="adopt-mode">采纳方式</label>
             <select id="adopt-mode" bind:value={mode} disabled={adopting}>
               {#each modes as option}
-                <option value={option.value} disabled={option.value === "force" && forceDisabled}>
+                <option
+                  value={option.value}
+                  disabled={(option.value === "force" && forceDisabled) ||
+                    (option.value === "manual_verify" && manualVerifyDisabled)}
+                >
                   {option.label}（{option.value}）
                 </option>
               {/each}
@@ -417,8 +451,26 @@
           </div>
         </div>
 
+        {#if analysis.target_type === "url"}
+          <div class="field existing-key">
+            <label for="existing-key">或填写已有应用 key</label>
+            <input
+              id="existing-key"
+              type="text"
+              bind:value={existingKey}
+              placeholder="例如 vendor/product"
+              disabled={adopting}
+            />
+          </div>
+        {/if}
+
         {#if forceDisabled}
-          <p class="warn">Gate 未允许持久化（persist=false），所以无法使用 force；请查看上方原因。</p>
+          <p class="warn">{forceDisabledReason}</p>
+        {/if}
+        {#if manualVerifyDisabled}
+          <p class="warn">
+            Gate 未允许持久化（persist=false），人工确认（manual_verify）不可用。
+          </p>
         {/if}
 
         <label for="adopt-note">说明（manual_verify / force 必填）</label>
@@ -428,21 +480,21 @@
           <button
             class="primary"
             type="button"
-            onclick={() => void adoptWithKey(analysis?.app_key ?? createdKey ?? null)}
+            onclick={() => void adopt()}
             disabled={adopting || needsApp}
           >
             {adopting ? "采纳中…" : "采纳"}
           </button>
           {#if needsApp}
-            <span class="muted">该 URL 分析还没有应用，请先在下方创建应用。</span>
-          {:else if createdKey}
-            <span class="muted">将采纳到应用 {createdKey}。</span>
+            <span class="muted">该 URL 分析还没有应用，请填写已有应用 key 或在下方创建应用。</span>
+          {:else if adoptKey}
+            <span class="muted">将采纳到应用 {adoptKey}。</span>
           {/if}
         </div>
       {/if}
     </section>
 
-    {#if needsApp && canAdopt}
+    {#if urlWithoutApp && canAdopt}
       <section class="card">
         <h2>从 URL 分析创建应用</h2>
         <p class="hint">创建应用后会自动使用当前采纳选项完成采纳。</p>
@@ -632,6 +684,11 @@
   .field.grow {
     flex: 1;
     min-width: 240px;
+  }
+
+  .field.existing-key {
+    max-width: 360px;
+    margin-bottom: 12px;
   }
 
   .field.checkbox {

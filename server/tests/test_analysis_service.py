@@ -369,6 +369,30 @@ def test_url_analysis_requires_app_key(session, settings):
         )
 
 
+def test_url_analysis_persists_app_key_on_adoption(
+    session, settings, monkeypatch
+):
+    _app(session, key="vendor/product")
+    row = _analysis(session, app_key=None, target_type="url")
+    _patch_evaluate(monkeypatch, _gate(publish=False, persist=True))
+
+    result = analysis_service.adopt_analysis(
+        session,
+        row.id,
+        mode="save",
+        note="",
+        allow_host=False,
+        settings=settings,
+        app_key="vendor/product",
+    )
+
+    assert result["app_key"] == "vendor/product"
+    refreshed = analysis_service.get_analysis(session, row.id)
+    assert refreshed is not None
+    assert refreshed.app_key == "vendor/product"
+    assert refreshed.status == "saved"
+
+
 def test_adopt_unknown_app_conflicts(session, settings):
     row = _analysis(session)
     with pytest.raises(analysis_service.AnalysisConflict):
