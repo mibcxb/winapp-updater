@@ -21,7 +21,7 @@ from app.llm import FakeLlm
 from app.main import create_app
 from app.management import analysis as analysis_service
 from app.management.auth import hash_password
-from app.models import AnalysisRow, AppRow, JobRow, utcnow
+from app.models import AnalysisRow, AppRow, JobRow, RuntimeSettingsRow, utcnow
 from app.pipeline import Deps, handle_job
 from app.publish import LocalStorage
 from app.sign import derive_test_key
@@ -183,6 +183,39 @@ def test_analyze_site_parses_and_writes_result(session, tmp_path):
     assert session.get(JobRow, job.id).status == "done"
 
 
+def test_analyze_site_survives_evidence_failure(session, tmp_path, monkeypatch):
+    _app(session)
+    analysis = _analysis(session, status="queued")
+    job = _job(session, analysis)
+    deps = _deps(
+        tmp_path,
+        pages=_home_and_download(),
+        llm_responses=[
+            {"download_page_url": "https://demo.com/download"},
+            {
+                "version": "2.0",
+                "download_url": None,
+                "confidence": 0.9,
+                "evidence_quote": "Version 2.0",
+            },
+        ],
+    )
+
+    def boom(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("app.pipeline.record_evidence", boom)
+
+    handle_job(session, job, deps)
+
+    session.expire_all()
+    analysis = session.get(AnalysisRow, analysis.id)
+    assert analysis.status == "parsed"
+    assert analysis.error is None
+    assert analysis.result["version"] == "2.0"
+    assert session.get(JobRow, job.id).status == "done"
+
+
 def test_analyze_site_url_target_uses_static_crawler(session, tmp_path, monkeypatch):
     analysis = _analysis(
         session,
@@ -316,6 +349,34 @@ def test_reload_if_needed_is_noop_when_version_unchanged(monkeypatch):
     assert got_limiter is limiter
     assert version == 3
     assert called == []
+
+
+def test_initial_state_uses_persisted_runtime_settings(session, monkeypatch):
+    session.add(
+        RuntimeSettingsRow(
+            id=1,
+            data={"llm_model": "db-model", "max_jobs_per_minute": 9},
+            version=3,
+            updated_by="test",
+        )
+    )
+    session.commit()
+    captured: dict = {}
+    new_deps = SimpleNamespace(crawler=SimpleNamespace())
+
+    def fake_build(settings):
+        captured["settings"] = settings
+        return new_deps
+
+    monkeypatch.setattr(worker_module, "build_deps", fake_build)
+    env = replace(Settings.from_env(), llm_model="env-model", max_jobs_per_minute=11)
+
+    deps, limiter, version = worker_module._initial_state(session, env)
+
+    assert deps is new_deps
+    assert captured["settings"].llm_model == "db-model"
+    assert limiter.max_per_window == 9
+    assert version == 3
 
 
 # ---------------------------------------------------------------------------

@@ -338,13 +338,18 @@ def _analyze_site(session: Session, job: JobRow, deps: Deps) -> None:
             crawler,
             deps.llm,
         )
-        record_evidence(
-            session,
-            job.id,
-            app.key if app else f"analysis/{analysis.id}",
-            deps.evidence_dir,
-            candidate.evidence,
-        )
+        try:
+            record_evidence(
+                session,
+                job.id,
+                app.key if app else f"analysis/{analysis.id}",
+                deps.evidence_dir,
+                candidate.evidence,
+            )
+        except Exception as exc:  # noqa: BLE001 - evidence failure must not fail analysis
+            logger.warning(
+                "evidence.record_failed", error=str(exc), analysis_id=analysis.id
+            )
         outcome = evaluate(
             candidate,
             previous_version,

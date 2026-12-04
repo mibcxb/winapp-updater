@@ -104,17 +104,25 @@ def _reload_if_needed(
     return new_deps, new_limiter, current
 
 
+def _initial_state(
+    session, env: Settings
+) -> tuple[Deps, JobRateLimiter, int]:
+    effective = load_effective_settings(session, env)
+    deps = build_deps(effective)
+    limiter = JobRateLimiter(effective.max_jobs_per_minute)
+    version = get_runtime_version(session)
+    return deps, limiter, version
+
+
 def main() -> None:
     configure_logging()
     settings = Settings.from_env()
     engine = make_engine(settings.database_url)
     factory = session_factory(engine)
-    deps = build_deps(settings)
+    with factory() as session:
+        deps, limiter, runtime_version = _initial_state(session, settings)
     atexit.register(deps.crawler.close)
     worker_id = f"{os.getpid()}-{uuid.uuid4().hex[:6]}"
-    limiter = JobRateLimiter(settings.max_jobs_per_minute)
-    with factory() as session:
-        runtime_version = get_runtime_version(session)
     # In-process threading is intentionally not used: PlaywrightCrawler, DomainRateLimiter
     # and SQLAlchemy sessions are not thread-safe. WORKER_CONCURRENCY is handled by
     # running more worker containers (horizontal scaling).
