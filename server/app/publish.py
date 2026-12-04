@@ -89,10 +89,21 @@ class LocalStorage:
             return []
         return sorted(p.name for p in base.iterdir() if p.is_dir())
 
-    def _prune(self) -> None:
+    def prune(self, keep: int | None = None) -> int:
+        """Delete the oldest releases beyond ``keep`` and return how many went.
+
+        ``current`` lives outside ``releases/`` so it is never a candidate.
+        """
+        keep = self.keep if keep is None else keep
         releases = self.list_releases()
-        for old in releases[: max(0, len(releases) - self.keep)]:
-            shutil.rmtree(self.root / "releases" / old)
+        removed = 0
+        for old in releases[: max(0, len(releases) - keep)]:
+            _remove_path(self.root / "releases" / old)
+            removed += 1
+        return removed
+
+    def _prune(self) -> None:
+        self.prune(self.keep)
 
 
 def publish_catalog(

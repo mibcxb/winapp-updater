@@ -1,15 +1,21 @@
+import base64
+import binascii
 import hmac
 import time
+from datetime import timedelta
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
+from nacl.exceptions import CryptoError
+from nacl.signing import SigningKey
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api import _validate_override_patch
+from app.evidence import purge_evidence
 from app.jobs import enqueue
 from app.llm import OpenAiCompatibleClient
 from app.management.apps import (
@@ -38,7 +44,9 @@ from app.models import (
     PublishRunRow,
     ReleaseRow,
     SiteRequestRow,
+    utcnow,
 )
+from app.publish import LocalStorage, publish_catalog
 from app.runtime_settings import (
     RuntimeSettingsError,
     get_runtime_version,
@@ -107,6 +115,29 @@ class AppBatchRequest(BaseModel):
 
 class SiteRequestNoteBody(BaseModel):
     note: str = ""
+
+
+class PublishBody(BaseModel):
+    force: bool = False
+    note: str = ""
+
+
+class PurgeEvidenceBody(BaseModel):
+    all: bool = False
+    older_than_days: int | None = None
+
+
+class PruneReleasesBody(BaseModel):
+    keep: int = 5
+
+
+class PurgeJobsBody(BaseModel):
+    older_than_days: int = 30
+    statuses: list[str] = ["done", "failed"]
+
+
+class PurgeAuditBody(BaseModel):
+    older_than_days: int = 90
 
 
 def build_management_router(get_session, get_settings) -> APIRouter:
@@ -741,6 +772,225 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         _: Annotated[None, Depends(require_csrf)],
     ) -> dict:
         return reject_request(session, request_id, body.note, actor="management")
+
+    @router.post("/publish")
+    def publish(
+        body: PublishBody,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[None, Depends(require_csrf)],
+    ) -> dict:
+        settings = get_settings()
+        if not settings.signing_key_b64:
+            raise HTTPException(
+                status_code=400, detail="SIGNING_KEY_B64 not configured"
+            )
+        try:
+            key = SigningKey(base64.b64decode(settings.signing_key_b64))
+        except (ValueError, TypeError, binascii.Error, CryptoError) as exc:
+            raise HTTPException(
+                status_code=400, detail="invalid SIGNING_KEY_B64"
+            ) from exc
+        version = publish_catalog(
+            session,
+            key,
+            settings.signing_key_id,
+            LocalStorage(settings.storage_root),
+            force=body.force,
+        )
+        session.add(
+            AuditRow(
+                actor="management",
+                action="publish",
+                detail={
+                    "version": version,
+                    "force": body.force,
+                    "note": body.note,
+                },
+            )
+        )
+        session.commit()
+        return {"catalog_version": version}
+
+    @router.get("/publish/runs")
+    def publish_runs(
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[dict, Depends(require_session)],
+    ) -> dict:
+        rows = session.scalars(
+            select(PublishRunRow).order_by(PublishRunRow.id.desc()).limit(20)
+        ).all()
+        return {
+            "items": [
+                {
+                    "catalog_version": row.catalog_version,
+                    "stats": row.stats,
+                    "key_id": row.key_id,
+                    "created_at": row.created_at,
+                }
+                for row in rows
+            ]
+        }
+
+    @router.post("/maintenance/purge-evidence")
+    def purge_evidence_route(
+        body: PurgeEvidenceBody,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[None, Depends(require_csrf)],
+    ) -> dict:
+        settings = get_settings()
+        if body.all:
+            retention_days = 0
+        elif body.older_than_days is not None:
+            retention_days = body.older_than_days
+        else:
+            retention_days = settings.evidence_retention_days
+        removed = purge_evidence(
+            session, Path(settings.evidence_dir), utcnow(), retention_days
+        )
+        session.add(
+            AuditRow(
+                actor="management",
+                action="maintenance.purge_evidence",
+                detail={
+                    "removed": removed,
+                    "all": body.all,
+                    "older_than_days": body.older_than_days,
+                },
+            )
+        )
+        session.commit()
+        return {"removed": removed}
+
+    @router.post("/maintenance/prune-releases")
+    def prune_releases(
+        body: PruneReleasesBody,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[None, Depends(require_csrf)],
+    ) -> dict:
+        if not 1 <= body.keep <= 100:
+            raise HTTPException(
+                status_code=400, detail="keep must be between 1 and 100"
+            )
+        settings = get_settings()
+        removed = LocalStorage(settings.storage_root).prune(body.keep)
+        session.add(
+            AuditRow(
+                actor="management",
+                action="maintenance.prune_releases",
+                detail={"removed": removed, "keep": body.keep},
+            )
+        )
+        session.commit()
+        return {"removed": removed}
+
+    @router.post("/maintenance/purge-jobs")
+    def purge_jobs(
+        body: PurgeJobsBody,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[None, Depends(require_csrf)],
+    ) -> dict:
+        invalid = [status for status in body.statuses if status not in ("done", "failed")]
+        if invalid:
+            raise HTTPException(
+                status_code=400, detail="statuses may only contain done and failed"
+            )
+        settings = get_settings()
+        cutoff = utcnow() - timedelta(days=body.older_than_days)
+        jobs = session.scalars(
+            select(JobRow).where(
+                JobRow.status.in_(body.statuses), JobRow.created_at < cutoff
+            )
+        ).all()
+        job_ids = [job.id for job in jobs]
+        if job_ids:
+            evidence_rows = session.scalars(
+                select(EvidenceRow).where(EvidenceRow.job_id.in_(job_ids))
+            ).all()
+            base = Path(settings.evidence_dir).resolve()
+            for row in evidence_rows:
+                path = Path(row.path)
+                if not path.is_absolute():
+                    path = base / path
+                try:
+                    resolved = path.resolve()
+                except OSError:
+                    resolved = None
+                if resolved is not None and resolved.is_relative_to(base):
+                    try:
+                        resolved.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                session.delete(row)
+            for job in jobs:
+                session.delete(job)
+        session.add(
+            AuditRow(
+                actor="management",
+                action="maintenance.purge_jobs",
+                detail={
+                    "removed": len(jobs),
+                    "older_than_days": body.older_than_days,
+                    "statuses": body.statuses,
+                },
+            )
+        )
+        session.commit()
+        return {"removed": len(jobs)}
+
+    @router.post("/maintenance/purge-audit")
+    def purge_audit(
+        body: PurgeAuditBody,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[None, Depends(require_csrf)],
+    ) -> dict:
+        cutoff = utcnow() - timedelta(days=body.older_than_days)
+        result = session.execute(delete(AuditRow).where(AuditRow.created_at < cutoff))
+        removed = result.rowcount or 0
+        session.add(
+            AuditRow(
+                actor="management",
+                action="maintenance.purge_audit",
+                detail={"removed": removed},
+            )
+        )
+        session.commit()
+        return {"removed": removed}
+
+    @router.get("/maintenance/storage")
+    def maintenance_storage(
+        _: Annotated[dict, Depends(require_session)],
+    ) -> dict:
+        return storage_stats(get_settings())
+
+    @router.get("/audit")
+    def list_audit(
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[dict, Depends(require_session)],
+        action: str | None = None,
+        key: str | None = None,
+        limit: int = Query(200, ge=1),
+    ) -> dict:
+        stmt = select(AuditRow)
+        if action:
+            stmt = stmt.where(AuditRow.action == action)
+        if key:
+            stmt = stmt.where(AuditRow.key == key)
+        rows = session.scalars(
+            stmt.order_by(AuditRow.id.desc()).limit(min(limit, 200))
+        ).all()
+        return {
+            "items": [
+                {
+                    "id": row.id,
+                    "actor": row.actor,
+                    "action": row.action,
+                    "key": row.key,
+                    "detail": row.detail,
+                    "created_at": row.created_at,
+                }
+                for row in rows
+            ]
+        }
 
     router.require_session = require_session
     router.require_csrf = require_csrf
