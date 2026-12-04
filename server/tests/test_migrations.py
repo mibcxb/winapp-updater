@@ -58,6 +58,8 @@ def test_management_console_migration_creates_tables(tmp_path):
     command.upgrade(config, "head")
     tables = set(inspect(engine).get_table_names())
     assert {"runtime_settings", "analysis_runs"} <= tables
+    indexes = {idx["name"] for idx in inspect(engine).get_indexes("analysis_runs")}
+    assert "ix_analysis_runs_created_at" in indexes
 
     command.downgrade(config, "20261120_0002")
     assert not {"runtime_settings", "analysis_runs"} & set(inspect(engine).get_table_names())
