@@ -4,9 +4,20 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.api import _validate_override_patch
+from app.jobs import enqueue
 from app.llm import OpenAiCompatibleClient
+from app.management.apps import (
+    APP_STATUSES,
+    AppExistsError,
+    AppValidationError,
+    batch_refresh,
+    create_app_row,
+    update_app_fields,
+)
 from app.management.auth import (
     LoginLimiter,
     client_ip,
@@ -15,7 +26,15 @@ from app.management.auth import (
     verify_password,
     verify_session,
 )
-from app.models import AuditRow
+from app.management.storage import storage_stats
+from app.models import (
+    AppRow,
+    AuditRow,
+    JobRow,
+    OverrideRow,
+    PublishRunRow,
+    ReleaseRow,
+)
 from app.runtime_settings import (
     RuntimeSettingsError,
     get_runtime_version,
@@ -45,6 +64,34 @@ class LlmTestRequest(BaseModel):
 class SearchTestRequest(BaseModel):
     provider: str | None = None
     api_key: str | None = None
+
+
+class AppCreateRequest(BaseModel):
+    key: str
+    display_name: str
+    official_site: str
+    download_page: str | None = None
+    aliases: list[str] | None = None
+    publisher_names: list[str] | None = None
+    product_names: list[str] | None = None
+    exe_names: list[str] | None = None
+
+
+class AppUpdateRequest(BaseModel):
+    status: str | None = None
+    tier: str | None = None
+
+
+class OverridePutRequest(BaseModel):
+    patch: dict
+    note: str = ""
+
+
+class AppBatchRequest(BaseModel):
+    keys: list[str]
+    action: str
+    status: str | None = None
+    tier: str | None = None
 
 
 def build_management_router(get_session, get_settings) -> APIRouter:
@@ -229,6 +276,297 @@ def build_management_router(get_session, get_settings) -> APIRouter:
             if api_key:
                 error = error.replace(api_key, "***")
         return {"ok": ok, "count": count, "error": error}
+
+    def _app_detail(session: Session, app: AppRow) -> dict:
+        override = session.get(OverrideRow, app.key)
+        history = session.scalars(
+            select(ReleaseRow)
+            .where(ReleaseRow.key == app.key)
+            .order_by(ReleaseRow.id.desc())
+            .limit(10)
+        ).all()
+        return {
+            "key": app.key,
+            "display_name": app.display_name,
+            "status": app.status,
+            "tier": app.tier,
+            "official_site": app.official_site,
+            "official_hosts": app.official_hosts,
+            "download_page": app.download_page,
+            "aliases": app.aliases,
+            "publisher_names": app.publisher_names,
+            "product_names": app.product_names,
+            "exe_names": app.exe_names,
+            "fail_streak": app.fail_streak,
+            "last_run_at": app.last_run_at,
+            "updated_at": app.updated_at,
+            "override": (
+                {"patch": override.patch, "note": override.note}
+                if override is not None
+                else None
+            ),
+            "history": [
+                {
+                    "version": release.version,
+                    "consecutive_hits": release.consecutive_hits,
+                    "verified_at": release.verified_at,
+                    "published": release.published,
+                }
+                for release in history
+            ],
+        }
+
+    @router.get("/dashboard")
+    def dashboard(
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[dict, Depends(require_session)],
+    ) -> dict:
+        env = get_settings()
+        status_counts = dict(
+            session.execute(
+                select(AppRow.status, func.count()).group_by(AppRow.status)
+            ).all()
+        )
+        job_counts = dict(
+            session.execute(
+                select(JobRow.status, func.count()).group_by(JobRow.status)
+            ).all()
+        )
+        last_publish = session.scalar(
+            select(PublishRunRow).order_by(PublishRunRow.id.desc()).limit(1)
+        )
+        return {
+            "apps_total": sum(status_counts.values()),
+            "by_status": {
+                status: status_counts.get(status, 0) for status in APP_STATUSES
+            },
+            "jobs": {
+                status: job_counts.get(status, 0)
+                for status in ("queued", "running", "failed")
+            },
+            "last_publish": (
+                {
+                    "version": last_publish.catalog_version,
+                    "created_at": last_publish.created_at,
+                    "stats": last_publish.stats,
+                }
+                if last_publish is not None
+                else None
+            ),
+            "storage": storage_stats(env),
+            "settings_version": get_runtime_version(session),
+        }
+
+    @router.get("/apps")
+    def list_apps(
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[dict, Depends(require_session)],
+        status: str | None = None,
+        q: str | None = None,
+        page: int = 1,
+        size: int = 50,
+    ) -> dict:
+        stmt = select(AppRow)
+        if status:
+            stmt = stmt.where(AppRow.status == status)
+        if q:
+            like = f"%{q}%"
+            stmt = stmt.where(
+                or_(AppRow.display_name.ilike(like), AppRow.key.ilike(like))
+            )
+        total = session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+        rows = session.scalars(
+            stmt.order_by(AppRow.key).offset((page - 1) * size).limit(size)
+        ).all()
+        return {
+            "total": total,
+            "items": [
+                {
+                    "key": row.key,
+                    "display_name": row.display_name,
+                    "status": row.status,
+                    "official_site": row.official_site,
+                    "updated_at": row.updated_at,
+                    "last_run_at": row.last_run_at,
+                    "fail_streak": row.fail_streak,
+                }
+                for row in rows
+            ],
+        }
+
+    @router.get("/apps/{key:path}")
+    def get_app(
+        key: str,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[dict, Depends(require_session)],
+    ) -> dict:
+        app = session.get(AppRow, key)
+        if app is None:
+            raise HTTPException(status_code=404, detail="not found")
+        return _app_detail(session, app)
+
+    @router.post("/apps")
+    def create_app(
+        body: AppCreateRequest,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[None, Depends(require_csrf)],
+    ) -> dict:
+        try:
+            app = create_app_row(
+                session,
+                key=body.key,
+                display_name=body.display_name,
+                official_site=body.official_site,
+                download_page=body.download_page,
+                aliases=body.aliases,
+                publisher_names=body.publisher_names,
+                product_names=body.product_names,
+                exe_names=body.exe_names,
+            )
+        except AppExistsError as exc:
+            raise HTTPException(status_code=409, detail="key already exists") from exc
+        except AppValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return _app_detail(session, app)
+
+    @router.patch("/apps/{key:path}")
+    def update_app(
+        key: str,
+        body: AppUpdateRequest,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[None, Depends(require_csrf)],
+    ) -> dict:
+        if session.get(AppRow, key) is None:
+            raise HTTPException(status_code=404, detail="not found")
+        try:
+            app = update_app_fields(
+                session, key, status=body.status, tier=body.tier
+            )
+        except AppValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return _app_detail(session, app)
+
+    @router.post("/apps/{key:path}/refresh")
+    def refresh_app(
+        key: str,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[None, Depends(require_csrf)],
+    ) -> dict:
+        if session.get(AppRow, key) is None:
+            raise HTTPException(status_code=404, detail="not found")
+        job_id = enqueue(session, "refresh_app", key)
+        if job_id is None:
+            raise HTTPException(status_code=409, detail="job already queued")
+        return {"job_id": job_id}
+
+    @router.post("/apps/{key:path}/hash")
+    def hash_release(
+        key: str,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[None, Depends(require_csrf)],
+    ) -> dict:
+        if session.get(AppRow, key) is None:
+            raise HTTPException(status_code=404, detail="not found")
+        release = session.scalar(
+            select(ReleaseRow)
+            .where(ReleaseRow.key == key, ReleaseRow.published.is_(True))
+            .order_by(ReleaseRow.id.desc())
+            .limit(1)
+        )
+        if release is None:
+            raise HTTPException(status_code=409, detail="no published release")
+        download = release.download or {}
+        if (
+            download.get("type") != "direct"
+            or not download.get("url")
+            or download.get("sha256")
+        ):
+            raise HTTPException(
+                status_code=409, detail="release already has a hash or is not direct"
+            )
+        job_id = enqueue(session, "hash_release", key)
+        if job_id is None:
+            raise HTTPException(status_code=409, detail="hash job already queued")
+        return {"job_id": job_id}
+
+    @router.put("/apps/{key:path}/override")
+    def put_override(
+        key: str,
+        body: OverridePutRequest,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[None, Depends(require_csrf)],
+    ) -> dict:
+        app = session.get(AppRow, key)
+        if app is None:
+            raise HTTPException(status_code=404, detail="not found")
+        if not body.note or not body.note.strip():
+            raise HTTPException(status_code=400, detail="note is required")
+        _validate_override_patch(app, body.patch)
+        row = session.get(OverrideRow, key) or OverrideRow(key=key)
+        row.patch = body.patch
+        row.note = body.note
+        row.updated_by = "management"
+        session.add(row)
+        session.add(
+            AuditRow(
+                actor="management",
+                action="override.put",
+                key=key,
+                detail={"patch": body.patch},
+            )
+        )
+        session.commit()
+        return {"ok": True}
+
+    @router.delete("/apps/{key:path}/override")
+    def delete_override(
+        key: str,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[None, Depends(require_csrf)],
+    ) -> dict:
+        row = session.get(OverrideRow, key)
+        if row is not None:
+            session.delete(row)
+            session.add(
+                AuditRow(
+                    actor="management", action="override.delete", key=key
+                )
+            )
+            session.commit()
+        return {"ok": True}
+
+    @router.post("/apps/batch")
+    def batch_apps(
+        body: AppBatchRequest,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[None, Depends(require_csrf)],
+    ) -> dict:
+        if body.action == "refresh":
+            return {"updated": batch_refresh(session, body.keys)}
+        if body.action == "status":
+            if body.status not in APP_STATUSES:
+                raise HTTPException(
+                    status_code=400,
+                    detail="status must be one of active, landing, stale, unresolved",
+                )
+            updated = 0
+            for key in body.keys:
+                if session.get(AppRow, key) is None:
+                    continue
+                update_app_fields(session, key, status=body.status)
+                updated += 1
+            return {"updated": updated}
+        if body.action == "tier":
+            if not body.tier or not body.tier.strip():
+                raise HTTPException(status_code=400, detail="tier is required")
+            updated = 0
+            for key in body.keys:
+                if session.get(AppRow, key) is None:
+                    continue
+                update_app_fields(session, key, tier=body.tier)
+                updated += 1
+            return {"updated": updated}
+        raise HTTPException(status_code=400, detail="unsupported batch action")
 
     router.require_session = require_session
     router.require_csrf = require_csrf
