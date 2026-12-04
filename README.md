@@ -14,6 +14,12 @@ Windows 应用更新检查器：扫描本机已安装的第三方应用，通过
   - [Plan 3 Windows 客户端](docs/superpowers/plans/2026-11-18-03-client-desktop.md)
   - [Plan 4 集成、硬化与发布](docs/superpowers/plans/2026-11-18-04-integration-release.md)
 
+## 服务地址
+
+- 目录：<https://apps.mibcxb.org/current/index.json>
+- 客户端 API：<https://apps.mibcxb.org/winapp-api>
+- 管理台：<https://apps.mibcxb.org/management/>（部署/验证见[运维手册](docs/运维手册.md#8-管理台management)）
+
 ## 结构
 
 ```
