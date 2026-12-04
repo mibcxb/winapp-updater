@@ -56,8 +56,12 @@
     void load();
   }
 
+  function appHref(key: string): string {
+    return `${base}/apps/${key.split("/").map(encodeURIComponent).join("/")}`;
+  }
+
   function openApp(key: string) {
-    void goto(`${base}/apps/${encodeURIComponent(key)}`);
+    void goto(appHref(key));
   }
 
   function handleRowKeydown(event: KeyboardEvent, key: string) {

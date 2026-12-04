@@ -202,6 +202,10 @@
     }
   }
 
+  function appHref(key: string): string {
+    return `${base}/apps/${key.split("/").map(encodeURIComponent).join("/")}`;
+  }
+
   function formatDate(value: string | null): string {
     if (!value) return "—";
     const date = new Date(value);
@@ -280,7 +284,7 @@
       <dt>应用</dt>
       <dd>
         {#if analysis.app_key}
-          <a href={`${base}/apps/${encodeURIComponent(analysis.app_key)}`}>{analysis.app_key}</a>
+          <a href={appHref(analysis.app_key)}>{analysis.app_key}</a>
         {:else}
           <span class="muted">未关联应用</span>
         {/if}
