@@ -154,9 +154,10 @@ FastAPI 容器
 - `target_type`：`app` / `url`
 - `app_key`（可空）
 - `url`（实际分析入口）
-- `status`：`queued` / `running` / `parsed` / `failed` / `adopted` / `rejected`
+- `status`：`queued` / `running` / `parsed` / `saved` / `adopted` / `rejected` / `failed`
+- `adopted_mode`：`publish` / `save` / `force` / `manual_verify`（可空）
 - `result` JSON：版本、发布日期、下载地址、架构、类型、大小、置信度、来源页、证据引用、gate 预览、候选官网
-- `error`（截断）
+- `error`（截断，保留最近一次；重试期间状态回到 `queued`）
 - `job_id`
 - `created_by`
 - `created_at` / `updated_at`
@@ -217,7 +218,8 @@ FastAPI 容器
 
 - 新建：选择应用或输入 URL；显示目标官网。
 - 列表：状态、目标、创建时间、置信度。
-- 详情：结果卡片、gate 预览、证据引用、截图/HTML 查看、采纳/仅保存/强制采纳/忽略。
+- 详情：结果卡片、gate 预览、证据引用、截图/HTML 查看、采纳/仅保存/人工确认发布/强制采纳/忽略。
+- 状态：`queued`、`running`、`parsed`、`saved`、`adopted`、`rejected`、`failed`；`adopted_mode` 区分 `publish` / `save` / `force` / `manual_verify`。
 
 ### 8.5 用户提交
 
@@ -265,6 +267,7 @@ FastAPI 容器
 | GET | `/dashboard` | 仪表盘数据 |
 | GET | `/apps` | 应用列表（q/status/page/size） |
 | GET | `/apps/{key}` | 应用详情、覆盖、release、证据 |
+| POST | `/apps` | 从分析结果创建应用 |
 | POST | `/apps/{key}/refresh` | 入队刷新 |
 | POST | `/apps/{key}/hash` | 回填哈希 |
 | PUT | `/apps/{key}/override` | 写覆盖 |
@@ -420,3 +423,90 @@ location ^~ /admin/ {
 - [ ] LLM/Search 设置可保存、脱敏、测试连接。
 - [ ] 维护项可清理证据/旧版本/任务/审计，存储统计正确。
 - [ ] 公开目录 `/current/index.json` 与 `/winapp-api` 不受影响。
+
+## 16. 评审补充：关键契约
+
+以下是对实现前必须明确的细节的裁决。CDN 信任策略已确认：默认拒绝，采纳时由管理员显式勾选加入；其余为设计决定。
+
+### 16.1 采纳分析时的应用写入契约
+
+对已有应用采纳：
+
+- 不覆盖已有 `official_site`，除非管理员勾选“更新官网”。
+- `download_page` 更新为分析命中的来源页。
+- `official_hosts` 追加来源页的注册域；**不自动追加下载 CDN 的域**。
+- `status`：有可发布直链时设为 `active`，否则 `landing`；`unresolved` 一律改为 `landing`。
+- `tier` 不变；`last_run_at` 设为当前时间。
+- 若该应用已有 override：
+  - 只合并 `official_site` / `download_page` / `allowed_hosts` 中管理员确认的字段；
+  - 保留其余 patch 和 note；
+  - 审计记录 before/after。
+- 下载 URL 的域不在 `official_hosts` 时：
+  - 默认拒绝发布，提示“下载域不在信任列表”；
+  - 管理员必须勾选“将 `<domain>` 加入 allowed_hosts”，才写入 `allowed_hosts` 并继续；
+  - 该勾选写入审计。
+
+新建应用（仅 URL 分析）：
+
+- 新接口 `POST /admin/api/apps`，字段 `key`、`display_name`、`official_site`、可选 `download_page`、`aliases`、`publisher_names`、`product_names`、`exe_names`。
+- `key` 必须唯一且符合现有 slug 规则。
+- `official_hosts = [registrable_domain(official_site)]`。
+- `status=landing`、`tier=normal`、`next_run_at=now`。
+- 写审计。
+
+### 16.2 “强制采纳”的边界
+
+- 只允许在 `GateOutcome.persist=True` 且 `publish=False` 时使用（典型是 G6 连续命中不足、HEAD 校验未过）。
+- 不允许绕过 `persist=False`：来源/下载域不在 `official_hosts`、缺少证据引用、版本回退、版本不可比较、未 grounded 的下载 URL。
+- 这些情况下 UI 禁用“强制采纳”，显示失败原因；管理员可先修正官网/信任域再重试。
+- 强制采纳必须填写备注，写审计，`analysis_runs.adopted_mode="force"`。
+
+### 16.3 分析预览的 gate 输入
+
+- 手工分析是一次观测：`hits=1`，`previous_version` 取“最近一次已发布 release 的版本”。
+- 若因此 G6 不满足，“采纳并发布”不直接可用；UI 提供“人工确认并发布”：
+  - 管理员确认后，以 `hits=required_hits` 重新评估；
+  - 仍要求 `persist=True`；
+  - 记录 `adopted_mode="manual_verify"` 和备注，写审计。
+- 默认路径尊重连续命中，人工确认是显式的、可审计的例外。
+
+### 16.4 tier 的存储
+
+- `tier` 直接写 `AppRow.tier`，写审计；不放进 override。
+- 原因是 scheduler 直接读 `AppRow.tier`，现有 override 模型没有 `tier` 字段，放进 override 不会生效。
+- `status` 仍按现有 override 的 `patch.status` 机制处理。
+
+### 16.5 管理接口的客户端 IP
+
+- API 继续使用 uvicorn `--proxy-headers --forwarded-allow-ips=127.0.0.1`。
+- 1Panel 的 `/admin/` 反代必须设置 `X-Real-IP` 和 `X-Forwarded-For`（与本设计 §11.3 一致）。
+- 登录限流优先用 `request.client.host`（已由 uvicorn 从代理头解析），回退 `X-Real-IP`。
+- 只按 IP 锁定，不锁定唯一管理员账号；避免攻击者用错误密码把管理员永久锁死。
+- 单实例内存计数；多实例改用共享存储（v1 不支持）。
+
+### 16.6 公开提交接口的运行时配置
+
+- `/api/site-requests` 每次请求读取生效配置中的 `site_request_rate_limit` 和 `site_request_max_pending`。
+- 读取带 5 秒进程内缓存，避免每请求查库。
+- 其余运行配置只影响 worker/scheduler 的新任务。
+- 这样设置页修改这两项会立即生效，符合“不必重启容器”。
+
+### 16.7 CONFIG_SECRET 缺失或解密失败
+
+- `CONFIG_SECRET` 缺失：`/admin` 仍可登录，但密钥字段只读，设置页显示“未配置加密密钥”；保存密钥返回 400，非密钥设置仍可保存。
+- 已有密文但解密失败：该字段返回 `configured=true, decryption_failed=true`，不回显明文；worker 将该字段视为未配置并记录错误，不崩溃；管理员可重新填写。
+- 不因 `CONFIG_SECRET` 问题阻止 API/worker 启动，避免影响公开目录。
+
+### 16.8 分析状态与重试
+
+- `analysis_runs.status` 增加 `saved`。
+- 语义：
+  - `queued`：已创建，等待 worker；
+  - `running`：本次尝试执行中；
+  - `parsed`：分析成功，等待管理员处理；
+  - `saved`：已写入未发布 release；
+  - `adopted`：已发布（含 force / manual_verify）；
+  - `rejected`：管理员忽略；
+  - `failed`：任务最终失败（达到最大重试次数）。
+- `fail()` 重新入队期间，状态回到 `queued`，`error` 保留最近一次错误；证据继续挂在同一 job 上。
+- `adopted_mode` 记录 `publish` / `save` / `force` / `manual_verify`。
