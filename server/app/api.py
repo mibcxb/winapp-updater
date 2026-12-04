@@ -26,6 +26,7 @@ from app.models import (
     SiteRequestRow,
     utcnow,
 )
+from app.runtime_settings import RuntimeSettingsCache
 from app.urlguard import UrlRejected, host_allowed, validate_url
 
 OVERRIDE_FIELDS = {
@@ -228,6 +229,7 @@ def _validate_override_patch(app: AppRow, patch: dict) -> None:
 
 def build_router(get_session, get_settings) -> APIRouter:
     router = APIRouter(prefix="/api")
+    runtime_cache = RuntimeSettingsCache(ttl_s=5)
 
     def auth(x_admin_token: str = Header(default="")) -> None:
         expected = get_settings().admin_token
@@ -258,7 +260,7 @@ def build_router(get_session, get_settings) -> APIRouter:
             raise HTTPException(400, "url is required")
         _validated_submission_url(url)
 
-        cfg = get_settings()
+        cfg = runtime_cache.get(session, get_settings())
         submitter = _submitter_hash(request)
         now = utcnow()
         recent = (
