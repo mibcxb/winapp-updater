@@ -20,6 +20,9 @@ class Settings:
     storage_root: str
     public_base_url: str
     admin_token: str
+    management_ui_password_hash: str
+    session_secret: str
+    config_secret: str
     evidence_dir: str
     evidence_retention_days: int
     discovery_threshold: float
@@ -52,6 +55,9 @@ class Settings:
             storage_root=os.getenv("STORAGE_ROOT", "./build/public"),
             public_base_url=os.getenv("PUBLIC_BASE_URL", ""),
             admin_token=os.getenv("ADMIN_TOKEN", ""),
+            management_ui_password_hash=os.getenv("MANAGEMENT_UI_PASSWORD_HASH", ""),
+            session_secret=os.getenv("SESSION_SECRET", ""),
+            config_secret=os.getenv("CONFIG_SECRET", ""),
             evidence_dir=os.getenv("EVIDENCE_DIR", "./evidence"),
             evidence_retention_days=int(os.getenv("EVIDENCE_RETENTION_DAYS", "30")),
             discovery_threshold=float(os.getenv("DISCOVERY_THRESHOLD", "0.60")),

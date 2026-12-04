@@ -1,0 +1,201 @@
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pytest
+from sqlalchemy import create_engine, select
+from sqlalchemy.pool import StaticPool
+
+from app.config import Settings
+from app.db import init_db, session_factory
+from app.models import RuntimeSettingsRow
+from app.runtime_settings import (
+    RuntimeSettingsCache,
+    RuntimeSettingsError,
+    encrypt_secret,
+    ensure_runtime_settings,
+    get_runtime_version,
+    load_effective_settings,
+    masked_settings,
+    save_runtime_settings,
+)
+
+
+def make_env(**overrides) -> Settings:
+    defaults = {
+        "llm_base_url": "https://env.example/v1",
+        "llm_api_key": "",
+        "llm_model": "env-model",
+        "llm_timeout_s": 30.0,
+        "search_provider": "fake",
+        "search_api_key": "",
+        "discovery_threshold": 0.6,
+        "consecutive_hits_required": 2,
+        "max_jobs_per_minute": 60,
+        "domain_rate_limit_s": 2.0,
+        "compute_download_hash": True,
+        "download_hash_max_bytes": 200 * 1024 * 1024,
+        "trust_download_hash": True,
+        "evidence_retention_days": 30,
+        "site_request_rate_limit": 5,
+        "site_request_max_pending": 100,
+        "quarantine_max_bytes": 2 * 1024 * 1024,
+        "quarantine_timeout_s": 10.0,
+        "config_secret": "unit-test-config-secret",
+    }
+    defaults.update(overrides)
+    return replace(Settings.from_env(), **defaults)
+
+
+@pytest.fixture()
+def engine():
+    engine = create_engine(
+        "sqlite+pysqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    init_db(engine)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture()
+def session(engine):
+    factory = session_factory(engine)
+    with factory() as session:
+        yield session
+
+
+def test_ensure_runtime_settings_seeds_from_env(session):
+    env = make_env()
+
+    row = ensure_runtime_settings(session, env)
+    again = ensure_runtime_settings(session, env)
+
+    assert row.id == 1
+    assert row.version == 0
+    assert row.updated_by == "management"
+    assert row.data["llm_model"] == "env-model"
+    assert row.data["consecutive_hits_required"] == 2
+    assert again.id == row.id
+    assert len(session.scalars(select(RuntimeSettingsRow)).all()) == 1
+
+
+def test_save_and_load_effective_settings(session):
+    env = make_env()
+    ensure_runtime_settings(session, env)
+
+    row = save_runtime_settings(
+        session, {"llm_model": "deepseek-chat"}, updated_by="tester", env=env
+    )
+    effective = load_effective_settings(session, env)
+
+    assert row.version == 1
+    assert get_runtime_version(session) == 1
+    assert effective.llm_model == "deepseek-chat"
+    # Non-overridden fields still fall back to env defaults.
+    assert effective.llm_base_url == "https://env.example/v1"
+
+
+def test_secret_is_encrypted_and_masked(session):
+    env = make_env()
+    ensure_runtime_settings(session, env)
+
+    save_runtime_settings(
+        session,
+        {"llm_api_key": "sk-super-secret-abcd"},
+        updated_by="tester",
+        env=env,
+    )
+    row = ensure_runtime_settings(session, env)
+    stored = row.data["llm_api_key"]
+
+    assert stored != "sk-super-secret-abcd"
+    assert stored.startswith("enc:")
+    assert load_effective_settings(session, env).llm_api_key == "sk-super-secret-abcd"
+    assert masked_settings(session, env)["llm_api_key"] == {
+        "configured": True,
+        "last4": "abcd",
+    }
+
+
+def test_invalid_and_wrongly_typed_fields_raise(session):
+    env = make_env()
+
+    with pytest.raises(RuntimeSettingsError):
+        save_runtime_settings(
+            session, {"database_url": "sqlite:///other.db"}, updated_by="tester", env=env
+        )
+    with pytest.raises(RuntimeSettingsError):
+        save_runtime_settings(
+            session, {"consecutive_hits_required": "2"}, updated_by="tester", env=env
+        )
+
+
+def test_saving_secret_without_config_secret_fails(session):
+    env = make_env(config_secret="")
+    ensure_runtime_settings(session, env)
+
+    row = save_runtime_settings(session, {"llm_model": "still-ok"}, updated_by="tester", env=env)
+    assert row.version == 1
+    assert load_effective_settings(session, env).llm_model == "still-ok"
+
+    with pytest.raises(RuntimeSettingsError):
+        save_runtime_settings(
+            session, {"llm_api_key": "sk-should-not-save"}, updated_by="tester", env=env
+        )
+
+
+def test_tampered_ciphertext_loads_as_empty_without_raising(session):
+    env = make_env()
+    ensure_runtime_settings(session, env)
+    save_runtime_settings(
+        session, {"llm_api_key": "sk-original-secret"}, updated_by="tester", env=env
+    )
+
+    row = ensure_runtime_settings(session, env)
+    data = dict(row.data)
+    data["llm_api_key"] = encrypt_secret("tampered", "a-different-config-secret")
+    row.data = data
+    session.commit()
+
+    assert load_effective_settings(session, env).llm_api_key == ""
+    assert masked_settings(session, env)["llm_api_key"] == {
+        "configured": True,
+        "decryption_failed": True,
+    }
+
+    without_secret = replace(env, config_secret="")
+    assert load_effective_settings(session, without_secret).llm_api_key == ""
+    assert masked_settings(session, without_secret)["llm_api_key"] == {
+        "configured": True,
+        "decryption_failed": True,
+    }
+
+
+def test_empty_secret_clears_stored_value(session):
+    env = make_env()
+    save_runtime_settings(session, {"llm_api_key": "sk-to-clear"}, updated_by="tester", env=env)
+
+    save_runtime_settings(session, {"llm_api_key": ""}, updated_by="tester", env=env)
+
+    assert load_effective_settings(session, env).llm_api_key == ""
+    assert masked_settings(session, env)["llm_api_key"] == {
+        "configured": False,
+        "last4": "",
+    }
+
+
+def test_runtime_settings_cache_reuses_until_version_changes(session, monkeypatch):
+    clock = {"now": 100.0}
+    monkeypatch.setattr("app.runtime_settings.time.monotonic", lambda: clock["now"])
+    env = make_env()
+    ensure_runtime_settings(session, env)
+    cache = RuntimeSettingsCache(ttl_s=5)
+
+    first = cache.get(session, env)
+    clock["now"] = 104.0
+    assert cache.get(session, env) is first
+
+    save_runtime_settings(session, {"llm_model": "fresh-model"}, updated_by="tester", env=env)
+    assert cache.get(session, env).llm_model == "fresh-model"

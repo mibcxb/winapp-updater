@@ -135,3 +135,32 @@ class AuditRow(Base):
     key: Mapped[str | None] = mapped_column(String(200), nullable=True)
     detail: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class RuntimeSettingsRow(Base):
+    __tablename__ = "runtime_settings"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    version: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    updated_by: Mapped[str] = mapped_column(String(100), default="management")
+
+
+class AnalysisRow(Base):
+    __tablename__ = "analysis_runs"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    target_type: Mapped[str] = mapped_column(String(20), index=True)
+    app_key: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)
+    url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
+    adopted_mode: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    result: Mapped[dict] = mapped_column(JSON, default=dict)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    job_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_by: Mapped[str] = mapped_column(String(100), default="management")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
