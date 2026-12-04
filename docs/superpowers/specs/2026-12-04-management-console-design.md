@@ -28,7 +28,7 @@
 - 部署在 1Panel + Docker Compose 上，用户不使用 SSH，日常通过 1Panel 浏览器终端和文件管理器操作。
 - 服务端：FastAPI + SQLAlchemy + Postgres；静态目录与 API 分容器，分别绑定 `127.0.0.1:8080` / `127.0.0.1:8000`。
 - 前端：项目已有 SvelteKit 客户端，复用同一套 Node/Svelte 工具链。
-- 管理台通过 1Panel OpenResty 暴露在 `https://apps.mibcxb.org/admin/`，与目录/API 同域。
+- 管理台通过 1Panel OpenResty 暴露在 `https://apps.mibcxb.org/management/`，与目录/API 同域。
 - 生产管理员只有一人，但后台接口仍必须假设公网可达。
 
 ## 3. 方案选择
@@ -36,7 +36,7 @@
 考虑过三种形态：
 
 - **A. FastAPI + Jinja2 + HTMX 服务端渲染**：改动最小，但表格筛选、证据预览、AI 结果对比等交互较弱。
-- **B. 内嵌 SvelteKit 管理台（选用）**：新建 `admin/` 静态站，构建进 API 镜像，挂载在 `/admin`；API 增加 `/admin/api/*` 与登录会话。复用现有 Svelte 工具链，交互能力足够，仍然是一个容器、一个域名。
+- **B. 内嵌 SvelteKit 管理台（选用）**：新建 `management/` 静态站，构建进 API 镜像，挂载在 `/management`；API 增加 `/management/api/*` 与登录会话。复用现有 Svelte 工具链，交互能力足够，仍然是一个容器、一个域名。
 - **C. 现成管理框架（SQLAdmin / FastAPI-Amis-Admin）**：CRUD 出得最快，但直接改库会绕过发布、签名、审计等不变量；AI 分析、发布、维护仍需自研，不采用。
 
 选择 B。管理台与 API 同源，避免 CORS 和跨站 Cookie；管理台静态资源由 FastAPI 的 `StaticFiles` 提供，SPA 路由回退到 `index.html`。
@@ -45,17 +45,17 @@
 
 ```
 浏览器
-  │  https://apps.mibcxb.org/admin/
+  │  https://apps.mibcxb.org/management/
   ▼
 1Panel OpenResty
-  ├─ /admin/      → 127.0.0.1:8000/admin/   （管理台 SPA + /admin/api）
+  ├─ /management/      → 127.0.0.1:8000/management/   （管理台 SPA + /management/api）
   ├─ /current/    → 127.0.0.1:8080/current/ （签名目录，公开）
   └─ /winapp-api/ → 127.0.0.1:8000/         （公开 API，token 鉴权）
         │
         ▼
 FastAPI 容器
-  ├─ /admin        静态 SPA（构建产物）
-  ├─ /admin/api    会话鉴权 + 管理接口
+  ├─ /management        静态 SPA（构建产物）
+  ├─ /management/api    会话鉴权 + 管理接口
   ├─ /api          现有公开/自动化 API（X-Admin-Token）
   └─ /healthz
         │
@@ -67,7 +67,7 @@ FastAPI 容器
         └─ scheduler 容器：按 TTL 入队，读取 runtime_settings
 ```
 
-管理台 SPA 的 API 基址固定为 `/admin/api`。管理接口只挂在 `/admin/api`，不会通过 `/winapp-api` 暴露。
+管理台 SPA 的 API 基址固定为 `/management/api`。管理接口只挂在 `/management/api`，不会通过 `/winapp-api` 暴露。
 
 ## 5. 认证与安全
 
@@ -75,7 +75,7 @@ FastAPI 容器
 
 新增：
 
-- `ADMIN_UI_PASSWORD_HASH`：管理员密码的 scrypt 哈希，格式 `scrypt$n$r$p$salt_b64$hash_b64`。
+- `MANAGEMENT_UI_PASSWORD_HASH`：管理员密码的 scrypt 哈希，格式 `scrypt$n$r$p$salt_b64$hash_b64`。
 - `SESSION_SECRET`：会话签名密钥，至少 32 字节随机值。
 - `CONFIG_SECRET`：运行配置中密钥字段的加密密钥，至少 32 字节随机值。
 
@@ -83,17 +83,17 @@ FastAPI 容器
 
 - `ADMIN_TOKEN`：只给自动化/脚本使用，不进入浏览器。
 
-如果 `ADMIN_UI_PASSWORD_HASH` 或 `SESSION_SECRET` 为空，`/admin` 返回 503，管理台不启用；公开 API 不受影响。
+如果 `MANAGEMENT_UI_PASSWORD_HASH` 或 `SESSION_SECRET` 为空，`/management` 返回 503，管理台不启用；公开 API 不受影响。
 
-提供脚本 `scripts/hash_admin_password.py` 生成密码哈希，文档说明如何写入 `deploy/.env` 并重启 API。
+提供脚本 `scripts/hash_management_password.py` 生成密码哈希，文档说明如何写入 `deploy/.env` 并重启 API。
 
 ### 5.2 登录与会话
 
-- `POST /admin/api/login`：JSON `{password}`；用 `hashlib.scrypt` 校验，常数时间比较。
-- 成功后设置 Cookie `winapp_admin`：HttpOnly、Secure、SameSite=Lax、Path=`/admin`、Max-Age 12h。
-- Cookie 值为 HMAC-SHA256 签名的紧凑令牌，载荷 `{sub:"admin", iat, exp, csrf}`；`SESSION_SECRET` 签名。
-- `GET /admin/api/session` 返回当前会话信息与 `csrf_token`；未登录返回 401。
-- `POST /admin/api/logout` 清除 Cookie。
+- `POST /management/api/login`：JSON `{password}`；用 `hashlib.scrypt` 校验，常数时间比较。
+- 成功后设置 Cookie `winapp_management`：HttpOnly、Secure、SameSite=Lax、Path=`/management`、Max-Age 12h。
+- Cookie 值为 HMAC-SHA256 签名的紧凑令牌，载荷 `{sub:"management", iat, exp, csrf}`；`SESSION_SECRET` 签名。
+- `GET /management/api/session` 返回当前会话信息与 `csrf_token`；未登录返回 401。
+- `POST /management/api/logout` 清除 Cookie。
 - 登录失败按 IP 限流：5 次 / 5 分钟；连续失败锁定 5 分钟。单 API 实例用内存计数即可，多实例时改用数据库或 Redis（v1 不支持多实例，文档注明）。
 - 所有状态变更请求必须带 `X-CSRF-Token`，值与会话载荷中的 `csrf` 一致。
 
@@ -101,9 +101,9 @@ FastAPI 容器
 
 - 管理台响应加 CSP：`default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'`。
 - `X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`。
-- 登录、设置修改、采纳分析、发布、清理等操作写入 `audit_log`，actor 为 `admin`。
+- 登录、设置修改、采纳分析、发布、清理等操作写入 `audit_log`，actor 为 `management`。
 - 所有密钥在 API 响应中脱敏，只返回末尾 4 位或 `configured: true`。
-- 1Panel 只代理 `/admin/` 到 API；可选在 1Panel 对该路径加 IP 白名单。
+- 1Panel 只代理 `/management/` 到 API；可选在 1Panel 对该路径加 IP 白名单。
 
 ## 6. 运行配置
 
@@ -121,7 +121,7 @@ FastAPI 容器
 - `quarantine_max_bytes`、`quarantine_timeout_s`
 - `version`（整数，每次更新 +1）、`updated_at`、`updated_by`
 
-不可在后台修改：`database_url`、`signing_key_b64`、`signing_key_id`、`signing_key_path`、`storage_backend`、`storage_root`、`public_base_url`、`admin_token`、`admin_ui_password_hash`、`session_secret`、`config_secret`、`evidence_dir`。
+不可在后台修改：`database_url`、`signing_key_b64`、`signing_key_id`、`signing_key_path`、`storage_backend`、`storage_root`、`public_base_url`、`admin_token`、`management_ui_password_hash`、`session_secret`、`config_secret`、`evidence_dir`。
 
 ### 6.2 合并与生效
 
@@ -140,8 +140,8 @@ FastAPI 容器
 
 ### 6.4 连接测试
 
-- `POST /admin/api/settings/test-llm`：用当前表单值发一个极短请求，返回 `{ok, latency_ms, error}`。
-- `POST /admin/api/settings/test-search`：用当前 Search 配置查一个固定词，返回结果数量或错误。
+- `POST /management/api/settings/test-llm`：用当前表单值发一个极短请求，返回 `{ok, latency_ms, error}`。
+- `POST /management/api/settings/test-search`：用当前 Search 配置查一个固定词，返回结果数量或错误。
 - 测试使用请求体中的临时值，不落库；密钥字段为空时用已保存值。
 
 ## 7. AI 分析官网
@@ -165,14 +165,14 @@ FastAPI 容器
 ### 7.2 流程
 
 1. 管理员在应用详情点“AI 分析”，或在“分析”页输入 URL。
-2. `POST /admin/api/analyses` 创建记录并入队 `analyze_site`，key 为 `analysis/{id}`。
+2. `POST /management/api/analyses` 创建记录并入队 `analyze_site`，key 为 `analysis/{id}`。
 3. worker 处理：
    - `target_type=app`：取 `official_site`（没有则先用 `discover()` 搜索候选），使用 `PlaywrightCrawler`，限定在应用 `official_hosts`。
    - `target_type=url`：校验 URL，使用 `StaticCrawler`（不执行 JS、无 Cookie），限定在提交 URL 的注册域及子域。
    - 复用 `extract_release()`：抓首页 → 选下载页 → 提取版本/下载地址/置信度/证据。
    - 用 `evaluate()` 生成 gate 预览（不落库）。
    - 证据按 job 记录，结果写入 `analysis_runs.result`。
-4. 管理台轮询 `GET /admin/api/analyses/{id}`，展示预览与证据。
+4. 管理台轮询 `GET /management/api/analyses/{id}`，展示预览与证据。
 5. 管理员选择：
    - **采纳并发布**：gate 允许发布时，`upsert_release()` + `published=True` + `publish_catalog()`。
    - **仅保存**：写入未发布 release，供后续人工处理。
@@ -257,7 +257,7 @@ FastAPI 容器
 
 - 列表：时间、actor、action、key、detail（已脱敏）；按 action/key 筛选。
 
-## 9. API 清单（均在 `/admin/api`）
+## 9. API 清单（均在 `/management/api`）
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -308,19 +308,19 @@ FastAPI 容器
 - `runtime_settings`：单行 JSON + version + 时间戳。
 - `analysis_runs`：如上。
 
-Alembic 新迁移 `20261204_0002_admin_console`：
+Alembic 新迁移 `20261204_0002_management_console`：
 
 - 建表、索引（`analysis_runs.status`、`analysis_runs.created_at`、`analysis_runs.app_key`）。
 - 不回填业务数据。
 - 启动时由 `settings.py` 的初始化逻辑插入默认 `runtime_settings` 行（幂等）。
 
-现有 `AuditRow` 复用，增加 `actor="admin"` 的记录。
+现有 `AuditRow` 复用，增加 `actor="management"` 的记录。
 
 ## 11. 构建与部署
 
 ### 11.1 管理台前端
 
-- 新建 `admin/` SvelteKit 应用，`@sveltejs/adapter-static`，`fallback: 'index.html'`，`paths.base = '/admin'`。
+- 新建 `management/` SvelteKit 应用，`@sveltejs/adapter-static`，`fallback: 'index.html'`，`paths.base = '/management'`。
 - 页面：login、dashboard、apps、apps/[key]、analyses、analyses/[id]、site-requests、jobs、jobs/[id]、publish、maintenance、settings、audit。
 - 组件：表格、分页、状态徽章、JSON 编辑器、确认对话框、Toast。
 - 样式：沿用客户端现有 CSS 变量/风格，不引入大型 UI 框架；图表用轻量 SVG/CSS。
@@ -328,9 +328,9 @@ Alembic 新迁移 `20261204_0002_admin_console`：
 ### 11.2 API 容器
 
 - `server/Dockerfile` 改为多阶段：
-  - `node:22` 阶段构建 `admin/`，产物 `admin/build`。
-  - Python 运行阶段复制到 `/srv/app/admin_dist`。
-- FastAPI 启动时挂载 `/admin` 静态目录；`/admin/{path:path}` 回退 `index.html`。
+  - `node:22` 阶段构建 `management/`，产物 `management/build`。
+  - Python 运行阶段复制到 `/srv/app/management_dist`。
+- FastAPI 启动时挂载 `/management` 静态目录；`/management/{path:path}` 回退 `index.html`。
 - 只有一个 API 容器，不新增服务。
 
 ### 11.3 1Panel 反向代理
@@ -338,9 +338,9 @@ Alembic 新迁移 `20261204_0002_admin_console`：
 在 `apps.mibcxb.org` 站点增加：
 
 ```nginx
-location = /admin { return 301 /admin/; }
+location = /management { return 301 /management/; }
 
-location ^~ /admin/ {
+location ^~ /management/ {
     proxy_pass http://127.0.0.1:8000;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
@@ -351,22 +351,22 @@ location ^~ /admin/ {
 }
 ```
 
-`/admin/` 不加缓存；`/current/` 保持现有静态代理。
+`/management/` 不加缓存；`/current/` 保持现有静态代理。
 
 ### 11.4 部署步骤
 
-1. 在 `.env` 增加 `ADMIN_UI_PASSWORD_HASH`、`SESSION_SECRET`、`CONFIG_SECRET`；不打印值。
+1. 在 `.env` 增加 `MANAGEMENT_UI_PASSWORD_HASH`、`SESSION_SECRET`、`CONFIG_SECRET`；不打印值。
 2. 重新构建 API 镜像；`init` 服务执行 Alembic 迁移。
 3. 重启 API、worker、scheduler。
-4. 在 1Panel 增加 `/admin/` 反代。
-5. 访问 `https://apps.mibcxb.org/admin/`，登录，检查仪表盘。
+4. 在 1Panel 增加 `/management/` 反代。
+5. 访问 `https://apps.mibcxb.org/management/`，登录，检查仪表盘。
 6. 配置 LLM/Search，点“测试连接”。
 7. 对一个应用跑 AI 分析，采纳并发布，验证目录签名。
 8. 跑维护项，确认证据/旧版本清理。
 
 ### 11.5 回滚
 
-- 管理台故障不影响公开目录/API；可先移除 1Panel `/admin/` 反代。
+- 管理台故障不影响公开目录/API；可先移除 1Panel `/management/` 反代。
 - 数据库新增表可保留；回滚代码不需要删表。
 - 若配置错误导致 worker 异常，清空 `runtime_settings` 行或恢复旧行即可。
 
@@ -387,7 +387,7 @@ location ^~ /admin/ {
 
 验收：
 
-- `/admin/` 登录成功，`/winapp-api` 仍正常。
+- `/management/` 登录成功，`/winapp-api` 仍正常。
 - 配置 LLM 后测试连接成功；未配置时按钮禁用。
 - AI 分析结果有证据引用；采纳后目录版本更新且签名通过。
 - 清理操作只删除目标数据，不破坏 `current`。
@@ -400,7 +400,7 @@ location ^~ /admin/ {
 - **单实例假设**：登录限流和会话签名在单 API 实例下成立；多实例需要共享存储，v1 不支持。
 - **AI 成本与不确定性**：分析是显式操作，不自动批量跑；结果必须人工确认。
 - **网页提示注入**：保留 grounded 校验和隔离抓取；不执行网页指令。
-- **后台暴露**：`/admin/` 公网可达，靠密码 + 会话 + 限流；可选 IP 白名单。
+- **后台暴露**：`/management/` 公网可达，靠密码 + 会话 + 限流；可选 IP 白名单。
 - **SPA 路由**：FastAPI 需要回退 `index.html`，避免刷新 404。
 
 ## 14. 留给实现者的决定
@@ -409,11 +409,11 @@ location ^~ /admin/ {
 - 是否在 v1 增加“删除应用”和“修改密码”页面。
 - 分析结果中候选官网的展示方式（列表/卡片）。
 - 维护项的默认保留天数与二次确认文案。
-- 是否把 `ADMIN_TOKEN` 管理接口逐步迁移到 `/admin/api`（v1 保留两套）。
+- 是否把 `ADMIN_TOKEN` 管理接口逐步迁移到 `/management/api`（v1 保留两套）。
 
 ## 15. 验收清单
 
-- [ ] `https://apps.mibcxb.org/admin/` 可登录，未登录访问返回登录页。
+- [ ] `https://apps.mibcxb.org/management/` 可登录，未登录访问返回登录页。
 - [ ] 仪表盘数字与数据库一致。
 - [ ] 应用列表可搜索/筛选/分页，详情可看 release 与证据。
 - [ ] 覆盖编辑有校验与审计。
@@ -448,7 +448,7 @@ location ^~ /admin/ {
 
 新建应用（仅 URL 分析）：
 
-- 新接口 `POST /admin/api/apps`，字段 `key`、`display_name`、`official_site`、可选 `download_page`、`aliases`、`publisher_names`、`product_names`、`exe_names`。
+- 新接口 `POST /management/api/apps`，字段 `key`、`display_name`、`official_site`、可选 `download_page`、`aliases`、`publisher_names`、`product_names`、`exe_names`。
 - `key` 必须唯一且符合现有 slug 规则。
 - `official_hosts = [registrable_domain(official_site)]`。
 - `status=landing`、`tier=normal`、`next_run_at=now`。
@@ -479,7 +479,7 @@ location ^~ /admin/ {
 ### 16.5 管理接口的客户端 IP
 
 - API 继续使用 uvicorn `--proxy-headers --forwarded-allow-ips=127.0.0.1`。
-- 1Panel 的 `/admin/` 反代必须设置 `X-Real-IP` 和 `X-Forwarded-For`（与本设计 §11.3 一致）。
+- 1Panel 的 `/management/` 反代必须设置 `X-Real-IP` 和 `X-Forwarded-For`（与本设计 §11.3 一致）。
 - 登录限流优先用 `request.client.host`（已由 uvicorn 从代理头解析），回退 `X-Real-IP`。
 - 只按 IP 锁定，不锁定唯一管理员账号；避免攻击者用错误密码把管理员永久锁死。
 - 单实例内存计数；多实例改用共享存储（v1 不支持）。
@@ -493,7 +493,7 @@ location ^~ /admin/ {
 
 ### 16.7 CONFIG_SECRET 缺失或解密失败
 
-- `CONFIG_SECRET` 缺失：`/admin` 仍可登录，但密钥字段只读，设置页显示“未配置加密密钥”；保存密钥返回 400，非密钥设置仍可保存。
+- `CONFIG_SECRET` 缺失：`/management` 仍可登录，但密钥字段只读，设置页显示“未配置加密密钥”；保存密钥返回 400，非密钥设置仍可保存。
 - 已有密文但解密失败：该字段返回 `configured=true, decryption_failed=true`，不回显明文；worker 将该字段视为未配置并记录错误，不崩溃；管理员可重新填写。
 - 不因 `CONFIG_SECRET` 问题阻止 API/worker 启动，避免影响公开目录。
 
