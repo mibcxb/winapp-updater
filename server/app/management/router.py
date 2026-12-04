@@ -2,7 +2,7 @@ import hmac
 import time
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -363,8 +363,8 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         _: Annotated[dict, Depends(require_session)],
         status: str | None = None,
         q: str | None = None,
-        page: int = 1,
-        size: int = 50,
+        page: int = Query(1, ge=1),
+        size: int = Query(50, ge=1, le=200),
     ) -> dict:
         stmt = select(AppRow)
         if status:
@@ -457,6 +457,12 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         job_id = enqueue(session, "refresh_app", key)
         if job_id is None:
             raise HTTPException(status_code=409, detail="job already queued")
+        session.add(
+            AuditRow(
+                actor="management", action="app.refresh", key=key, detail={}
+            )
+        )
+        session.commit()
         return {"job_id": job_id}
 
     @router.post("/apps/{key:path}/hash")
@@ -487,6 +493,10 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         job_id = enqueue(session, "hash_release", key)
         if job_id is None:
             raise HTTPException(status_code=409, detail="hash job already queued")
+        session.add(
+            AuditRow(actor="management", action="app.hash", key=key, detail={})
+        )
+        session.commit()
         return {"job_id": job_id}
 
     @router.put("/apps/{key:path}/override")
@@ -542,8 +552,8 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         _: Annotated[None, Depends(require_csrf)],
     ) -> dict:
         if body.action == "refresh":
-            return {"updated": batch_refresh(session, body.keys)}
-        if body.action == "status":
+            updated = batch_refresh(session, body.keys)
+        elif body.action == "status":
             if body.status not in APP_STATUSES:
                 raise HTTPException(
                     status_code=400,
@@ -555,8 +565,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
                     continue
                 update_app_fields(session, key, status=body.status)
                 updated += 1
-            return {"updated": updated}
-        if body.action == "tier":
+        elif body.action == "tier":
             if not body.tier or not body.tier.strip():
                 raise HTTPException(status_code=400, detail="tier is required")
             updated = 0
@@ -565,8 +574,21 @@ def build_management_router(get_session, get_settings) -> APIRouter:
                     continue
                 update_app_fields(session, key, tier=body.tier)
                 updated += 1
-            return {"updated": updated}
-        raise HTTPException(status_code=400, detail="unsupported batch action")
+        else:
+            raise HTTPException(status_code=400, detail="unsupported batch action")
+        session.add(
+            AuditRow(
+                actor="management",
+                action="app.batch",
+                detail={
+                    "action": body.action,
+                    "keys": body.keys,
+                    "updated": updated,
+                },
+            )
+        )
+        session.commit()
+        return {"updated": updated}
 
     router.require_session = require_session
     router.require_csrf = require_csrf

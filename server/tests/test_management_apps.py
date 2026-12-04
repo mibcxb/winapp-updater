@@ -256,6 +256,97 @@ def test_create_app_uses_registrable_host_and_landing_status(managed):
     assert duplicate.status_code == 409
 
 
+@pytest.mark.parametrize(
+    "key",
+    [
+        "../x",
+        "Foo",
+        "a//b",
+        "a\x01b",
+        "/demo",
+        "demo/",
+        "a..b",
+        "demo\\app",
+    ],
+)
+def test_create_app_rejects_invalid_keys(managed, key):
+    client, _ = managed
+    csrf = _login(client)
+
+    response = client.post(
+        APPS_URL,
+        json={
+            "key": key,
+            "display_name": "Demo",
+            "official_site": "https://demo.example.com/",
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 400
+
+
+def test_create_app_accepts_slash_separated_slug_key(managed):
+    client, engine = managed
+    csrf = _login(client)
+
+    response = client.post(
+        APPS_URL,
+        json={
+            "key": "demo/app",
+            "display_name": "Demo App",
+            "official_site": "https://demo.example.com/",
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 200
+    assert response.json()["key"] == "demo/app"
+
+    with Session(engine) as db:
+        assert db.get(AppRow, "demo/app") is not None
+
+
+@pytest.mark.parametrize(
+    "site",
+    [
+        "https://co.uk/",
+        "https://com/",
+        "https://192.168.1.1/",
+        "https://localhost/",
+    ],
+)
+def test_create_app_rejects_non_registrable_official_site(managed, site):
+    client, _ = managed
+    csrf = _login(client)
+
+    response = client.post(
+        APPS_URL,
+        json={
+            "key": "site-test",
+            "display_name": "Site Test",
+            "official_site": site,
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 400
+
+
+def test_create_app_accepts_registrable_official_site(managed):
+    client, _ = managed
+    csrf = _login(client)
+
+    response = client.post(
+        APPS_URL,
+        json={
+            "key": "site-test",
+            "display_name": "Site Test",
+            "official_site": "https://demo.example.com/",
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 200
+    assert response.json()["official_hosts"] == ["example.com"]
+
+
 def test_patch_tier_is_direct_and_status_goes_to_override(managed):
     client, engine = managed
     csrf = _login(client)
@@ -356,6 +447,12 @@ def test_refresh_and_hash_conflict_on_duplicate_enqueue(managed):
     second = client.post(f"{APPS_URL}/alpha/hash", headers={"X-CSRF-Token": csrf})
     assert second.status_code == 409
 
+    with Session(engine) as db:
+        actions = [row.action for row in db.query(AuditRow).all()]
+    # Rejected duplicate enqueues must not be audited.
+    assert actions.count("app.refresh") == 1
+    assert actions.count("app.hash") == 1
+
 
 def test_refresh_and_hash_return_404_for_missing_app(managed):
     client, _ = managed
@@ -389,3 +486,21 @@ def test_batch_refresh_counts_enqueued_jobs(managed):
         headers={"X-CSRF-Token": csrf},
     )
     assert response.json() == {"updated": 0}
+
+    with Session(engine) as db:
+        audits = db.query(AuditRow).filter(AuditRow.action == "app.batch").all()
+    assert len(audits) == 2
+    assert audits[0].detail == {
+        "action": "refresh",
+        "keys": ["alpha", "beta"],
+        "updated": 2,
+    }
+
+
+def test_apps_list_rejects_invalid_pagination(managed):
+    client, _ = managed
+    _login(client)
+
+    assert client.get(APPS_URL, params={"page": 0}).status_code == 422
+    assert client.get(APPS_URL, params={"size": 0}).status_code == 422
+    assert client.get(APPS_URL, params={"size": 201}).status_code == 422

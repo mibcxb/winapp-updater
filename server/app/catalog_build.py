@@ -43,6 +43,12 @@ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _EXTRACTOR = tldextract.TLDExtract(suffix_list_urls=(), include_psl_private_domains=True)
 
 
+def is_registrable_host(host: str) -> bool:
+    host = host.lower().strip(".")
+    ext = _EXTRACTOR(host)
+    return bool(ext.domain and ext.suffix and ext.top_domain_under_public_suffix)
+
+
 def registrable_domain(host: str) -> str:
     host = host.lower().strip(".")
     try:

@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import ipaddress
+import re
 from urllib.parse import urlsplit
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.catalog_build import registrable_domain
+from app.catalog_build import is_registrable_host, registrable_domain
 from app.jobs import enqueue
 from app.models import AppRow, AuditRow, OverrideRow, utcnow
 
 APP_STATUSES = ("active", "landing", "stale", "unresolved")
+_KEY_SEGMENT_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 
 
 class AppExistsError(Exception):
@@ -23,13 +26,26 @@ class AppValidationError(ValueError):
 def _registrable_host(value: str, field: str) -> str:
     try:
         parts = urlsplit(value)
+        port = parts.port
     except ValueError as exc:
         raise AppValidationError(f"{field} is not a valid URL") from exc
     if parts.scheme != "https" or not parts.hostname:
         raise AppValidationError(f"{field} must be an https URL with a host")
     if parts.username or parts.password:
         raise AppValidationError(f"{field} must not contain credentials")
+    if port not in (None, 443):
+        raise AppValidationError(f"{field} port must be 443")
     host = parts.hostname.lower().rstrip(".")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        raise AppValidationError(f"{field} must not use an IP literal")
+    if "." not in host:
+        raise AppValidationError(f"{field} must use a registrable domain")
+    if not is_registrable_host(host):
+        raise AppValidationError(f"{field} must use a registrable domain")
     domain = registrable_domain(host)
     if not domain:
         raise AppValidationError(f"{field} must use a registrable domain")
@@ -37,11 +53,23 @@ def _registrable_host(value: str, field: str) -> str:
 
 
 def _validate_key(key: str) -> str:
-    key = key.strip()
-    if not key or len(key) > 200:
+    if not isinstance(key, str) or not key:
         raise AppValidationError("key is required")
-    if any(ch.isspace() for ch in key):
-        raise AppValidationError("key must not contain whitespace")
+    if len(key) > 200:
+        raise AppValidationError("key must be at most 200 characters")
+    if key != key.strip():
+        raise AppValidationError("key must not have leading or trailing whitespace")
+    if ".." in key or "\\" in key:
+        raise AppValidationError("key must not contain '..' or '\\'")
+    if key.startswith("/") or key.endswith("/"):
+        raise AppValidationError("key must not start or end with '/'")
+    segments = key.split("/")
+    if any(not segment for segment in segments):
+        raise AppValidationError("key must not contain empty segments")
+    if any(_KEY_SEGMENT_RE.match(segment) is None for segment in segments):
+        raise AppValidationError(
+            "key segments must match ^[a-z0-9][a-z0-9._-]*$ separated by '/'"
+        )
     return key
 
 
