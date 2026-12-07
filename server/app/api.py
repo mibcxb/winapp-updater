@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.catalog_build import registrable_domain
 from app.jobs import enqueue
+from app.keyword_report import KeywordReportLimiter, client_ip, record_keyword
 from app.models import (
     AppRow,
     AuditRow,
@@ -58,6 +59,10 @@ class SiteRequestBody(BaseModel):
     product_name: str | None = None
     exe_name: str | None = None
     version: str | None = None
+
+
+class KeywordReportBody(BaseModel):
+    query: str
 
 
 class SiteRequestNote(BaseModel):
@@ -230,6 +235,7 @@ def _validate_override_patch(app: AppRow, patch: dict) -> None:
 def build_router(get_session, get_settings) -> APIRouter:
     router = APIRouter(prefix="/api")
     runtime_cache = RuntimeSettingsCache(ttl_s=5)
+    keyword_limiter = KeywordReportLimiter()
 
     def auth(x_admin_token: str = Header(default="")) -> None:
         expected = get_settings().admin_token
@@ -245,6 +251,29 @@ def build_router(get_session, get_settings) -> APIRouter:
             yield session
         finally:
             gen.close()
+
+    @router.post("/search-keywords")
+    def report_search_keyword(
+        body: KeywordReportBody,
+        request: Request,
+        session: Session = Depends(session_dep),
+    ):
+        query = body.query.strip()
+        if not query or len(query) > 100:
+            raise HTTPException(400, "query must be 1..100 characters")
+        cfg = runtime_cache.get(session, get_settings())
+        if cfg.keyword_report_daily_limit <= 0:
+            raise HTTPException(503, "keyword reporting is disabled")
+        ip = client_ip(request)
+        if not keyword_limiter.allow(
+            ip,
+            max_per_hour=cfg.keyword_report_rate_limit,
+            max_per_day=cfg.keyword_report_daily_limit,
+        ):
+            raise HTTPException(429, "too many keyword reports")
+        keyword_limiter.record(ip)
+        record_keyword(session, query)
+        return {"ok": True}
 
     @router.post("/site-requests", status_code=202)
     def submit_site_request(
