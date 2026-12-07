@@ -54,6 +54,21 @@ export interface UnidentifiedItem {
   reason: string;
 }
 
+export interface CatalogEntry {
+  key: string;
+  display_name: string;
+  aliases: string[];
+  official_site: string;
+  download_page: string;
+  latest: { version: string | null };
+  status: string;
+  match: {
+    publisher_names: string[];
+    product_names: string[];
+    exe_names: string[];
+  };
+}
+
 export interface UpdateReport {
   updatable: UpdatableItem[];
   up_to_date: UpdatableItem[];

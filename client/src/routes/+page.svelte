@@ -3,11 +3,17 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { pinyin } from "pinyin-pro";
-  import type { Settings, UnidentifiedItem, UpdateReport, UpdatableItem } from "$lib/types";
+  import type {
+    CatalogEntry,
+    Settings,
+    UnidentifiedItem,
+    UpdateReport,
+    UpdatableItem,
+  } from "$lib/types";
 
   type Progress = { received: number; total: number | null };
   type SpeedSample = { time: number; received: number };
-  type View = "main" | "settings" | "about";
+  type View = "main" | "browse" | "settings" | "about";
 
   let report: UpdateReport | null = null;
   let busy = false;
@@ -48,6 +54,13 @@
     apps?: number;
     key_id?: string;
   } | null = null;
+
+  let browseEntries: CatalogEntry[] = [];
+  let browseResults: CatalogEntry[] = [];
+  let browseQuery = "";
+  let browseLoading = false;
+  let browseError = "";
+  let browseSearched = false;
 
   const itemCollator = new Intl.Collator("en", {
     numeric: true,
@@ -351,6 +364,48 @@
     view = "settings";
   }
 
+  async function openBrowse() {
+    view = "browse";
+    browseError = "";
+    browseSearched = false;
+    browseLoading = true;
+    try {
+      browseEntries = await invoke<CatalogEntry[]>("load_catalog");
+      browseResults = browseEntries;
+    } catch (e) {
+      browseError = errorText(e);
+      browseResults = browseEntries;
+    } finally {
+      browseLoading = false;
+    }
+  }
+
+  function matchCatalog(entry: CatalogEntry, query: string): boolean {
+    const needle = query.toLowerCase();
+    const haystack = [
+      entry.display_name,
+      entry.key,
+      ...(entry.aliases || []),
+      ...(entry.match?.publisher_names || []),
+      ...(entry.match?.product_names || []),
+      ...(entry.match?.exe_names || []),
+    ]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(needle);
+  }
+
+  function runBrowseSearch() {
+    browseSearched = true;
+    const query = browseQuery.trim();
+    browseResults = query
+      ? browseEntries.filter((entry) => matchCatalog(entry, query))
+      : browseEntries;
+    if (query && settings?.submit_search_keywords) {
+      invoke("record_search_keyword", { query }).catch(() => undefined);
+    }
+  }
+
   function backToMain() {
     draftSettings = null;
     view = "main";
@@ -569,6 +624,7 @@
           {#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
           {busy ? "检查中…" : "检查更新"}
         </button>
+        <button class="btn btn-ghost" onclick={() => void openBrowse()}>浏览</button>
         <button
           class="icon-btn"
           aria-label="设置"
@@ -1028,6 +1084,70 @@
     </footer>
   {/if}
 
+  {:else if view === "browse"}
+    <section class="page-card">
+      <header class="page-head">
+        <h2>浏览与搜索</h2>
+        <p>先搜索服务端已收录的目录；未收录时可在设置中开启关键字上报，帮助后续收录。</p>
+      </header>
+      <div class="browse-search">
+        <input
+          bind:value={browseQuery}
+          placeholder="搜索应用名、key、别名或厂商"
+          onkeydown={(event) => {
+            if (event.key === "Enter") runBrowseSearch();
+          }}
+        />
+        <button class="btn btn-primary" onclick={runBrowseSearch}>搜索</button>
+      </div>
+
+      {#if browseLoading}
+        <div class="loading-card">
+          <span class="spinner large" aria-hidden="true"></span>
+          <h2>正在加载目录…</h2>
+        </div>
+      {:else if browseError}
+        <div class="banner banner-warn" role="status">
+          <span>目录加载失败：{browseError}</span>
+        </div>
+      {:else if browseSearched && browseResults.length === 0}
+        <div class="browse-empty">
+          <strong>未收录。</strong>
+          {#if !settings?.submit_search_keywords}
+            <p>可在设置中打开「提交搜索关键字」，帮助服务端收录新应用。</p>
+            <button class="link-btn" onclick={openSettings}>去设置</button>
+          {/if}
+        </div>
+      {:else if browseResults.length === 0}
+        <div class="browse-empty">目录中暂无可显示的应用。</div>
+      {:else}
+        <ul class="browse-list">
+          {#each browseResults as entry (entry.key)}
+            <li class="browse-item">
+              <div class="browse-title">
+                <strong>{entry.display_name}</strong>
+                <span class="browse-key">{entry.key}</span>
+              </div>
+              <div class="browse-meta">
+                版本 {entry.latest?.version ?? "—"} · {entry.status}
+              </div>
+              <div class="browse-links">
+                {#if entry.official_site}
+                  <button class="link-btn" onclick={() => openSite(entry.official_site)}>
+                    官网
+                  </button>
+                {/if}
+                {#if entry.download_page}
+                  <button class="link-btn" onclick={() => openSite(entry.download_page)}>
+                    下载页
+                  </button>
+                {/if}
+              </div>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
   {:else if view === "settings"}
     {#if draftSettings}
       <section class="page-card">
@@ -2332,5 +2452,54 @@
     .chevron {
       transition: none;
     }
+  }
+  .browse-search {
+    display: flex;
+    gap: 10px;
+    margin: 12px 0 18px;
+  }
+  .browse-search input {
+    flex: 1;
+    border: 1px solid var(--border, #cbd5e1);
+    border-radius: 8px;
+    padding: 9px 12px;
+    font: inherit;
+  }
+  .browse-empty {
+    padding: 28px;
+    text-align: center;
+    color: var(--muted, #64748b);
+  }
+  .browse-empty p {
+    margin: 8px 0;
+  }
+  .browse-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: 10px;
+  }
+  .browse-item {
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 10px;
+    padding: 12px 14px;
+    display: grid;
+    gap: 6px;
+  }
+  .browse-title {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    flex-wrap: wrap;
+  }
+  .browse-key,
+  .browse-meta {
+    color: var(--muted, #64748b);
+    font-size: 12px;
+  }
+  .browse-links {
+    display: flex;
+    gap: 14px;
   }
 </style>
