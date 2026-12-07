@@ -12,10 +12,10 @@ from app.db import init_db
 from app.keyword_research import run_keyword_research, schedule_keyword_research
 from app.llm import FakeLlm
 from app.models import (
+    JobRow,
     KeywordResearchRow,
     KeywordResearchRunRow,
     KeywordSearchRow,
-    JobRow,
     utcnow,
 )
 from app.pipeline import Deps

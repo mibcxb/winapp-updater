@@ -1232,7 +1232,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         except HTTPException:
             session.rollback()
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             session.rollback()
             raise HTTPException(400, f"approval failed: {exc}") from exc
         row.status = "approved"

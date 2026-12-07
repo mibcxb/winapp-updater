@@ -38,13 +38,11 @@ def _https(url: object) -> bool:
 def _configured(settings) -> bool:
     if not settings.llm_base_url or not settings.llm_model:
         return False
-    if settings.search_provider == "bing" and not settings.search_api_key:
-        return False
-    return True
+    return not (settings.search_provider == "bing" and not settings.search_api_key)
 
 
 def _plan_keywords(
-    deps: "Deps", keywords: list[KeywordSearchRow], settings
+    deps: Deps, keywords: list[KeywordSearchRow], settings
 ) -> list[dict[str, Any]]:
     system = (
         "你是软件关键字分析器。判断这些用户搜索词是否值得搜索对应软件；"
@@ -121,7 +119,7 @@ def _plan_keywords(
     return planned
 
 
-def _search(deps: "Deps", queries: list[str]) -> list[Any]:
+def _search(deps: Deps, queries: list[str]) -> list[Any]:
     hits = []
     seen: set[str] = set()
     for query in queries:
@@ -139,7 +137,7 @@ def _search(deps: "Deps", queries: list[str]) -> list[Any]:
 
 
 def _pick_candidates(
-    deps: "Deps", keyword: str, hits: list[Any]
+    deps: Deps, keyword: str, hits: list[Any]
 ) -> tuple[list[dict[str, Any]], str]:
     system = (
         "你是软件官网核对器。只能从给定的搜索结果 URL 中选择官网/下载页；"
@@ -204,7 +202,7 @@ def _pick_candidates(
     return candidates, "candidate found"
 
 
-def run_keyword_research(session: Session, deps: "Deps") -> None:
+def run_keyword_research(session: Session, deps: Deps) -> None:
     settings = load_effective_settings(session)
     today = date.today().isoformat()
     run = session.scalar(
