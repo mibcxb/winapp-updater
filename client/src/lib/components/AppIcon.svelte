@@ -43,20 +43,49 @@
   let { name, path = null, site = null, size = 40, muted = false }: Props = $props();
 
   let icon = $state<string | null>(null);
+  let host = $state<HTMLSpanElement | null>(null);
 
   $effect(() => {
+    const target = host;
+    if (!target) return;
     const key = `${path ?? ""}|${site ?? ""}|${name}`;
     let active = true;
-    void loadIcon(key, name, path, site).then((value) => {
-      if (active) icon = value;
-    });
+    let started = false;
+
+    const start = () => {
+      if (started) return;
+      started = true;
+      void loadIcon(key, name, path, site).then((value) => {
+        if (active) icon = value;
+      });
+    };
+
+    if (typeof IntersectionObserver === "undefined") {
+      start();
+      return () => {
+        active = false;
+      };
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          start();
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "160px" },
+    );
+    observer.observe(target);
     return () => {
       active = false;
+      observer.disconnect();
     };
   });
 </script>
 
 <span
+  bind:this={host}
   class="app-icon"
   class:loaded={icon !== null}
   class:muted

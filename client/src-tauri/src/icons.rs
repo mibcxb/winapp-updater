@@ -307,7 +307,7 @@ pub fn extract_exe_png(exe: &Path) -> Option<Vec<u8>> {
             let stride = if bit_count == 32 {
                 width as usize * 4
             } else {
-                ((width as usize + 31) / 32) * 4
+                (width as usize).div_ceil(32) * 4
             };
             let mut buffer = vec![0u8; stride * height as usize];
             let copied = GetDIBits(
@@ -388,7 +388,7 @@ pub fn extract_exe_png(exe: &Path) -> Option<Vec<u8>> {
     let width = bitmap.bmWidth as usize;
     let height = bitmap.bmHeight as usize;
     let has_alpha = color.chunks_exact(4).any(|pixel| pixel[3] != 0);
-    let mask_stride = ((width + 31) / 32) * 4;
+    let mask_stride = width.div_ceil(32) * 4;
     let mut rgba = Vec::with_capacity(width * height * 4);
     for y in 0..height {
         for x in 0..width {
