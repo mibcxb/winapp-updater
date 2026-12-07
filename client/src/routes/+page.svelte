@@ -601,8 +601,9 @@
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-          <path d="M12 3l7 3.5v5.2c0 4.3-3 7.7-7 9.3-4-1.6-7-5-7-9.3V6.5L12 3z" />
-          <path d="M9 12l2 2 4-4" />
+          <path d="M12 3l7 3.5v5.2c0 4.3-3 7.7-7 9.3-4-1.6-7-5-7-9.3V6.5L12 3z" fill="currentColor" />
+          <path d="m8.2 11.4 3.8-3.8 3.8 3.8" stroke="#047857" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="m8.2 15.2 3.8-3.8 3.8 3.8" stroke="#047857" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
       </div>
       <div>
@@ -738,8 +739,9 @@
         <span class="orbit orbit-three"></span>
         <span class="hero-shield">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-            <path d="M12 3l7 3.5v5.2c0 4.3-3 7.7-7 9.3-4-1.6-7-5-7-9.3V6.5L12 3z" />
-            <path d="M9 12l2 2 4-4" />
+            <path d="M12 3l7 3.5v5.2c0 4.3-3 7.7-7 9.3-4-1.6-7-5-7-9.3V6.5L12 3z" fill="currentColor" />
+            <path d="m8.2 11.4 3.8-3.8 3.8 3.8" stroke="#047857" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="m8.2 15.2 3.8-3.8 3.8 3.8" stroke="#047857" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </span>
         <span class="float-chip chip-hash">SHA-256</span>
@@ -1380,8 +1382,9 @@
       <div class="about-hero">
         <div class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path d="M12 3l7 3.5v5.2c0 4.3-3 7.7-7 9.3-4-1.6-7-5-7-9.3V6.5L12 3z" />
-            <path d="M9 12l2 2 4-4" />
+            <path d="M12 3l7 3.5v5.2c0 4.3-3 7.7-7 9.3-4-1.6-7-5-7-9.3V6.5L12 3z" fill="currentColor" />
+            <path d="m8.2 11.4 3.8-3.8 3.8 3.8" stroke="#047857" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="m8.2 15.2 3.8-3.8 3.8 3.8" stroke="#047857" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </div>
         <div>
@@ -1634,10 +1637,10 @@
     height: 46px;
     flex: 0 0 auto;
     border-radius: 14px;
-    background: linear-gradient(140deg, #3b82f6, #4f46e5 60%, #7c3aed);
+    background: linear-gradient(140deg, #34d399, #10b981 60%, #047857);
     color: #fff;
     box-shadow:
-      0 10px 22px -10px rgba(59, 130, 246, 0.75),
+      0 10px 22px -10px rgba(16, 185, 129, 0.65),
       inset 0 1px 0 rgba(255, 255, 255, 0.35);
   }
 
@@ -2025,9 +2028,9 @@
     width: 76px;
     height: 76px;
     border-radius: 22px;
-    background: linear-gradient(140deg, #3b82f6, #4f46e5 60%, #7c3aed);
+    background: linear-gradient(140deg, #34d399, #10b981 60%, #047857);
     box-shadow:
-      0 22px 44px -20px rgba(59, 130, 246, 0.8),
+      0 22px 44px -20px rgba(16, 185, 129, 0.7),
       inset 0 1px 0 rgba(255, 255, 255, 0.35);
     color: #fff;
   }

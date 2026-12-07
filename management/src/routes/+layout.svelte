@@ -183,8 +183,9 @@
       <div class="mobile-brand">
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path d="M12 3l7 3.5v5.2c0 4.3-3 7.7-7 9.3-4-1.6-7-5-7-9.3V6.5L12 3z" />
-            <path d="M9 12l2 2 4-4" />
+            <path d="M12 3l7 3.5v5.2c0 4.3-3 7.7-7 9.3-4-1.6-7-5-7-9.3V6.5L12 3z" fill="currentColor" />
+            <path d="m8.2 11.4 3.8-3.8 3.8 3.8" stroke="#047857" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="m8.2 15.2 3.8-3.8 3.8 3.8" stroke="#047857" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </span>
         <span class="mobile-title">管理台</span>
@@ -222,8 +223,9 @@
       <a class="brand" href={`${base}/`}>
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path d="M12 3l7 3.5v5.2c0 4.3-3 7.7-7 9.3-4-1.6-7-5-7-9.3V6.5L12 3z" />
-            <path d="M9 12l2 2 4-4" />
+            <path d="M12 3l7 3.5v5.2c0 4.3-3 7.7-7 9.3-4-1.6-7-5-7-9.3V6.5L12 3z" fill="currentColor" />
+            <path d="m8.2 11.4 3.8-3.8 3.8 3.8" stroke="#047857" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="m8.2 15.2 3.8-3.8 3.8 3.8" stroke="#047857" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </span>
         <span class="brand-copy">
@@ -339,9 +341,9 @@
     height: 38px;
     flex: 0 0 auto;
     border-radius: 12px;
-    background: linear-gradient(140deg, #3b82f6, #4f46e5 58%, #7c3aed);
+    background: linear-gradient(140deg, #34d399, #10b981 58%, #047857);
     box-shadow:
-      0 8px 20px -8px rgba(59, 130, 246, 0.75),
+      0 8px 20px -8px rgba(16, 185, 129, 0.65),
       inset 0 1px 0 rgba(255, 255, 255, 0.35);
     color: #fff;
   }
