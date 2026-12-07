@@ -17,10 +17,12 @@
     approved: "已批准",
     rejected: "已拒绝",
     failed: "失败",
+    pending_review: "待审核",
   };
 </script>
 
-<span class="badge {status}">
+<span class="badge" data-status={status}>
+  <span class="badge-dot" aria-hidden="true"></span>
   {labels[status] ?? status}
 </span>
 
@@ -28,69 +30,75 @@
   .badge {
     display: inline-flex;
     align-items: center;
-    padding: 2px 9px;
+    gap: 5px;
+    padding: 2px 9px 2px 7px;
     border: 1px solid var(--border);
     border-radius: 999px;
-    background: #f3f4f6;
+    background: var(--surface-2);
     color: var(--muted);
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 600;
-    line-height: 1.6;
+    line-height: 1.65;
     white-space: nowrap;
   }
 
-  .badge.active,
-  .badge.adopted,
-  .badge.done,
-  .badge.approved {
+  .badge-dot {
+    width: 5px;
+    height: 5px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.75;
+  }
+
+  .badge[data-status="active"],
+  .badge[data-status="adopted"],
+  .badge[data-status="done"],
+  .badge[data-status="approved"] {
     border-color: #b7e1c8;
-    background: #eaf7ef;
+    background: var(--success-soft);
     color: var(--success);
   }
 
-  .badge.landing {
+  .badge[data-status="landing"] {
     border-color: #f0d9a8;
-    background: #fdf6e6;
+    background: var(--warning-soft);
     color: var(--warning);
   }
 
-  .badge.stale {
+  .badge[data-status="stale"],
+  .badge[data-status="rejected"],
+  .badge[data-status="failed"] {
     border-color: #f0c4c0;
-    background: #fdf1f0;
+    background: var(--danger-soft);
     color: var(--danger);
   }
 
-  .badge.unresolved {
-    border-color: #d9dde3;
-    background: #f3f4f6;
+  .badge[data-status="unresolved"] {
+    border-color: var(--border);
+    background: var(--surface-2);
     color: var(--muted);
   }
 
-  .badge.queued,
-  .badge.running,
-  .badge.pending,
-  .badge.parsing {
+  .badge[data-status="queued"],
+  .badge[data-status="running"],
+  .badge[data-status="pending"],
+  .badge[data-status="pending_review"],
+  .badge[data-status="parsing"] {
     border-color: #c3d5fb;
     background: var(--accent-soft);
     color: var(--accent);
   }
 
-  .badge.parsed {
+  .badge[data-status="parsed"] {
     border-color: #d6c9f5;
     background: #f2edfd;
     color: #6d3fc4;
   }
 
-  .badge.saved {
+  .badge[data-status="saved"] {
     border-color: #b9e2e2;
     background: #e8f8f8;
     color: #116b6b;
-  }
-
-  .badge.rejected,
-  .badge.failed {
-    border-color: #f0c4c0;
-    background: #fdf1f0;
-    color: var(--danger);
   }
 </style>

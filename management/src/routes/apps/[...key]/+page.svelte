@@ -268,7 +268,7 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: 16px;
-    margin-bottom: 20px;
+    margin-bottom: 24px;
   }
 
   .back {
@@ -279,7 +279,8 @@
   }
 
   h1 {
-    font-size: 22px;
+    font-size: 24px;
+    letter-spacing: -0.02em;
   }
 
   .title-meta {
@@ -340,7 +341,7 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface);
-    box-shadow: 0 1px 2px rgba(23, 32, 43, 0.04);
+    box-shadow: var(--shadow-sm);
   }
 
   .card.wide {

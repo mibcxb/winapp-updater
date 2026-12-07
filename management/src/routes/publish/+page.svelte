@@ -183,11 +183,12 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: 16px;
-    margin-bottom: 20px;
+    margin-bottom: 24px;
   }
 
   h1 {
-    font-size: 22px;
+    font-size: 24px;
+    letter-spacing: -0.02em;
   }
 
   .subtitle {
@@ -196,11 +197,17 @@
   }
 
   .refresh {
-    padding: 8px 16px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 15px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 10px;
     background: var(--surface);
-    color: var(--text);
+    color: var(--text-soft);
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: var(--shadow-xs);
   }
 
   .refresh:hover:not(:disabled) {
@@ -226,7 +233,7 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface);
-    box-shadow: 0 1px 2px rgba(23, 32, 43, 0.04);
+    box-shadow: var(--shadow-sm);
   }
 
   .grid .card {
