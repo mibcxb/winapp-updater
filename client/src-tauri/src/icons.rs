@@ -498,6 +498,15 @@ mod tests {
         assert!(site_icon_urls("not a url").is_none());
     }
 
+    #[tokio::test]
+    #[ignore = "network integration check"]
+    async fn fetches_real_favicon() {
+        let png = fetch_site_png("https://www.7-zip.org/", "")
+            .await
+            .expect("7-zip favicon");
+        assert_eq!(&png[..8], &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]);
+    }
+
     #[test]
     fn normalizes_small_png_to_square_png() {
         let source = RgbaImage::from_pixel(2, 1, image::Rgba([255, 0, 0, 255]));

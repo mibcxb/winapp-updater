@@ -93,7 +93,7 @@
   aria-hidden="true"
 >
   {#if icon}
-    <img src={icon} alt="" draggable="false" />
+    <img src={icon} alt="" draggable="false" onerror={() => (icon = null)} />
   {:else}
     {initial(name)}
   {/if}
