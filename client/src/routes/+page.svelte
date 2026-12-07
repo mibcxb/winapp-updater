@@ -942,12 +942,14 @@
                     </button>
                   {/if}
                 {/if}
-                {#if item.can_uninstall && !uninstalling[item.local_id]}
+                {#if !uninstalling[item.local_id]}
                   <button
                     class="btn btn-ghost danger-text"
-                    disabled={!!downloadStates[item.key] ||
+                    disabled={!item.can_uninstall ||
+                      !!downloadStates[item.key] ||
                       !!progress[item.key] ||
                       !!installing[item.key]}
+                    title={item.can_uninstall ? undefined : "没有可用的卸载信息"}
                     onclick={() =>
                       askUninstall(
                         item.local_id,
@@ -995,21 +997,21 @@
               {:else}
                 <span class="compact-actions">
                   <button class="link-btn" onclick={() => openSite(item.official_site)}>官网</button>
-                  {#if item.can_uninstall}
-                    <button
-                      class="link-btn danger-text"
-                      onclick={() =>
-                        askUninstall(
-                          item.local_id,
-                          item.display_name,
-                          null,
-                          item.install_path,
-                          item.portable,
-                        )}
-                    >
-                      卸载
-                    </button>
-                  {/if}
+                  <button
+                    class="link-btn danger-text"
+                    disabled={!item.can_uninstall}
+                    title={item.can_uninstall ? undefined : "没有可用的卸载信息"}
+                    onclick={() =>
+                      askUninstall(
+                        item.local_id,
+                        item.display_name,
+                        null,
+                        item.install_path,
+                        item.portable,
+                      )}
+                  >
+                    卸载
+                  </button>
                 </span>
               {/if}
             </div>
@@ -1066,21 +1068,21 @@
                   <button class="btn btn-ghost" onclick={() => openSubmit(item)}>
                     提交官网
                   </button>
-                  {#if canUninstallLocal(item.local)}
-                    <button
-                      class="btn btn-ghost danger-text"
-                      onclick={() =>
-                        askUninstall(
-                          item.local.local_id,
-                          item.local.name,
-                          item.local.publisher,
-                          item.local.install_path,
-                          item.local.source === "shortcut",
-                        )}
-                    >
-                      卸载
-                    </button>
-                  {/if}
+                  <button
+                    class="btn btn-ghost danger-text"
+                    disabled={!canUninstallLocal(item.local)}
+                    title={canUninstallLocal(item.local) ? undefined : "没有可用的卸载信息"}
+                    onclick={() =>
+                      askUninstall(
+                        item.local.local_id,
+                        item.local.name,
+                        item.local.publisher,
+                        item.local.install_path,
+                        item.local.source === "shortcut",
+                      )}
+                  >
+                    卸载
+                  </button>
                 {/if}
               </div>
             </article>
@@ -1118,21 +1120,21 @@
               {:else}
                 <span class="compact-actions">
                   <button class="link-btn" onclick={() => unskipVersion(item.key)}>取消跳过</button>
-                  {#if item.can_uninstall}
-                    <button
-                      class="link-btn danger-text"
-                      onclick={() =>
-                        askUninstall(
-                          item.local_id,
-                          item.display_name,
-                          null,
-                          item.install_path,
-                          item.portable,
-                        )}
-                    >
-                      卸载
-                    </button>
-                  {/if}
+                  <button
+                    class="link-btn danger-text"
+                    disabled={!item.can_uninstall}
+                    title={item.can_uninstall ? undefined : "没有可用的卸载信息"}
+                    onclick={() =>
+                      askUninstall(
+                        item.local_id,
+                        item.display_name,
+                        null,
+                        item.install_path,
+                        item.portable,
+                      )}
+                  >
+                    卸载
+                  </button>
                 </span>
               {/if}
             </div>
@@ -2499,8 +2501,14 @@
     font-size: 12.5px;
   }
 
-  .link-btn:hover {
+  .link-btn:hover:not(:disabled) {
     background: var(--primary-soft);
+  }
+
+  .link-btn:disabled {
+    color: var(--muted);
+    cursor: not-allowed;
+    opacity: 0.55;
   }
 
   .reason {
