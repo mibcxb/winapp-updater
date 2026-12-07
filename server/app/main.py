@@ -60,7 +60,7 @@ def create_app(
         finally:
             session.close()
 
-    app = FastAPI(title="winapp-updater-server", version="0.1.0")
+    app = FastAPI(title="winapp-updater-server", version="1.0.0")
 
     @app.middleware("http")
     async def management_security_headers(request: Request, call_next):
