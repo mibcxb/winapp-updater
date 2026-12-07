@@ -48,7 +48,8 @@
   $effect(() => {
     const target = host;
     if (!target) return;
-    const key = `${path ?? ""}|${site ?? ""}|${name}`;
+    const key = path ? `${path}|${name}` : `site:${site ?? ""}`;
+    icon = null;
     let active = true;
     let started = false;
 

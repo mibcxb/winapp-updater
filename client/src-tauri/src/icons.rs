@@ -1,14 +1,46 @@
+use std::collections::HashMap;
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{Duration, UNIX_EPOCH};
 
+use futures_util::StreamExt;
 use image::{DynamicImage, ImageFormat, RgbaImage};
 use sha2::{Digest, Sha256};
+
+#[cfg(windows)]
+use windows_sys::Win32::Graphics::Gdi::{BITMAPINFOHEADER, RGBQUAD};
+
+#[cfg(windows)]
+#[repr(C)]
+struct BmiBuffer {
+    header: BITMAPINFOHEADER,
+    colors: [RGBQUAD; 256],
+}
+
+#[cfg(windows)]
+impl BmiBuffer {
+    fn zeroed() -> Self {
+        // POD structure; all-zero is the documented initial state.
+        unsafe { std::mem::zeroed() }
+    }
+}
 
 const ICON_SIZE: u32 = 48;
 const REMOTE_ICON_SIZE: u32 = 64;
 const MAX_ICON_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_ICON_DIMENSION: u32 = 4096;
 const SITE_CACHE_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
+
+fn site_lock(host: &str) -> Arc<tokio::sync::Mutex<()>> {
+    static LOCKS: OnceLock<StdMutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
+        OnceLock::new();
+    let locks = LOCKS.get_or_init(|| StdMutex::new(HashMap::new()));
+    let mut map = locks.lock().unwrap();
+    map.entry(host.to_string())
+        .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+        .clone()
+}
 
 fn normalize_name(value: &str) -> String {
     value
@@ -125,7 +157,7 @@ pub fn local_icon(data_dir: &Path, name: Option<&str>, path: &str) -> Option<Vec
     let key = hex::encode(hasher.finalize());
 
     let cache_dir = data_dir.join("icons");
-    std::fs::create_dir_all(&cache_dir).ok()?;
+    let _ = std::fs::create_dir_all(&cache_dir);
     let cache_path = cache_dir.join(format!("local-{key}.png"));
     if let Ok(bytes) = std::fs::read(&cache_path) {
         if !bytes.is_empty() {
@@ -160,7 +192,7 @@ fn normalize_image(image: &DynamicImage, size: u32) -> Option<Vec<u8>> {
         return None;
     }
     let longest = width.max(height) as f64;
-    let scale = (size as f64 / longest).min(4.0);
+    let scale = size as f64 / longest;
     let resized_width = ((width as f64 * scale).round() as u32).max(1);
     let resized_height = ((height as f64 * scale).round() as u32).max(1);
     let resized = image::imageops::resize(
@@ -177,14 +209,22 @@ fn normalize_image(image: &DynamicImage, size: u32) -> Option<Vec<u8>> {
 }
 
 pub fn normalize_png(bytes: &[u8], size: u32) -> Option<Vec<u8>> {
-    let image = image::load_from_memory(bytes).ok()?;
+    let mut reader = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_ICON_DIMENSION);
+    limits.max_image_height = Some(MAX_ICON_DIMENSION);
+    limits.max_alloc = Some(32 * 1024 * 1024);
+    reader.limits(limits);
+    let image = reader.decode().ok()?;
     normalize_image(&image, size)
 }
 
 pub async fn fetch_site_png(site_url: &str, proxy_url: &str) -> Option<Vec<u8>> {
     let urls = site_icon_urls(site_url)?;
     let client = crate::net::build_client(proxy_url, Duration::from_secs(8)).ok()?;
-    for url in urls {
+    'urls: for url in urls {
         let Ok(response) = client.get(url).send().await else {
             continue;
         };
@@ -197,11 +237,16 @@ pub async fn fetch_site_png(site_url: &str, proxy_url: &str) -> Option<Vec<u8>> 
         {
             continue;
         }
-        let Ok(bytes) = response.bytes().await else {
-            continue;
-        };
-        if bytes.len() as u64 > MAX_ICON_BYTES {
-            continue;
+        let mut stream = response.bytes_stream();
+        let mut bytes = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            let Ok(chunk) = chunk else {
+                continue 'urls;
+            };
+            if bytes.len() + chunk.len() > MAX_ICON_BYTES as usize {
+                continue 'urls;
+            }
+            bytes.extend_from_slice(&chunk);
         }
         if let Some(png) = normalize_png(&bytes, REMOTE_ICON_SIZE) {
             return Some(png);
@@ -230,8 +275,13 @@ pub async fn load_icon(
     let key = hex::encode(hasher.finalize());
 
     let cache_dir = data_dir.join("icons");
-    std::fs::create_dir_all(&cache_dir).ok()?;
+    let _ = std::fs::create_dir_all(&cache_dir);
     let cache_path = cache_dir.join(format!("site-{key}.png"));
+
+    // Same-host requests share one in-flight fetch. The lock is released
+    // before the next waiter checks the now-populated cache.
+    let lock = site_lock(&host);
+    let _guard = lock.lock().await;
     if let Ok(meta) = std::fs::metadata(&cache_path) {
         if meta
             .modified()
@@ -260,8 +310,8 @@ pub fn extract_exe_png(exe: &Path) -> Option<Vec<u8>> {
     use std::ptr::null_mut;
 
     use windows_sys::Win32::Graphics::Gdi::{
-        DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO,
-        BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HDC, HGDIOBJ,
+        DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BI_RGB,
+        DIB_RGB_COLORS, HDC, HGDIOBJ,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         DestroyIcon, GetIconInfo, PrivateExtractIconsW, HICON, ICONINFO,
@@ -296,13 +346,13 @@ pub fn extract_exe_png(exe: &Path) -> Option<Vec<u8>> {
         bit_count: u16,
     ) -> Option<Vec<u8>> {
         unsafe {
-            let mut info = BITMAPINFO::default();
-            info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-            info.bmiHeader.biWidth = width;
-            info.bmiHeader.biHeight = -height;
-            info.bmiHeader.biPlanes = 1;
-            info.bmiHeader.biBitCount = bit_count;
-            info.bmiHeader.biCompression = BI_RGB;
+            let mut info = BmiBuffer::zeroed();
+            info.header.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+            info.header.biWidth = width;
+            info.header.biHeight = -height;
+            info.header.biPlanes = 1;
+            info.header.biBitCount = bit_count;
+            info.header.biCompression = BI_RGB;
 
             let stride = if bit_count == 32 {
                 width as usize * 4
@@ -316,10 +366,10 @@ pub fn extract_exe_png(exe: &Path) -> Option<Vec<u8>> {
                 0,
                 height as u32,
                 buffer.as_mut_ptr() as *mut c_void,
-                &mut info,
+                &mut info.header as *mut BITMAPINFOHEADER as *mut BITMAPINFO,
                 DIB_RGB_COLORS,
             );
-            (copied > 0).then_some(buffer)
+            (copied == height).then_some(buffer)
         }
     }
 
@@ -376,18 +426,23 @@ pub fn extract_exe_png(exe: &Path) -> Option<Vec<u8>> {
     if screen.is_null() {
         return None;
     }
-    let color = dib_bits(screen, icon.color, bitmap.bmWidth, bitmap.bmHeight, 32);
-    let mask = if icon.mask.is_null() {
-        None
-    } else {
-        dib_bits(screen, icon.mask, bitmap.bmWidth, bitmap.bmHeight, 1)
+    let color = match dib_bits(screen, icon.color, bitmap.bmWidth, bitmap.bmHeight, 32) {
+        Some(color) => color,
+        None => {
+            unsafe { ReleaseDC(null_mut(), screen) };
+            return None;
+        }
     };
-    unsafe { ReleaseDC(null_mut(), screen) };
-    let color = color?;
-
     let width = bitmap.bmWidth as usize;
     let height = bitmap.bmHeight as usize;
     let has_alpha = color.chunks_exact(4).any(|pixel| pixel[3] != 0);
+    let mask = if !has_alpha && !icon.mask.is_null() {
+        dib_bits(screen, icon.mask, bitmap.bmWidth, bitmap.bmHeight, 1)
+    } else {
+        None
+    };
+    unsafe { ReleaseDC(null_mut(), screen) };
+
     let mask_stride = width.div_ceil(32) * 4;
     let mut rgba = Vec::with_capacity(width * height * 4);
     for y in 0..height {
@@ -453,6 +508,7 @@ mod tests {
     #[test]
     fn chooses_real_app_over_auxiliary_and_prefers_name_match() {
         let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("unins000.exe"), vec![0u8; 8192]).unwrap();
         std::fs::write(dir.path().join("update.exe"), vec![0u8; 4096]).unwrap();
         std::fs::write(dir.path().join("app.exe"), vec![0u8; 100]).unwrap();
         std::fs::write(dir.path().join("helper.exe"), vec![0u8; 8192]).unwrap();
@@ -505,6 +561,36 @@ mod tests {
             .await
             .expect("7-zip favicon");
         assert_eq!(&png[..8], &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]);
+    }
+
+    #[test]
+    fn rejects_html_and_oversized_images() {
+        assert!(normalize_png(b"<html>not an image</html>", 64).is_none());
+        let source = RgbaImage::from_pixel(5000, 1, image::Rgba([255, 0, 0, 255]));
+        let mut input = Vec::new();
+        DynamicImage::ImageRgba8(source)
+            .write_to(
+                &mut std::io::Cursor::new(&mut input),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        assert!(normalize_png(&input, 64).is_none());
+    }
+
+    #[test]
+    fn site_locks_are_shared_per_host() {
+        assert!(std::sync::Arc::ptr_eq(&site_lock("a"), &site_lock("a")));
+        assert!(!std::sync::Arc::ptr_eq(&site_lock("a"), &site_lock("b")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn bmi_buffer_has_room_for_color_table() {
+        assert!(
+            std::mem::size_of::<BmiBuffer>()
+                >= std::mem::size_of::<BITMAPINFOHEADER>()
+                    + 2 * std::mem::size_of::<RGBQUAD>()
+        );
     }
 
     #[test]
