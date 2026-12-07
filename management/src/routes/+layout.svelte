@@ -13,6 +13,7 @@
     { label: "仪表盘", href: `${base}/` },
     { label: "收录", href: `${base}/apps` },
     { label: "AI 分析", href: `${base}/analyses` },
+    { label: "关键词研究", href: `${base}/keyword-research` },
     { label: "用户提交", href: `${base}/site-requests` },
     { label: "任务", href: `${base}/jobs` },
     { label: "发布", href: `${base}/publish` },

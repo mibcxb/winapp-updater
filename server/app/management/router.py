@@ -1,6 +1,7 @@
 import base64
 import binascii
 import hmac
+import secrets
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -48,6 +49,7 @@ from app.models import (
     AuditRow,
     EvidenceRow,
     JobRow,
+    KeywordResearchRow,
     OverrideRow,
     PublishRunRow,
     ReleaseRow,
@@ -1152,6 +1154,157 @@ def build_management_router(get_session, get_settings) -> APIRouter:
             ]
         }
 
+    @router.get("/keyword-research")
+    def list_keyword_research(
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[dict, Depends(require_session)],
+        status: str | None = "pending_review",
+        limit: int = Query(100, ge=1, le=200),
+    ) -> dict:
+        stmt = select(KeywordResearchRow)
+        if status:
+            stmt = stmt.where(KeywordResearchRow.status == status)
+        rows = session.scalars(
+            stmt.order_by(
+                KeywordResearchRow.created_at.desc(), KeywordResearchRow.id.desc()
+            ).limit(limit)
+        ).all()
+        return {"items": [_keyword_research_item(row) for row in rows]}
+
+    @router.get("/keyword-research/{research_id}")
+    def get_keyword_research(
+        research_id: int,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[dict, Depends(require_session)],
+    ) -> dict:
+        row = session.get(KeywordResearchRow, research_id)
+        if row is None:
+            raise HTTPException(404, "not found")
+        return _keyword_research_item(row)
+
+    @router.post("/keyword-research/{research_id}/approve")
+    def approve_keyword_research(
+        research_id: int,
+        body: KeywordResearchApprove,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[str, Depends(require_csrf)],
+    ) -> dict:
+        row = session.get(KeywordResearchRow, research_id)
+        if row is None:
+            raise HTTPException(404, "not found")
+        if row.status != "pending_review":
+            raise HTTPException(409, "keyword research is not pending review")
+        candidates = row.candidates or []
+        if not isinstance(candidates, list) or not (0 <= body.candidate_index < len(candidates)):
+            raise HTTPException(400, "invalid candidate index")
+        candidate = candidates[body.candidate_index]
+        if not isinstance(candidate, dict):
+            raise HTTPException(400, "invalid candidate")
+        official = candidate.get("official_site")
+        if not isinstance(official, str) or not official.startswith("https://"):
+            raise HTTPException(400, "candidate official site must be https")
+        display_name = str(candidate.get("name") or row.keyword).strip()[:300]
+        request_id = secrets.token_hex(16)
+        session.add(
+            SiteRequestRow(
+                id=request_id,
+                display_name=display_name,
+                publisher=None,
+                product_name=display_name,
+                exe_name=None,
+                version=None,
+                url=official,
+                status="parsed",
+                submitter_hash="keyword-research",
+                result={
+                    "source_url": official,
+                    "download_url": candidate.get("download_page"),
+                    "confidence": candidate.get("confidence"),
+                    "evidence_quote": candidate.get("reason"),
+                },
+            )
+        )
+        session.commit()
+        try:
+            approved = approve_request(
+                session, request_id, body.note or "keyword research", actor="management"
+            )
+        except HTTPException:
+            session.rollback()
+            raise
+        except Exception as exc:  # noqa: BLE001
+            session.rollback()
+            raise HTTPException(400, f"approval failed: {exc}") from exc
+        row.status = "approved"
+        row.note = body.note
+        row.updated_at = utcnow()
+        session.add(
+            AuditRow(
+                actor="management",
+                action="keyword_research.approve",
+                key=str(row.id),
+                detail={
+                    "request_id": request_id,
+                    "app_key": approved.get("key"),
+                    "candidate_index": body.candidate_index,
+                },
+            )
+        )
+        session.commit()
+        return {"ok": True, "key": approved.get("key"), "request_id": request_id}
+
+    @router.post("/keyword-research/{research_id}/reject")
+    def reject_keyword_research(
+        research_id: int,
+        body: KeywordResearchReject,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[str, Depends(require_csrf)],
+    ) -> dict:
+        row = session.get(KeywordResearchRow, research_id)
+        if row is None:
+            raise HTTPException(404, "not found")
+        if row.status != "pending_review":
+            raise HTTPException(409, "keyword research is not pending review")
+        row.status = "rejected"
+        row.note = body.note
+        row.updated_at = utcnow()
+        session.add(
+            AuditRow(
+                actor="management",
+                action="keyword_research.reject",
+                key=str(row.id),
+                detail={"note": body.note},
+            )
+        )
+        session.commit()
+        return {"ok": True}
+
     router.require_session = require_session
     router.require_csrf = require_csrf
     return router
+
+
+class KeywordResearchApprove(BaseModel):
+    candidate_index: int = 0
+    note: str = ""
+
+
+class KeywordResearchReject(BaseModel):
+    note: str = ""
+
+
+def _keyword_research_item(row: KeywordResearchRow) -> dict:
+    return {
+        "id": row.id,
+        "run_id": row.run_id,
+        "keyword": row.keyword,
+        "normalized": row.normalized,
+        "decision": row.decision,
+        "reason": row.reason,
+        "queries": row.queries,
+        "candidates": row.candidates,
+        "status": row.status,
+        "note": row.note,
+        "created_at": row.created_at,
+        "updated_at": row.updated_at,
+    }

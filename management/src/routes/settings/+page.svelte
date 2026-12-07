@@ -60,6 +60,15 @@
   let quarantineMaxBytes = $state(2 * 1024 * 1024);
   let quarantineTimeout = $state(10);
 
+  let keywordResearchEnabled = $state(true);
+  let keywordResearchHour = $state(3);
+  let keywordResearchMaxKeywords = $state(50);
+  let keywordResearchQueries = $state(2);
+  let keywordResearchCooldownDays = $state(30);
+  let keywordRetentionDays = $state(180);
+  let keywordReportRateLimit = $state(20);
+  let keywordReportDailyLimit = $state(100);
+
   let saving = $state(false);
   let llmTesting = $state(false);
   let llmTestMessage = $state("");
@@ -125,6 +134,24 @@
         2 * 1024 * 1024,
       );
       quarantineTimeout = asNumber(settings.quarantine_timeout_s, 10);
+
+      keywordResearchEnabled = asBoolean(settings.keyword_research_enabled, true);
+      keywordResearchHour = asNumber(settings.keyword_research_hour, 3);
+      keywordResearchMaxKeywords = asNumber(
+        settings.keyword_research_max_keywords,
+        50,
+      );
+      keywordResearchQueries = asNumber(
+        settings.keyword_research_queries_per_keyword,
+        2,
+      );
+      keywordResearchCooldownDays = asNumber(
+        settings.keyword_research_cooldown_days,
+        30,
+      );
+      keywordRetentionDays = asNumber(settings.keyword_retention_days, 180);
+      keywordReportRateLimit = asNumber(settings.keyword_report_rate_limit, 20);
+      keywordReportDailyLimit = asNumber(settings.keyword_report_daily_limit, 100);
       loaded = true;
       return true;
     } catch (err) {
@@ -177,6 +204,55 @@
     if (searchProvider !== "fake" && searchProvider !== "bing") {
       return "Search Provider 只能是 fake 或 bing。";
     }
+    if (
+      !Number.isInteger(keywordResearchHour) ||
+      keywordResearchHour < 0 ||
+      keywordResearchHour > 23
+    ) {
+      return "关键词研究小时必须在 0 到 23 之间。";
+    }
+    if (
+      !Number.isInteger(keywordResearchMaxKeywords) ||
+      keywordResearchMaxKeywords < 1 ||
+      keywordResearchMaxKeywords > 200
+    ) {
+      return "每晚最大关键字数必须在 1 到 200 之间。";
+    }
+    if (
+      !Number.isInteger(keywordResearchQueries) ||
+      keywordResearchQueries < 1 ||
+      keywordResearchQueries > 5
+    ) {
+      return "每个关键字的搜索词数必须在 1 到 5 之间。";
+    }
+    if (
+      !Number.isInteger(keywordResearchCooldownDays) ||
+      keywordResearchCooldownDays < 1 ||
+      keywordResearchCooldownDays > 365
+    ) {
+      return "关键字冷却天数必须在 1 到 365 之间。";
+    }
+    if (
+      !Number.isInteger(keywordRetentionDays) ||
+      keywordRetentionDays < 1 ||
+      keywordRetentionDays > 3650
+    ) {
+      return "关键字保留天数必须在 1 到 3650 之间。";
+    }
+    if (
+      !Number.isInteger(keywordReportRateLimit) ||
+      keywordReportRateLimit < 1 ||
+      keywordReportRateLimit > 1000
+    ) {
+      return "关键字上报每小时限流必须在 1 到 1000 之间。";
+    }
+    if (
+      !Number.isInteger(keywordReportDailyLimit) ||
+      keywordReportDailyLimit < 0 ||
+      keywordReportDailyLimit > 10000
+    ) {
+      return "关键字上报每日限流必须在 0 到 10000 之间。";
+    }
     return "";
   }
 
@@ -214,6 +290,14 @@
         site_request_max_pending: siteRequestMaxPending,
         quarantine_max_bytes: quarantineMaxBytes,
         quarantine_timeout_s: quarantineTimeout,
+        keyword_research_enabled: keywordResearchEnabled,
+        keyword_research_hour: keywordResearchHour,
+        keyword_research_max_keywords: keywordResearchMaxKeywords,
+        keyword_research_queries_per_keyword: keywordResearchQueries,
+        keyword_research_cooldown_days: keywordResearchCooldownDays,
+        keyword_retention_days: keywordRetentionDays,
+        keyword_report_rate_limit: keywordReportRateLimit,
+        keyword_report_daily_limit: keywordReportDailyLimit,
       };
       const result = await api<{ version: number }>("/settings", {
         method: "PUT",
@@ -554,6 +638,107 @@
             min="0"
             step="1"
             bind:value={siteRequestMaxPending}
+            disabled={saving}
+          />
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>关键词研究</h2>
+        <div class="field checkbox">
+          <label>
+            <input
+              type="checkbox"
+              bind:checked={keywordResearchEnabled}
+              disabled={saving}
+            />
+            启用夜间关键字研究
+          </label>
+        </div>
+        <p class="hint">
+          每天在指定小时（服务器时区）分析用户搜索词；结果进入「关键词研究」待审。
+        </p>
+        <div class="field">
+          <label for="keyword-hour">运行小时（0–23）</label>
+          <input
+            id="keyword-hour"
+            type="number"
+            min="0"
+            max="23"
+            step="1"
+            bind:value={keywordResearchHour}
+            disabled={saving}
+          />
+        </div>
+        <div class="field">
+          <label for="keyword-max">每晚最大关键字数</label>
+          <input
+            id="keyword-max"
+            type="number"
+            min="1"
+            max="200"
+            step="1"
+            bind:value={keywordResearchMaxKeywords}
+            disabled={saving}
+          />
+        </div>
+        <div class="field">
+          <label for="keyword-queries">每个关键字搜索词数</label>
+          <input
+            id="keyword-queries"
+            type="number"
+            min="1"
+            max="5"
+            step="1"
+            bind:value={keywordResearchQueries}
+            disabled={saving}
+          />
+        </div>
+        <div class="field">
+          <label for="keyword-cooldown">同一关键字冷却天数</label>
+          <input
+            id="keyword-cooldown"
+            type="number"
+            min="1"
+            max="365"
+            step="1"
+            bind:value={keywordResearchCooldownDays}
+            disabled={saving}
+          />
+        </div>
+        <div class="field">
+          <label for="keyword-retention">关键字保留天数</label>
+          <input
+            id="keyword-retention"
+            type="number"
+            min="1"
+            max="3650"
+            step="1"
+            bind:value={keywordRetentionDays}
+            disabled={saving}
+          />
+        </div>
+        <div class="field">
+          <label for="keyword-report-rate">上报每小时限流</label>
+          <input
+            id="keyword-report-rate"
+            type="number"
+            min="1"
+            max="1000"
+            step="1"
+            bind:value={keywordReportRateLimit}
+            disabled={saving}
+          />
+        </div>
+        <div class="field">
+          <label for="keyword-report-daily">上报每日限流（0 为关闭）</label>
+          <input
+            id="keyword-report-daily"
+            type="number"
+            min="0"
+            max="10000"
+            step="1"
+            bind:value={keywordReportDailyLimit}
             disabled={saving}
           />
         </div>
