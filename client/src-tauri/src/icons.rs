@@ -1,11 +1,14 @@
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use image::{DynamicImage, ImageFormat, RgbaImage};
 use sha2::{Digest, Sha256};
 
 const ICON_SIZE: u32 = 48;
+const REMOTE_ICON_SIZE: u32 = 64;
+const MAX_ICON_BYTES: u64 = 2 * 1024 * 1024;
+const SITE_CACHE_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
 
 fn normalize_name(value: &str) -> String {
     value
@@ -131,6 +134,120 @@ pub fn local_icon(data_dir: &Path, name: Option<&str>, path: &str) -> Option<Vec
     }
 
     let png = extract_exe_png(&exe)?;
+    let _ = write_atomic(&cache_path, &png);
+    Some(png)
+}
+
+pub fn site_icon_urls(site_url: &str) -> Option<[String; 2]> {
+    let mut url = url::Url::parse(site_url).ok()?;
+    if url.scheme() != "https" || url.host_str().is_none() {
+        return None;
+    }
+    url.set_query(None);
+    url.set_fragment(None);
+
+    let mut favicon = url.clone();
+    favicon.set_path("/favicon.ico");
+    let mut touch = url;
+    touch.set_path("/apple-touch-icon.png");
+    Some([favicon.to_string(), touch.to_string()])
+}
+
+fn normalize_image(image: &DynamicImage, size: u32) -> Option<Vec<u8>> {
+    let rgba = image.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let longest = width.max(height) as f64;
+    let scale = (size as f64 / longest).min(4.0);
+    let resized_width = ((width as f64 * scale).round() as u32).max(1);
+    let resized_height = ((height as f64 * scale).round() as u32).max(1);
+    let resized = image::imageops::resize(
+        &rgba,
+        resized_width,
+        resized_height,
+        image::imageops::FilterType::Lanczos3,
+    );
+    let mut canvas = RgbaImage::from_pixel(size, size, image::Rgba([0, 0, 0, 0]));
+    let offset_x = ((size - resized_width) / 2) as i64;
+    let offset_y = ((size - resized_height) / 2) as i64;
+    image::imageops::overlay(&mut canvas, &resized, offset_x, offset_y);
+    encode_png(&canvas)
+}
+
+pub fn normalize_png(bytes: &[u8], size: u32) -> Option<Vec<u8>> {
+    let image = image::load_from_memory(bytes).ok()?;
+    normalize_image(&image, size)
+}
+
+pub async fn fetch_site_png(site_url: &str, proxy_url: &str) -> Option<Vec<u8>> {
+    let urls = site_icon_urls(site_url)?;
+    let client = crate::net::build_client(proxy_url, Duration::from_secs(8)).ok()?;
+    for url in urls {
+        let Ok(response) = client.get(url).send().await else {
+            continue;
+        };
+        if !response.status().is_success() {
+            continue;
+        }
+        if response
+            .content_length()
+            .is_some_and(|length| length > MAX_ICON_BYTES)
+        {
+            continue;
+        }
+        let Ok(bytes) = response.bytes().await else {
+            continue;
+        };
+        if bytes.len() as u64 > MAX_ICON_BYTES {
+            continue;
+        }
+        if let Some(png) = normalize_png(&bytes, REMOTE_ICON_SIZE) {
+            return Some(png);
+        }
+    }
+    None
+}
+
+pub async fn load_icon(
+    data_dir: &Path,
+    name: Option<&str>,
+    path: Option<&str>,
+    site: Option<&str>,
+    proxy_url: &str,
+) -> Option<Vec<u8>> {
+    if let Some(path) = path {
+        if let Some(icon) = local_icon(data_dir, name, path) {
+            return Some(icon);
+        }
+    }
+
+    let site = site?;
+    let host = url::Url::parse(site).ok()?.host_str()?.to_ascii_lowercase();
+    let mut hasher = Sha256::new();
+    hasher.update(host.as_bytes());
+    let key = hex::encode(hasher.finalize());
+
+    let cache_dir = data_dir.join("icons");
+    std::fs::create_dir_all(&cache_dir).ok()?;
+    let cache_path = cache_dir.join(format!("site-{key}.png"));
+    if let Ok(meta) = std::fs::metadata(&cache_path) {
+        if meta
+            .modified()
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age < SITE_CACHE_TTL)
+        {
+            if let Ok(bytes) = std::fs::read(&cache_path) {
+                if !bytes.is_empty() {
+                    return Some(bytes);
+                }
+            }
+        }
+    }
+
+    let png = fetch_site_png(site, proxy_url).await?;
     let _ = write_atomic(&cache_path, &png);
     Some(png)
 }
@@ -365,5 +482,34 @@ mod tests {
     #[test]
     fn missing_executable_returns_none() {
         assert!(extract_exe_png(Path::new("Z:\\definitely-missing.exe")).is_none());
+    }
+
+    #[test]
+    fn builds_root_favicon_urls_for_https_sites() {
+        let urls = site_icon_urls("https://www.example.com/download/page?x=1").unwrap();
+        assert_eq!(urls[0], "https://www.example.com/favicon.ico");
+        assert_eq!(urls[1], "https://www.example.com/apple-touch-icon.png");
+    }
+
+    #[test]
+    fn rejects_non_https_sites() {
+        assert!(site_icon_urls("http://example.com").is_none());
+        assert!(site_icon_urls("javascript:alert(1)").is_none());
+        assert!(site_icon_urls("not a url").is_none());
+    }
+
+    #[test]
+    fn normalizes_small_png_to_square_png() {
+        let source = RgbaImage::from_pixel(2, 1, image::Rgba([255, 0, 0, 255]));
+        let mut input = Vec::new();
+        DynamicImage::ImageRgba8(source)
+            .write_to(
+                &mut std::io::Cursor::new(&mut input),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        let out = normalize_png(&input, 64).unwrap();
+        let decoded = image::load_from_memory(&out).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (64, 64));
     }
 }
