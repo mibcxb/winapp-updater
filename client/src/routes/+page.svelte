@@ -622,17 +622,8 @@
           {busy ? "检查中…" : "检查更新"}
         </button>
         <button class="btn btn-ghost" onclick={() => void openBrowse()}>浏览</button>
-        <button
-          class="icon-btn"
-          aria-label="设置"
-          onclick={openSettings}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <circle cx="12" cy="12" r="3" />
-            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z" />
-          </svg>
-        </button>
-        <button class="btn btn-ghost" onclick={() => (view = "about")}>关于</button>
+        <button class="btn btn-ghost" type="button" onclick={openSettings}>设置</button>
+        <button class="btn btn-ghost" type="button" onclick={() => (view = "about")}>关于</button>
       {:else}
         <button class="btn btn-ghost" onclick={backToMain}>← 返回</button>
       {/if}
@@ -1644,8 +1635,7 @@
       inset 0 1px 0 rgba(255, 255, 255, 0.35);
   }
 
-  .brand-mark svg,
-  .icon-btn svg {
+  .brand-mark svg {
     width: 23px;
     height: 23px;
   }
