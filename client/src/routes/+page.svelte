@@ -496,6 +496,14 @@
     return "不可用";
   }
 
+  function catalogStatusLabel(status: string) {
+    if (status === "active") return "活跃";
+    if (status === "landing") return "落地页";
+    if (status === "stale") return "已过期";
+    if (status === "unresolved") return "未解析";
+    return status;
+  }
+
   function confidenceLabel(value: string) {
     if (value === "low") return "可能不匹配";
     if (value === "medium") return "较可能匹配";
@@ -1246,7 +1254,7 @@
                   {initial(entry.display_name)}
                 </span>
                 <span class="browse-status" class:active={entry.status === "active"}>
-                  {entry.status === "active" ? "活跃" : entry.status}
+                  {catalogStatusLabel(entry.status)}
                 </span>
               </div>
               <strong class="browse-name">{entry.display_name}</strong>
@@ -2634,7 +2642,7 @@
     display: flex;
     justify-content: flex-end;
     gap: 8px;
-    padding: 16px 24px;
+    padding: 16px 28px;
     border-top: 1px solid var(--border);
     background: var(--surface-2);
   }
@@ -2643,7 +2651,7 @@
     display: flex;
     align-items: center;
     gap: 14px;
-    padding: 8px 24px 20px;
+    padding: 8px 28px 20px;
   }
 
   .about-hero h3 {
@@ -2659,11 +2667,11 @@
 
   .about-grid.wide {
     grid-template-columns: 140px minmax(0, 1fr);
-    padding: 0 24px 20px;
+    padding: 0 28px 20px;
   }
 
   .security-note {
-    margin: 0 24px 22px;
+    margin: 0 28px 22px;
     padding: 14px 16px;
     border: 1px solid var(--border);
     border-radius: 12px;
