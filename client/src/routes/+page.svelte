@@ -3,6 +3,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { pinyin } from "pinyin-pro";
+  import AppIcon from "$lib/components/AppIcon.svelte";
   import type {
     CatalogEntry,
     Settings,
@@ -469,19 +470,6 @@
     }
   }
 
-  function initial(name: string) {
-    const trimmed = name.trim();
-    return (trimmed[0] ?? "?").toUpperCase();
-  }
-
-  function avatarHue(seed: string) {
-    let hash = 0;
-    for (const ch of seed) {
-      hash = (hash * 31 + ch.charCodeAt(0)) % 360;
-    }
-    return hash;
-  }
-
   function sourceHost(url: string) {
     try {
       return new URL(url).hostname.replace(/^www\./, "");
@@ -802,9 +790,11 @@
         {:else}
           {#each report.updatable as item (item.instance_id)}
             <article class="app-row">
-              <div class="app-avatar" style={`--hue: ${avatarHue(item.key)}`} aria-hidden="true">
-                {initial(item.display_name)}
-              </div>
+              <AppIcon
+                name={item.display_name}
+                path={item.icon_path}
+                site={item.official_site}
+              />
               <div class="app-body">
                 <div class="app-title">
                   <strong>{item.display_name}</strong>
@@ -1038,13 +1028,11 @@
         <div class="group-body">
           {#each report.unidentified as item (item.local.local_id)}
             <article class="app-row">
-              <div
-                class="app-avatar muted-avatar"
-                style={`--hue: ${avatarHue(item.local.name)}`}
-                aria-hidden="true"
-              >
-                {initial(item.local.name)}
-              </div>
+              <AppIcon
+                name={item.local.name}
+                path={item.local.exe_path ?? item.local.install_path}
+                muted
+              />
               <div class="app-body">
                 <div class="app-title">
                   <strong>{item.local.name}</strong>
@@ -1250,9 +1238,7 @@
           {#each browseResults as entry (entry.key)}
             <li class="browse-card">
               <div class="browse-card-head">
-                <span class="browse-avatar" style={`--hue: ${avatarHue(entry.key)}`} aria-hidden="true">
-                  {initial(entry.display_name)}
-                </span>
+                <AppIcon name={entry.display_name} site={entry.official_site} size={34} />
                 <span class="browse-status" class:active={entry.status === "active"}>
                   {catalogStatusLabel(entry.status)}
                 </span>
@@ -2279,23 +2265,6 @@
     background: var(--surface-2);
   }
 
-  .app-avatar {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    border-radius: 12px;
-    background: hsl(var(--hue) 70% 90%);
-    color: hsl(var(--hue) 55% 32%);
-    font-size: 16px;
-    font-weight: 700;
-  }
-
-  .muted-avatar {
-    opacity: 0.72;
-  }
-
   .app-body {
     min-width: 0;
   }
@@ -2897,12 +2866,6 @@
   }
 
   @media (prefers-color-scheme: dark) {
-    .app-avatar,
-    .browse-avatar {
-      background: hsl(var(--hue) 38% 22%);
-      color: hsl(var(--hue) 72% 82%);
-    }
-
     .welcome-card {
       background:
         radial-gradient(560px 320px at 92% 10%, rgba(59, 130, 246, 0.16), transparent 66%),
@@ -2988,11 +2951,6 @@
 
     .app-row {
       grid-template-columns: 36px minmax(0, 1fr);
-    }
-
-    .app-avatar {
-      width: 36px;
-      height: 36px;
     }
 
     .app-actions {
@@ -3131,19 +3089,6 @@
     justify-content: space-between;
     gap: 10px;
     margin-bottom: 4px;
-  }
-
-  .browse-avatar {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
-    background: hsl(var(--hue) 72% 92%);
-    color: hsl(var(--hue) 55% 34%);
-    font-size: 14px;
-    font-weight: 700;
   }
 
   .browse-status {
