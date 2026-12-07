@@ -20,6 +20,7 @@ pub struct UpdatableItem {
     pub size: Option<u64>,
     pub signature_required: bool,
     pub install_path: Option<String>,
+    pub icon_path: Option<String>,
     pub portable: bool,
     pub instance_id: String,
     pub local_id: String,
@@ -79,6 +80,11 @@ fn to_item(
         size: entry.download.size,
         signature_required: entry.download.signature_required,
         install_path,
+        icon_path: app
+            .exe_path
+            .as_ref()
+            .or(app.install_path.as_ref())
+            .map(|path| path.to_string_lossy().to_string()),
         portable: app.source == Source::Shortcut,
         instance_id,
         local_id: app.local_id.clone(),
@@ -206,5 +212,77 @@ pub fn build_report(
         scanned: apps.len(),
         filtered: 0,
         scan_ms: 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::{DownloadInfo, Latest, MatchInfo};
+
+    fn local_app(exe: Option<&str>, install: Option<&str>) -> LocalApp {
+        LocalApp {
+            name: "Example".into(),
+            version: Some("1.0.0".into()),
+            publisher: None,
+            product_name: None,
+            exe_path: exe.map(Into::into),
+            install_path: install.map(Into::into),
+            uninstall_string: None,
+            local_id: "example".into(),
+            source: Source::Registry,
+        }
+    }
+
+    fn catalog_entry() -> crate::types::CatalogEntry {
+        crate::types::CatalogEntry {
+            key: "example".into(),
+            display_name: "Example".into(),
+            aliases: Vec::new(),
+            match_info: MatchInfo {
+                publisher_names: Vec::new(),
+                product_names: Vec::new(),
+                exe_names: Vec::new(),
+                signer_subjects: Vec::new(),
+            },
+            official_site: "https://example.com".into(),
+            download_page: "https://example.com/download".into(),
+            latest: Latest {
+                version: Some("1.1.0".into()),
+                release_date: None,
+                confidence: 1.0,
+                source_url: "https://example.com".into(),
+                verified_at: "2026-12-07T00:00:00Z".into(),
+                consecutive_hits: 2,
+            },
+            download: DownloadInfo {
+                kind: "landing".into(),
+                url: None,
+                arch: None,
+                file_kind: None,
+                size: None,
+                sha256: None,
+                signature_required: false,
+                install_args: None,
+            },
+            allowed_hosts: Vec::new(),
+            fallback_url: "https://example.com".into(),
+            status: "active".into(),
+            updated_at: "2026-12-07T00:00:00Z".into(),
+        }
+    }
+
+    #[test]
+    fn item_uses_executable_path_for_icon() {
+        let app = local_app(Some(r"C:\Apps\Example\example.exe"), Some(r"C:\Apps\Example"));
+        let item = to_item(&app, &catalog_entry(), Confidence::High, false);
+        assert_eq!(item.icon_path.as_deref(), Some(r"C:\Apps\Example\example.exe"));
+    }
+
+    #[test]
+    fn item_falls_back_to_install_path_for_icon() {
+        let app = local_app(None, Some(r"C:\Apps\Example"));
+        let item = to_item(&app, &catalog_entry(), Confidence::High, false);
+        assert_eq!(item.icon_path.as_deref(), Some(r"C:\Apps\Example"));
     }
 }

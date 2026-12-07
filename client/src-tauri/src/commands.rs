@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -872,6 +873,31 @@ pub fn open_download_dir(state: State<'_, AppState>, key: String) -> Result<(), 
         return Err(AppError::new("E_OPEN", "下载目录不存在，请先下载安装包。"));
     }
     open::that(dir).map_err(|err| AppError::new("E_OPEN", err.to_string()))
+}
+
+#[tauri::command]
+pub async fn get_app_icon(
+    state: State<'_, AppState>,
+    name: Option<String>,
+    path: Option<String>,
+    site: Option<String>,
+) -> Result<Option<String>, AppError> {
+    let data_dir = state.data_dir.clone();
+    let proxy_url = state.settings.lock().unwrap().proxy_url.clone();
+    let bytes = crate::icons::load_icon(
+        &data_dir,
+        name.as_deref(),
+        path.as_deref(),
+        site.as_deref(),
+        &proxy_url,
+    )
+    .await;
+    Ok(bytes.map(|png| {
+        format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(png)
+        )
+    }))
 }
 
 #[tauri::command]

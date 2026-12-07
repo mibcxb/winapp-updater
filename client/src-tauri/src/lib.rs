@@ -48,6 +48,7 @@ pub fn run() {
             commands::open_log_dir,
             commands::open_download_dir,
             commands::get_catalog_status,
+            commands::get_app_icon,
             commands::load_catalog,
             commands::record_search_keyword,
         ])

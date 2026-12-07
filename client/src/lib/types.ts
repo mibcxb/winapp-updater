@@ -39,6 +39,7 @@ export interface UpdatableItem {
   size: number | null;
   signature_required: boolean;
   install_path: string | null;
+  icon_path: string | null;
   portable: boolean;
   instance_id: string;
   local_id: string;
