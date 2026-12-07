@@ -22,6 +22,8 @@ pub struct Settings {
     pub api_url: String,
     #[serde(default = "default_true")]
     pub allow_hash_redirects: bool,
+    #[serde(default)]
+    pub submit_search_keywords: bool,
 }
 
 fn default_api_url() -> String {
@@ -54,6 +56,7 @@ impl Default for Settings {
             proxy_url: String::new(),
             api_url: default_api_url(),
             allow_hash_redirects: true,
+            submit_search_keywords: false,
         }
     }
 }

@@ -378,6 +378,73 @@ pub async fn check_updates(
 }
 
 #[tauri::command]
+pub async fn load_catalog(state: State<'_, AppState>) -> Result<Vec<CatalogEntry>, AppError> {
+    let settings = state.settings.lock().unwrap().clone();
+    let url = settings.catalog_url.trim();
+    if url.is_empty() {
+        return Err(AppError::new(
+            "E_CATALOG_CONFIG",
+            "请先在设置中填写目录地址",
+        ));
+    }
+    let cache_dir = state.data_dir.join("catalog");
+    let keyring = catalog::keyring();
+    let cached = catalog::load_cached(&cache_dir, &keyring).ok();
+    let cache_is_fresh = catalog::cache_timestamp(&cache_dir)
+        .and_then(|time| time.elapsed().ok())
+        .map(|age| age < Duration::from_secs(24 * 3600))
+        .unwrap_or(false);
+    let catalog = if cache_is_fresh {
+        cached.ok_or_else(|| AppError::new("E_CATALOG_CACHE", "目录缓存不可用"))?
+    } else {
+        let base = url
+            .rsplit_once('/')
+            .map(|(base, _)| base.to_string())
+            .ok_or_else(|| AppError::new("E_CATALOG_NETWORK", "invalid catalog url"))?;
+        match catalog::fetch_catalog(&base, &keyring, &cache_dir, &settings.proxy_url).await {
+            Ok(catalog) => catalog,
+            Err(err) => {
+                cached.ok_or_else(|| AppError::new("E_CATALOG_NETWORK", err.to_string()))?
+            }
+        }
+    };
+    *state.catalog.lock().unwrap() = Some(catalog.clone());
+    Ok(catalog.entries)
+}
+
+#[tauri::command]
+pub async fn record_search_keyword(
+    state: State<'_, AppState>,
+    query: String,
+) -> Result<(), AppError> {
+    let settings = state.settings.lock().unwrap().clone();
+    if !settings.submit_search_keywords {
+        return Ok(());
+    }
+    let base = settings.api_url.trim().trim_end_matches('/');
+    let query = query.trim().to_string();
+    if base.is_empty() || query.is_empty() {
+        return Ok(());
+    }
+    let client = crate::net::build_client(&settings.proxy_url, Duration::from_secs(20))
+        .map_err(|e| AppError::new("E_PROXY", e))?;
+    let response = client
+        .post(format!("{base}/api/search-keywords"))
+        .json(&serde_json::json!({ "query": query }))
+        .send()
+        .await
+        .map_err(|e| AppError::new("E_KEYWORD_REPORT", e.to_string()))?;
+    if response.status().is_success() {
+        Ok(())
+    } else {
+        Err(AppError::new(
+            "E_KEYWORD_REPORT",
+            format!("{}", response.status()),
+        ))
+    }
+}
+
+#[tauri::command]
 pub async fn download_update(
     app: AppHandle,
     state: State<'_, AppState>,

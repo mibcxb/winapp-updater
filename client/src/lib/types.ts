@@ -12,6 +12,7 @@ export interface Settings {
   proxy_url: string;
   api_url: string;
   allow_hash_redirects: boolean;
+  submit_search_keywords: boolean;
 }
 
 export interface LocalApp {

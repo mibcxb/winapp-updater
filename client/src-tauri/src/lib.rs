@@ -47,6 +47,8 @@ pub fn run() {
             commands::open_log_dir,
             commands::open_download_dir,
             commands::get_catalog_status,
+            commands::load_catalog,
+            commands::record_search_keyword,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

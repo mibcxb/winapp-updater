@@ -10,6 +10,7 @@ fn default_settings_match_spec() {
     assert!(s.require_signature);
     assert_eq!(s.download_concurrency, 2);
     assert!(!s.opt_in_report);
+    assert!(!s.submit_search_keywords);
     assert!(s.skip_versions.is_empty());
 }
 
@@ -25,6 +26,7 @@ fn old_settings_json_gets_proxy_defaults() {
     assert_eq!(loaded.proxy_url, "");
     assert_eq!(loaded.api_url, "http://localhost:8000");
     assert!(loaded.allow_hash_redirects);
+    assert!(!loaded.submit_search_keywords);
 }
 
 #[test]

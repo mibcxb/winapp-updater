@@ -1086,6 +1086,13 @@
             <p class="hint">
               目录提供 SHA-256 时，允许官方链接跳转到公网 HTTPS CDN 并强制校验哈希；无哈希时仍按域名白名单。
             </p>
+            <label class="toggle-row">
+              <span>提交搜索关键字 <span class="tag">帮助收录新应用</span></span>
+              <input type="checkbox" bind:checked={draftSettings.submit_search_keywords} />
+            </label>
+            <p class="hint">
+              默认关闭；开启后仅在浏览页主动搜索时静默上报关键字，关闭时不会发起任何上报请求。
+            </p>
             <label class="field-row">
               <span>下载并发</span>
               <input type="number" min="1" max="4" bind:value={draftSettings.download_concurrency} />

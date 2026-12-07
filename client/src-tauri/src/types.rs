@@ -56,7 +56,7 @@ pub struct CatalogIndex {
     pub signature: Signature,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MatchInfo {
     pub publisher_names: Vec<String>,
     pub product_names: Vec<String>,
@@ -66,7 +66,7 @@ pub struct MatchInfo {
     pub signer_subjects: Vec<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Latest {
     pub version: Option<String>,
     pub release_date: Option<String>,
@@ -76,7 +76,7 @@ pub struct Latest {
     pub consecutive_hits: u32,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DownloadInfo {
     #[serde(rename = "type")]
     pub kind: String,
@@ -90,7 +90,7 @@ pub struct DownloadInfo {
     pub install_args: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CatalogEntry {
     pub key: String,
     pub display_name: String,
