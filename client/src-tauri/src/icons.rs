@@ -1,0 +1,369 @@
+use std::io::{Cursor, Write};
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use image::{DynamicImage, ImageFormat, RgbaImage};
+use sha2::{Digest, Sha256};
+
+const ICON_SIZE: u32 = 48;
+
+fn normalize_name(value: &str) -> String {
+    value
+        .chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .flat_map(|ch| ch.to_lowercase())
+        .collect()
+}
+
+pub fn is_auxiliary_exe(file_name: &str) -> bool {
+    let stem = Path::new(file_name)
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or(file_name)
+        .to_ascii_lowercase();
+    const PREFIXES: &[&str] = &[
+        "unins",
+        "uninstall",
+        "setup",
+        "install",
+        "update",
+        "crash",
+        "helper",
+        "vc_redist",
+        "dotnet",
+    ];
+    PREFIXES.iter().any(|prefix| stem.starts_with(prefix))
+}
+
+pub fn choose_exe(path: &Path, name: Option<&str>) -> Option<PathBuf> {
+    if path.is_file() {
+        return path
+            .extension()
+            .and_then(|value| value.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+            .then(|| path.to_path_buf());
+    }
+    if !path.is_dir() {
+        return None;
+    }
+
+    let target = name.map(normalize_name).unwrap_or_default();
+    let mut best: Option<(u32, u64, PathBuf)> = None;
+    for entry in std::fs::read_dir(path).ok()?.flatten() {
+        let candidate = entry.path();
+        if !candidate.is_file() {
+            continue;
+        }
+        let Some(file_name) = candidate.file_name().and_then(|value| value.to_str()) else {
+            continue;
+        };
+        if !file_name.to_ascii_lowercase().ends_with(".exe") || is_auxiliary_exe(file_name) {
+            continue;
+        }
+
+        let stem = normalize_name(
+            candidate
+                .file_stem()
+                .and_then(|value| value.to_str())
+                .unwrap_or(file_name),
+        );
+        let mut score = 0;
+        if !target.is_empty() && !stem.is_empty() {
+            if stem == target {
+                score = 100;
+            } else if stem.starts_with(&target) || target.starts_with(&stem) {
+                score = 80;
+            } else if stem.contains(&target) || target.contains(&stem) {
+                score = 60;
+            }
+        }
+        let size = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
+        let better = match &best {
+            None => true,
+            Some((best_score, best_size, _)) => {
+                score > *best_score || (score == *best_score && size > *best_size)
+            }
+        };
+        if better {
+            best = Some((score, size, candidate));
+        }
+    }
+    best.map(|(_, _, path)| path)
+}
+
+fn encode_png(image: &RgbaImage) -> Option<Vec<u8>> {
+    let mut output = Cursor::new(Vec::new());
+    DynamicImage::ImageRgba8(image.clone())
+        .write_to(&mut output, ImageFormat::Png)
+        .ok()?;
+    Some(output.into_inner())
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> Option<()> {
+    let dir = path.parent()?;
+    let mut tmp = tempfile::NamedTempFile::new_in(dir).ok()?;
+    tmp.write_all(bytes).ok()?;
+    tmp.as_file_mut().sync_all().ok()?;
+    tmp.persist(path).ok()?;
+    Some(())
+}
+
+pub fn local_icon(data_dir: &Path, name: Option<&str>, path: &str) -> Option<Vec<u8>> {
+    let exe = choose_exe(Path::new(path), name)?;
+    let meta = std::fs::metadata(&exe).ok()?;
+    let mut hasher = Sha256::new();
+    hasher.update(exe.to_string_lossy().to_lowercase().as_bytes());
+    hasher.update(meta.len().to_le_bytes());
+    if let Ok(modified) = meta.modified() {
+        if let Ok(age) = modified.duration_since(UNIX_EPOCH) {
+            hasher.update(age.as_nanos().to_le_bytes());
+        }
+    }
+    let key = hex::encode(hasher.finalize());
+
+    let cache_dir = data_dir.join("icons");
+    std::fs::create_dir_all(&cache_dir).ok()?;
+    let cache_path = cache_dir.join(format!("local-{key}.png"));
+    if let Ok(bytes) = std::fs::read(&cache_path) {
+        if !bytes.is_empty() {
+            return Some(bytes);
+        }
+    }
+
+    let png = extract_exe_png(&exe)?;
+    let _ = write_atomic(&cache_path, &png);
+    Some(png)
+}
+
+#[cfg(windows)]
+pub fn extract_exe_png(exe: &Path) -> Option<Vec<u8>> {
+    use std::ffi::c_void;
+    use std::mem::size_of;
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr::null_mut;
+
+    use windows_sys::Win32::Graphics::Gdi::{
+        DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HDC, HGDIOBJ,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        DestroyIcon, GetIconInfo, PrivateExtractIconsW, HICON, ICONINFO,
+    };
+
+    struct RawIcon {
+        hicon: HICON,
+        color: HGDIOBJ,
+        mask: HGDIOBJ,
+    }
+    impl Drop for RawIcon {
+        fn drop(&mut self) {
+            unsafe {
+                if !self.color.is_null() {
+                    DeleteObject(self.color);
+                }
+                if !self.mask.is_null() {
+                    DeleteObject(self.mask);
+                }
+                if !self.hicon.is_null() {
+                    DestroyIcon(self.hicon);
+                }
+            }
+        }
+    }
+
+    fn dib_bits(
+        hdc: HDC,
+        bitmap: HGDIOBJ,
+        width: i32,
+        height: i32,
+        bit_count: u16,
+    ) -> Option<Vec<u8>> {
+        unsafe {
+            let mut info = BITMAPINFO::default();
+            info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+            info.bmiHeader.biWidth = width;
+            info.bmiHeader.biHeight = -height;
+            info.bmiHeader.biPlanes = 1;
+            info.bmiHeader.biBitCount = bit_count;
+            info.bmiHeader.biCompression = BI_RGB;
+
+            let stride = if bit_count == 32 {
+                width as usize * 4
+            } else {
+                ((width as usize + 31) / 32) * 4
+            };
+            let mut buffer = vec![0u8; stride * height as usize];
+            let copied = GetDIBits(
+                hdc,
+                bitmap,
+                0,
+                height as u32,
+                buffer.as_mut_ptr() as *mut c_void,
+                &mut info,
+                DIB_RGB_COLORS,
+            );
+            (copied > 0).then_some(buffer)
+        }
+    }
+
+    let wide: Vec<u16> = exe
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut hicon: HICON = null_mut();
+    let mut icon_id = 0u32;
+    let count = unsafe {
+        PrivateExtractIconsW(
+            wide.as_ptr(),
+            0,
+            ICON_SIZE as i32,
+            ICON_SIZE as i32,
+            &mut hicon,
+            &mut icon_id,
+            1,
+            0,
+        )
+    };
+    if count == 0 || hicon.is_null() {
+        return None;
+    }
+
+    let mut icon_info = ICONINFO::default();
+    if unsafe { GetIconInfo(hicon, &mut icon_info) } == 0 {
+        unsafe { DestroyIcon(hicon) };
+        return None;
+    }
+    let icon = RawIcon {
+        hicon,
+        color: icon_info.hbmColor,
+        mask: icon_info.hbmMask,
+    };
+    if icon.color.is_null() {
+        return None;
+    }
+
+    let mut bitmap = BITMAP::default();
+    let got = unsafe {
+        GetObjectW(
+            icon.color,
+            size_of::<BITMAP>() as i32,
+            &mut bitmap as *mut BITMAP as *mut c_void,
+        )
+    };
+    if got == 0 || bitmap.bmWidth <= 0 || bitmap.bmHeight <= 0 {
+        return None;
+    }
+
+    let screen = unsafe { GetDC(null_mut()) };
+    if screen.is_null() {
+        return None;
+    }
+    let color = dib_bits(screen, icon.color, bitmap.bmWidth, bitmap.bmHeight, 32);
+    let mask = if icon.mask.is_null() {
+        None
+    } else {
+        dib_bits(screen, icon.mask, bitmap.bmWidth, bitmap.bmHeight, 1)
+    };
+    unsafe { ReleaseDC(null_mut(), screen) };
+    let color = color?;
+
+    let width = bitmap.bmWidth as usize;
+    let height = bitmap.bmHeight as usize;
+    let has_alpha = color.chunks_exact(4).any(|pixel| pixel[3] != 0);
+    let mask_stride = ((width + 31) / 32) * 4;
+    let mut rgba = Vec::with_capacity(width * height * 4);
+    for y in 0..height {
+        for x in 0..width {
+            let offset = (y * width + x) * 4;
+            let alpha = if has_alpha {
+                color[offset + 3]
+            } else if let Some(mask) = &mask {
+                let byte = mask[y * mask_stride + x / 8];
+                if byte & (0x80 >> (x % 8)) != 0 {
+                    0
+                } else {
+                    255
+                }
+            } else {
+                255
+            };
+            rgba.extend_from_slice(&[
+                color[offset + 2],
+                color[offset + 1],
+                color[offset],
+                alpha,
+            ]);
+        }
+    }
+
+    let image = RgbaImage::from_raw(width as u32, height as u32, rgba)?;
+    let image = if width as u32 != ICON_SIZE || height as u32 != ICON_SIZE {
+        image::imageops::resize(&image, ICON_SIZE, ICON_SIZE, image::imageops::FilterType::Lanczos3)
+    } else {
+        image
+    };
+    encode_png(&image)
+}
+
+#[cfg(not(windows))]
+pub fn extract_exe_png(_exe: &Path) -> Option<Vec<u8>> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identifies_auxiliary_executables() {
+        for name in [
+            "unins000.exe",
+            "uninstall.exe",
+            "setup.exe",
+            "update.exe",
+            "updater.exe",
+            "crashpad_handler.exe",
+            "vc_redist.x64.exe",
+        ] {
+            assert!(is_auxiliary_exe(name), "{name}");
+        }
+        for name in ["chrome.exe", "Code.exe", "7zFM.exe"] {
+            assert!(!is_auxiliary_exe(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn chooses_real_app_over_auxiliary_and_prefers_name_match() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("update.exe"), vec![0u8; 4096]).unwrap();
+        std::fs::write(dir.path().join("app.exe"), vec![0u8; 100]).unwrap();
+        std::fs::write(dir.path().join("helper.exe"), vec![0u8; 8192]).unwrap();
+        let chosen = choose_exe(dir.path(), Some("app")).unwrap();
+        assert_eq!(chosen.file_name().unwrap(), "app.exe");
+    }
+
+    #[test]
+    fn chooses_largest_non_auxiliary_executable_without_name_match() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("unins000.exe"), vec![0u8; 9000]).unwrap();
+        std::fs::write(dir.path().join("small.exe"), vec![0u8; 100]).unwrap();
+        std::fs::write(dir.path().join("large.exe"), vec![0u8; 5000]).unwrap();
+        let chosen = choose_exe(dir.path(), Some("unrelated")).unwrap();
+        assert_eq!(chosen.file_name().unwrap(), "large.exe");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn extracts_icon_from_windows_explorer() {
+        let windir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into());
+        let exe = Path::new(&windir).join("explorer.exe");
+        let png = extract_exe_png(&exe).expect("explorer icon");
+        assert_eq!(&png[..8], &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]);
+    }
+
+    #[test]
+    fn missing_executable_returns_none() {
+        assert!(extract_exe_png(Path::new("Z:\\definitely-missing.exe")).is_none());
+    }
+}

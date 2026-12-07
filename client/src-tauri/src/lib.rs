@@ -3,6 +3,7 @@ pub mod catalog;
 pub mod commands;
 pub mod download;
 pub mod error;
+pub mod icons;
 pub mod install;
 pub mod matcher;
 pub mod net;
