@@ -35,6 +35,14 @@ EDITABLE_FIELDS: dict[str, type] = {
     "site_request_max_pending": int,
     "quarantine_max_bytes": int,
     "quarantine_timeout_s": float,
+    "keyword_research_enabled": bool,
+    "keyword_research_hour": int,
+    "keyword_research_max_keywords": int,
+    "keyword_research_queries_per_keyword": int,
+    "keyword_research_cooldown_days": int,
+    "keyword_retention_days": int,
+    "keyword_report_rate_limit": int,
+    "keyword_report_daily_limit": int,
 }
 
 _ENCRYPTED_PREFIX = "enc:"
@@ -124,6 +132,20 @@ def _validate_value(name: str, value: Any) -> None:
         _validate_range(name, value, minimum=1)
     elif name in {"site_request_rate_limit", "site_request_max_pending"}:
         _validate_range(name, value, minimum=0)
+    elif name == "keyword_research_hour":
+        _validate_range(name, value, minimum=0, maximum=23)
+    elif name == "keyword_research_max_keywords":
+        _validate_range(name, value, minimum=1, maximum=200)
+    elif name == "keyword_research_queries_per_keyword":
+        _validate_range(name, value, minimum=1, maximum=5)
+    elif name == "keyword_research_cooldown_days":
+        _validate_range(name, value, minimum=1, maximum=365)
+    elif name == "keyword_retention_days":
+        _validate_range(name, value, minimum=1, maximum=3650)
+    elif name == "keyword_report_rate_limit":
+        _validate_range(name, value, minimum=1, maximum=1000)
+    elif name == "keyword_report_daily_limit":
+        _validate_range(name, value, minimum=0, maximum=10000)
 
 
 def _seed_data(env: Settings) -> dict[str, Any]:

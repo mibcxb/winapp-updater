@@ -288,3 +288,50 @@ def test_runtime_settings_cache_reuses_until_version_changes(session, monkeypatc
 
     save_runtime_settings(session, {"llm_model": "fresh-model"}, updated_by="tester", env=env)
     assert cache.get(session, env).llm_model == "fresh-model"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("keyword_research_hour", -1),
+        ("keyword_research_hour", 24),
+        ("keyword_research_max_keywords", 0),
+        ("keyword_research_max_keywords", 201),
+        ("keyword_research_queries_per_keyword", 0),
+        ("keyword_research_queries_per_keyword", 6),
+        ("keyword_research_cooldown_days", 0),
+        ("keyword_retention_days", 0),
+        ("keyword_report_rate_limit", 0),
+        ("keyword_report_daily_limit", -1),
+    ],
+)
+def test_keyword_research_out_of_range_values_are_rejected(session, field, value):
+    env = make_env()
+    ensure_runtime_settings(session, env)
+
+    with pytest.raises(RuntimeSettingsError):
+        save_runtime_settings(session, {field: value}, updated_by="tester", env=env)
+
+    assert get_runtime_version(session) == 0
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("keyword_research_hour", 0),
+        ("keyword_research_hour", 23),
+        ("keyword_research_max_keywords", 1),
+        ("keyword_research_max_keywords", 200),
+        ("keyword_research_queries_per_keyword", 1),
+        ("keyword_research_queries_per_keyword", 5),
+        ("keyword_research_cooldown_days", 1),
+        ("keyword_retention_days", 1),
+        ("keyword_report_rate_limit", 1),
+        ("keyword_report_daily_limit", 0),
+    ],
+)
+def test_keyword_research_boundary_values_are_accepted(session, field, value):
+    env = make_env()
+    row = save_runtime_settings(session, {field: value}, updated_by="tester", env=env)
+    assert row.version == 1
+    assert load_effective_settings(session, env).__dict__[field] == value

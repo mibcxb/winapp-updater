@@ -18,7 +18,14 @@ branch_labels = None
 depends_on = None
 
 
-_TABLES_OWNED_BY_LATER_MIGRATIONS = {"site_requests", "runtime_settings", "analysis_runs"}
+_TABLES_OWNED_BY_LATER_MIGRATIONS = {
+    "site_requests",
+    "runtime_settings",
+    "analysis_runs",
+    "keyword_searches",
+    "keyword_research_runs",
+    "keyword_research",
+}
 
 
 def _baseline_tables():

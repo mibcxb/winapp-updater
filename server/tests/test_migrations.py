@@ -63,3 +63,26 @@ def test_management_console_migration_creates_tables(tmp_path):
 
     command.downgrade(config, "20261120_0002")
     assert not {"runtime_settings", "analysis_runs"} & set(inspect(engine).get_table_names())
+
+
+def test_keyword_research_migration_creates_tables(tmp_path):
+    url = f"sqlite+pysqlite:///{tmp_path / 'keyword.db'}"
+    config = Config(str(ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(ROOT / "migrations"))
+    config.set_main_option("sqlalchemy.url", url)
+    engine = create_engine(url)
+    keyword_tables = {"keyword_searches", "keyword_research_runs", "keyword_research"}
+
+    command.upgrade(config, "20261204_0003")
+    assert not keyword_tables & set(inspect(engine).get_table_names())
+
+    command.upgrade(config, "head")
+    tables = set(inspect(engine).get_table_names())
+    assert keyword_tables <= tables
+    indexes = {idx["name"] for idx in inspect(engine).get_indexes("keyword_searches")}
+    assert "ix_keyword_searches_normalized" in indexes
+    run_indexes = {idx["name"] for idx in inspect(engine).get_indexes("keyword_research_runs")}
+    assert "ix_keyword_research_runs_run_date" in run_indexes
+
+    command.downgrade(config, "20261204_0003")
+    assert not keyword_tables & set(inspect(engine).get_table_names())

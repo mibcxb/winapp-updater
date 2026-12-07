@@ -73,6 +73,14 @@ def test_compose_is_valid_and_wires_init_and_runtime_services():
         "EVIDENCE_RETENTION_DAYS",
         "QUARANTINE_MAX_BYTES",
         "QUARANTINE_TIMEOUT_S",
+        "KEYWORD_RESEARCH_ENABLED",
+        "KEYWORD_RESEARCH_HOUR",
+        "KEYWORD_RESEARCH_MAX_KEYWORDS",
+        "KEYWORD_RESEARCH_QUERIES_PER_KEYWORD",
+        "KEYWORD_RESEARCH_COOLDOWN_DAYS",
+        "KEYWORD_RETENTION_DAYS",
+        "KEYWORD_REPORT_RATE_LIMIT",
+        "KEYWORD_REPORT_DAILY_LIMIT",
     )
     for key in runtime_keys:
         assert key in api_env, key

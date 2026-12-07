@@ -37,6 +37,14 @@ class Settings:
     site_request_max_pending: int
     quarantine_max_bytes: int
     quarantine_timeout_s: float
+    keyword_research_enabled: bool
+    keyword_research_hour: int
+    keyword_research_max_keywords: int
+    keyword_research_queries_per_keyword: int
+    keyword_research_cooldown_days: int
+    keyword_retention_days: int
+    keyword_report_rate_limit: int
+    keyword_report_daily_limit: int
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -76,4 +84,19 @@ class Settings:
             site_request_max_pending=int(os.getenv("SITE_REQUEST_MAX_PENDING", "100")),
             quarantine_max_bytes=int(os.getenv("QUARANTINE_MAX_BYTES", str(2 * 1024 * 1024))),
             quarantine_timeout_s=float(os.getenv("QUARANTINE_TIMEOUT_S", "10")),
+            keyword_research_enabled=os.getenv("KEYWORD_RESEARCH_ENABLED", "true").lower()
+            not in ("0", "false", "no"),
+            keyword_research_hour=int(os.getenv("KEYWORD_RESEARCH_HOUR", "3")),
+            keyword_research_max_keywords=int(
+                os.getenv("KEYWORD_RESEARCH_MAX_KEYWORDS", "50")
+            ),
+            keyword_research_queries_per_keyword=int(
+                os.getenv("KEYWORD_RESEARCH_QUERIES_PER_KEYWORD", "2")
+            ),
+            keyword_research_cooldown_days=int(
+                os.getenv("KEYWORD_RESEARCH_COOLDOWN_DAYS", "30")
+            ),
+            keyword_retention_days=int(os.getenv("KEYWORD_RETENTION_DAYS", "180")),
+            keyword_report_rate_limit=int(os.getenv("KEYWORD_REPORT_RATE_LIMIT", "20")),
+            keyword_report_daily_limit=int(os.getenv("KEYWORD_REPORT_DAILY_LIMIT", "100")),
         )
