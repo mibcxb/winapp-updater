@@ -4,6 +4,15 @@ const TEST_PUBLIC_KEY: &str = "6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw=";
 
 fn main() {
     println!("cargo:rerun-if-env-changed=WINAPP_CATALOG_URL");
+    for icon in [
+        "icons/icon.ico",
+        "icons/icon.png",
+        "icons/32x32.png",
+        "icons/128x128.png",
+        "icons/128x128@2x.png",
+    ] {
+        println!("cargo:rerun-if-changed={icon}");
+    }
     if std::env::var("PROFILE").as_deref() == Ok("release") {
         let path = Path::new("keys.prod.json");
         println!("cargo:rerun-if-changed={}", path.display());
