@@ -81,6 +81,7 @@ def test_keyword_research_migration_creates_tables(tmp_path):
     assert keyword_tables <= tables
     indexes = {idx["name"] for idx in inspect(engine).get_indexes("keyword_searches")}
     assert "ix_keyword_searches_normalized" in indexes
+    assert "ix_keyword_searches_last_seen_at" in indexes
     run_indexes = {idx["name"] for idx in inspect(engine).get_indexes("keyword_research_runs")}
     assert "ix_keyword_research_runs_run_date" in run_indexes
 

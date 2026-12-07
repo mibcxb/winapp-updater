@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 import structlog
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from app.jobs import enqueue
@@ -208,8 +208,15 @@ def run_keyword_research(session: Session, deps: Deps) -> None:
     run = session.scalar(
         select(KeywordResearchRunRow).where(KeywordResearchRunRow.run_date == today)
     )
-    if run is not None and run.status in ("running", "completed"):
-        return
+    if run is not None:
+        if run.status == "completed":
+            return
+        if run.status == "running":
+            created = run.created_at
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=UTC)
+            if utcnow() - created < timedelta(hours=6):
+                return
     if run is None:
         run = KeywordResearchRunRow(run_date=today, status="running", stats={})
         session.add(run)
@@ -218,6 +225,9 @@ def run_keyword_research(session: Session, deps: Deps) -> None:
         run.error = None
         run.stats = {}
         run.finished_at = None
+    session.commit()
+    run_id = run.id
+    session.execute(delete(KeywordResearchRow).where(KeywordResearchRow.run_id == run_id))
     session.commit()
 
     if not settings.keyword_research_enabled:
@@ -233,72 +243,98 @@ def run_keyword_research(session: Session, deps: Deps) -> None:
         session.commit()
         return
 
-    now = utcnow()
-    cutoff = now - timedelta(days=settings.keyword_research_cooldown_days)
-    keywords = session.scalars(
-        select(KeywordSearchRow)
-        .where(
-            or_(
-                KeywordSearchRow.last_analyzed_at.is_(None),
-                KeywordSearchRow.last_analyzed_at < cutoff,
-            )
+    try:
+        now = utcnow()
+        retention_cutoff = now - timedelta(days=settings.keyword_retention_days)
+        purged = (
+            session.execute(
+                delete(KeywordSearchRow).where(
+                    KeywordSearchRow.last_seen_at < retention_cutoff
+                )
+            ).rowcount
+            or 0
         )
-        .order_by(KeywordSearchRow.count.desc(), KeywordSearchRow.last_seen_at.desc())
-        .limit(settings.keyword_research_max_keywords)
-    ).all()
-    if not keywords:
+        session.commit()
+        cutoff = now - timedelta(days=settings.keyword_research_cooldown_days)
+        keywords = session.scalars(
+            select(KeywordSearchRow)
+            .where(
+                or_(
+                    KeywordSearchRow.last_analyzed_at.is_(None),
+                    KeywordSearchRow.last_analyzed_at < cutoff,
+                )
+            )
+            .order_by(
+                KeywordSearchRow.count.desc(), KeywordSearchRow.last_seen_at.desc()
+            )
+            .limit(settings.keyword_research_max_keywords)
+        ).all()
+        if not keywords:
+            run.status = "completed"
+            run.stats = {"keywords": 0, "candidates": 0, "purged": purged}
+            run.finished_at = utcnow()
+            session.commit()
+            return
+
+        by_normalized = {row.normalized: row for row in keywords}
+        plan = _plan_keywords(deps, keywords, settings)
+        processed = 0
+        candidate_count = 0
+        for item in plan:
+            row = by_normalized.get(
+                normalize_keyword(item["keyword"])
+            ) or by_normalized.get(item.get("normalized", ""))
+            if row is None:
+                continue
+            decision = "noise"
+            status = "rejected"
+            reason = item.get("reason", "")
+            candidates: list[dict[str, Any]] = []
+            queries = item.get("queries", [])
+            if item.get("should_search"):
+                hits = _search(deps, queries)
+                if hits:
+                    candidates, reason = _pick_candidates(deps, row.keyword, hits)
+                else:
+                    reason = "no search hits"
+                if candidates:
+                    decision = "search"
+                    status = "pending_review"
+                    candidate_count += 1
+                else:
+                    decision = "no_match"
+            session.add(
+                KeywordResearchRow(
+                    run_id=run_id,
+                    keyword=row.keyword,
+                    normalized=row.normalized,
+                    decision=decision,
+                    reason=reason[:2000],
+                    queries=queries,
+                    candidates=candidates,
+                    status=status,
+                )
+            )
+            row.last_analyzed_at = now
+            processed += 1
+
         run.status = "completed"
-        run.stats = {"keywords": 0, "candidates": 0}
+        run.stats = {
+            "keywords": processed,
+            "candidates": candidate_count,
+            "purged": purged,
+        }
         run.finished_at = utcnow()
         session.commit()
-        return
-
-    by_normalized = {row.normalized: row for row in keywords}
-    plan = _plan_keywords(deps, keywords, settings)
-    processed = 0
-    candidate_count = 0
-    for item in plan:
-        row = by_normalized.get(normalize_keyword(item["keyword"])) or by_normalized.get(
-            item.get("normalized", "")
-        )
-        if row is None:
-            continue
-        decision = "noise"
-        status = "rejected"
-        reason = item.get("reason", "")
-        candidates: list[dict[str, Any]] = []
-        queries = item.get("queries", [])
-        if item.get("should_search"):
-            hits = _search(deps, queries)
-            if hits:
-                candidates, reason = _pick_candidates(deps, row.keyword, hits)
-            else:
-                reason = "no search hits"
-            if candidates:
-                decision = "search"
-                status = "pending_review"
-                candidate_count += 1
-            else:
-                decision = "no_match"
-        session.add(
-            KeywordResearchRow(
-                run_id=run.id,
-                keyword=row.keyword,
-                normalized=row.normalized,
-                decision=decision,
-                reason=reason[:2000],
-                queries=queries,
-                candidates=candidates,
-                status=status,
-            )
-        )
-        row.last_analyzed_at = now
-        processed += 1
-
-    run.status = "completed"
-    run.stats = {"keywords": processed, "candidates": candidate_count}
-    run.finished_at = utcnow()
-    session.commit()
+    except Exception as exc:
+        session.rollback()
+        failed = session.get(KeywordResearchRunRow, run_id)
+        if failed is not None:
+            failed.status = "failed"
+            failed.error = str(exc)[:2000]
+            failed.finished_at = utcnow()
+            session.commit()
+        raise
 
 
 def schedule_keyword_research(

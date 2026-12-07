@@ -157,6 +157,64 @@ def test_rejects_invalid_candidate_index_and_non_pending(client):
     assert again.status_code == 409
 
 
+def test_chinese_candidates_get_distinct_keys(client, monkeypatch):
+    test_client, engine, csrf = client
+    monkeypatch.setattr("app.api.validate_url", lambda url, hosts: url)
+    with Session(engine) as session:
+        run = KeywordResearchRunRow(
+            run_date="2026-12-08",
+            status="completed",
+            stats={"keywords": 2, "candidates": 2},
+        )
+        session.add(run)
+        session.commit()
+        rows = [
+            ("微信", "微信", "https://weixin.qq.com/"),
+            ("QQ", "QQ", "https://im.qq.com/"),
+        ]
+        ids = []
+        for keyword, name, site in rows:
+            row = KeywordResearchRow(
+                run_id=run.id,
+                keyword=keyword,
+                normalized=keyword.lower(),
+                decision="search",
+                reason="",
+                queries=[],
+                candidates=[
+                    {
+                        "name": name,
+                        "official_site": site,
+                        "download_page": None,
+                        "confidence": 0.9,
+                        "reason": "official",
+                    }
+                ],
+                status="pending_review",
+            )
+            session.add(row)
+            session.commit()
+            ids.append(row.id)
+
+    keys = []
+    for research_id in ids:
+        response = test_client.post(
+            f"/management/api/keyword-research/{research_id}/approve",
+            json={"candidate_index": 0},
+            headers={"X-CSRF-Token": csrf},
+        )
+        assert response.status_code == 200
+        keys.append(response.json()["key"])
+
+    assert keys[0] != keys[1]
+    with Session(engine) as session:
+        first = session.get(AppRow, keys[0])
+        second = session.get(AppRow, keys[1])
+        assert first is not None and second is not None
+        assert first.official_site == "https://weixin.qq.com/"
+        assert second.official_site == "https://im.qq.com/"
+
+
 def test_requires_csrf_for_mutations(client):
     test_client, engine, _ = client
     research_id = _seed(engine)

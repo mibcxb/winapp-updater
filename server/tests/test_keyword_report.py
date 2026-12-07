@@ -7,8 +7,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
+from starlette.requests import Request
 
 from app.db import init_db
+from app.keyword_report import KeywordReportLimiter, client_ip
 from app.main import create_app
 from app.models import KeywordSearchRow
 
@@ -81,3 +83,27 @@ def test_daily_limit_zero_disables_reporting(monkeypatch, tmp_path):
     client, _ = _client(monkeypatch, tmp_path, KEYWORD_REPORT_DAILY_LIMIT="0")
     response = client.post("/api/search-keywords", json={"query": "alpha"})
     assert response.status_code == 503
+
+
+def test_limiter_caps_distinct_ips():
+    limiter = KeywordReportLimiter(max_ips=2)
+    for ip in ("a", "b"):
+        assert limiter.allow(ip, max_per_hour=10, max_per_day=10, now=0)
+        limiter.record(ip, now=0)
+    assert not limiter.allow("c", max_per_hour=10, max_per_day=10, now=0)
+    assert len(limiter._events) <= 2
+
+
+def test_client_ip_uses_header_only_behind_private_peer():
+    private_scope = {
+        "type": "http",
+        "headers": [(b"x-real-ip", b"1.2.3.4")],
+        "client": ("10.0.0.1", 1),
+    }
+    public_scope = {
+        "type": "http",
+        "headers": [(b"x-real-ip", b"1.2.3.4")],
+        "client": ("8.8.8.8", 1),
+    }
+    assert client_ip(Request(private_scope)) == "1.2.3.4"
+    assert client_ip(Request(public_scope)) == "8.8.8.8"

@@ -52,6 +52,19 @@ def test_compose_is_valid_and_wires_init_and_runtime_services():
         assert key in api_env
     worker_env = services["worker"]["environment"]
     assert "CONFIG_SECRET" in worker_env
+    scheduler_env = services["scheduler"]["environment"]
+    assert scheduler_env["TZ"] == "Asia/Shanghai"
+    for key in (
+        "KEYWORD_RESEARCH_ENABLED",
+        "KEYWORD_RESEARCH_HOUR",
+        "KEYWORD_RESEARCH_MAX_KEYWORDS",
+        "KEYWORD_RESEARCH_QUERIES_PER_KEYWORD",
+        "KEYWORD_RESEARCH_COOLDOWN_DAYS",
+        "KEYWORD_RETENTION_DAYS",
+        "KEYWORD_REPORT_RATE_LIMIT",
+        "KEYWORD_REPORT_DAILY_LIMIT",
+    ):
+        assert key in scheduler_env, key
 
     # Every runtime setting the API seeds into runtime_settings must be present
     # in both processes with the same value; otherwise the first console save

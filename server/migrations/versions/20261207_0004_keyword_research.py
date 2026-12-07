@@ -33,6 +33,11 @@ def upgrade() -> None:
         ["normalized"],
         unique=True,
     )
+    op.create_index(
+        "ix_keyword_searches_last_seen_at",
+        "keyword_searches",
+        ["last_seen_at"],
+    )
 
     op.create_table(
         "keyword_research_runs",

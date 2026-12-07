@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import hashlib
+import secrets
+
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
@@ -7,6 +10,37 @@ from app.api import _site_slug, _validated_submission_url
 from app.catalog_build import registrable_domain
 from app.jobs import enqueue
 from app.models import AppRow, AuditRow, SiteRequestRow, utcnow
+
+
+def _unique_app_key(
+    session: Session,
+    row: SiteRequestRow,
+    source_url: str,
+    root: str,
+) -> tuple[str, AppRow | None]:
+    publisher = _site_slug(row.publisher or "user")
+    product = _site_slug(row.product_name or row.display_name)
+    base = f"{publisher}/{product}"[:200]
+    if base.endswith("/app") and root:
+        label = _site_slug(root.split(".")[0])
+        if label and label != "app":
+            base = f"{publisher}/{label}"[:200]
+    app = session.get(AppRow, base)
+    if app is None:
+        return base, None
+    if app.official_site == source_url and app.display_name == row.display_name:
+        return base, app
+    digest = hashlib.sha256(
+        f"{row.display_name}|{source_url}".encode()
+    ).hexdigest()[:8]
+    candidate = f"{base}-{digest}"[:200]
+    app = session.get(AppRow, candidate)
+    if app is None:
+        return candidate, None
+    if app.official_site == source_url and app.display_name == row.display_name:
+        return candidate, app
+    fallback = f"{base}-{digest}-{secrets.token_hex(2)}"[:200]
+    return fallback, session.get(AppRow, fallback)
 
 
 def approve_request(
@@ -26,11 +60,8 @@ def approve_request(
     source_url = result.get("source_url") or row.url
     host = _validated_submission_url(source_url)
     root = registrable_domain(host)
-    key = f"{_site_slug(row.publisher or 'user')}/{_site_slug(row.product_name or row.display_name)}"[
-        :200
-    ]
+    key, app = _unique_app_key(session, row, source_url, root)
 
-    app = session.get(AppRow, key)
     if app is None:
         app = AppRow(
             key=key,

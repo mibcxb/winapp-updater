@@ -8,7 +8,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.config import Settings
 from app.db import init_db, session_factory
-from app.models import AppRow, RuntimeSettingsRow
+from app.models import AppRow, RuntimeSettingsRow, utcnow
 from app.runtime_settings import (
     RuntimeSettingsCache,
     RuntimeSettingsError,
@@ -79,6 +79,27 @@ def test_ensure_runtime_settings_seeds_from_env(session):
     assert row.data["consecutive_hits_required"] == 2
     assert again.id == row.id
     assert len(session.scalars(select(RuntimeSettingsRow)).all()) == 1
+
+
+def test_ensure_backfills_missing_fields_from_env(session):
+    env = make_env()
+    session.add(
+        RuntimeSettingsRow(
+            id=1,
+            data={"llm_model": "legacy-model"},
+            version=1,
+            updated_at=utcnow(),
+            updated_by="api",
+        )
+    )
+    session.commit()
+
+    row = ensure_runtime_settings(session, env)
+
+    assert row.version == 2
+    assert row.data["llm_model"] == "legacy-model"
+    assert row.data["keyword_research_hour"] == 3
+    assert row.data["keyword_research_max_keywords"] == 50
 
 
 def test_save_and_load_effective_settings(session):

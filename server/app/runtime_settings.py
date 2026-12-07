@@ -167,6 +167,17 @@ def _seed_data(env: Settings) -> dict[str, Any]:
 def ensure_runtime_settings(session: Session, env: Settings) -> RuntimeSettingsRow:
     row = session.get(RuntimeSettingsRow, 1)
     if row is not None:
+        seeded = _seed_data(env)
+        data = dict(row.data or {})
+        missing = {key: value for key, value in seeded.items() if key not in data}
+        if missing:
+            data.update(missing)
+            row.data = data
+            row.version += 1
+            row.updated_at = utcnow()
+            row.updated_by = "management"
+            session.commit()
+            session.refresh(row)
         return row
     row = RuntimeSettingsRow(
         id=1,

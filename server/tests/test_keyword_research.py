@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -177,6 +177,65 @@ def test_same_day_run_is_not_repeated(session, tmp_path, monkeypatch):
 
     assert session.scalar(select(func.count()).select_from(KeywordResearchRunRow)) == 1
     assert session.scalar(select(func.count()).select_from(KeywordResearchRow)) == 0
+
+
+def test_failure_marks_run_failed_and_retry_works(session, tmp_path, monkeypatch):
+    _configured(monkeypatch)
+    _seed_keyword(session)
+    calls = {"n": 0}
+
+    def plan(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("transient failure")
+        return []
+
+    monkeypatch.setattr("app.keyword_research._plan_keywords", plan)
+
+    with pytest.raises(RuntimeError):
+        run_keyword_research(session, _deps(tmp_path, [], {}))
+    run = session.scalar(select(KeywordResearchRunRow))
+    assert run.status == "failed"
+    assert "transient failure" in (run.error or "")
+
+    run_keyword_research(session, _deps(tmp_path, [], {}))
+    session.refresh(run)
+    assert run.status == "completed"
+    assert run.error is None
+
+
+def test_purges_keywords_past_retention(session, tmp_path, monkeypatch):
+    _configured(monkeypatch)
+    monkeypatch.setenv("KEYWORD_RETENTION_DAYS", "180")
+    monkeypatch.setenv("KEYWORD_RESEARCH_MAX_KEYWORDS", "0")
+    old = utcnow() - timedelta(days=200)
+    recent = utcnow()
+    session.add(
+        KeywordSearchRow(
+            keyword="old",
+            normalized="old",
+            count=1,
+            first_seen_at=old,
+            last_seen_at=old,
+        )
+    )
+    session.add(
+        KeywordSearchRow(
+            keyword="recent",
+            normalized="recent",
+            count=1,
+            first_seen_at=recent,
+            last_seen_at=recent,
+        )
+    )
+    session.commit()
+
+    run_keyword_research(session, _deps(tmp_path, [], {}))
+
+    remaining = session.scalars(select(KeywordSearchRow)).all()
+    assert [row.normalized for row in remaining] == ["recent"]
+    run = session.scalar(select(KeywordResearchRunRow))
+    assert run.stats["purged"] == 1
 
 
 def test_scheduler_only_enqueues_after_configured_hour(session, monkeypatch):
