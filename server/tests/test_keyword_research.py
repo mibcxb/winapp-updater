@@ -1,0 +1,202 @@
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from app.db import init_db
+from app.keyword_research import run_keyword_research, schedule_keyword_research
+from app.llm import FakeLlm
+from app.models import (
+    KeywordResearchRow,
+    KeywordResearchRunRow,
+    KeywordSearchRow,
+    JobRow,
+    utcnow,
+)
+from app.pipeline import Deps
+from app.search import FakeSearch, SearchHit
+
+
+@pytest.fixture()
+def session():
+    engine = create_engine(
+        "sqlite+pysqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    init_db(engine)
+    with Session(engine) as db:
+        yield db
+
+
+def _deps(tmp_path: Path, responses, hits) -> Deps:
+    return Deps(
+        search=FakeSearch(hits),
+        crawler=object(),
+        llm=FakeLlm(responses),
+        storage=object(),
+        signing_key=object(),
+        key_id="test",
+        evidence_dir=tmp_path,
+    )
+
+
+def _seed_keyword(session: Session, text: str = "demo") -> None:
+    now = utcnow()
+    session.add(
+        KeywordSearchRow(
+            keyword=text,
+            normalized=text,
+            count=3,
+            first_seen_at=now,
+            last_seen_at=now,
+        )
+    )
+    session.commit()
+
+
+def _configured(monkeypatch) -> None:
+    monkeypatch.setenv("LLM_BASE_URL", "https://llm.example/v1")
+    monkeypatch.setenv("LLM_MODEL", "test-model")
+    monkeypatch.setenv("SEARCH_PROVIDER", "fake")
+
+
+def test_skips_without_llm_configuration(session, tmp_path, monkeypatch):
+    monkeypatch.setenv("LLM_BASE_URL", "")
+    monkeypatch.setenv("LLM_MODEL", "")
+    _seed_keyword(session)
+
+    run_keyword_research(session, _deps(tmp_path, [], {}))
+
+    run = session.scalar(select(KeywordResearchRunRow))
+    assert run is not None
+    assert run.status == "skipped"
+    assert session.scalar(select(func.count()).select_from(KeywordResearchRow)) == 0
+
+
+def test_produces_pending_review_candidate(session, tmp_path, monkeypatch):
+    _configured(monkeypatch)
+    _seed_keyword(session)
+    hits = {
+        "demo 官网": [
+            SearchHit(url="https://demo.example/", title="Demo", snippet="download"),
+        ]
+    }
+    responses = [
+        {
+            "items": [
+                {
+                    "keyword": "demo",
+                    "normalized": "demo",
+                    "should_search": True,
+                    "reason": "software",
+                    "queries": ["demo 官网"],
+                }
+            ]
+        },
+        {
+            "software_exists": True,
+            "candidates": [
+                {
+                    "name": "Demo",
+                    "official_site": "https://demo.example/",
+                    "download_page": "https://demo.example/download",
+                    "confidence": 0.9,
+                    "reason": "official site",
+                }
+            ],
+        },
+    ]
+
+    run_keyword_research(session, _deps(tmp_path, responses, hits))
+
+    research = session.scalar(select(KeywordResearchRow))
+    assert research is not None
+    assert research.status == "pending_review"
+    assert research.candidates[0]["official_site"] == "https://demo.example/"
+    run = session.scalar(select(KeywordResearchRunRow))
+    assert run.status == "completed"
+    keyword = session.scalar(select(KeywordSearchRow))
+    assert keyword.last_analyzed_at is not None
+
+
+def test_drops_candidate_url_not_in_search_hits(session, tmp_path, monkeypatch):
+    _configured(monkeypatch)
+    _seed_keyword(session)
+    hits = {"demo 官网": [SearchHit(url="https://demo.example/", title="Demo")]}
+    responses = [
+        {
+            "items": [
+                {
+                    "keyword": "demo",
+                    "normalized": "demo",
+                    "should_search": True,
+                    "reason": "software",
+                    "queries": ["demo 官网"],
+                }
+            ]
+        },
+        {
+            "software_exists": True,
+            "candidates": [
+                {
+                    "name": "Fake",
+                    "official_site": "https://evil.example/",
+                    "confidence": 1.0,
+                    "reason": "invented",
+                }
+            ],
+        },
+    ]
+
+    run_keyword_research(session, _deps(tmp_path, responses, hits))
+
+    research = session.scalar(select(KeywordResearchRow))
+    assert research.candidates == []
+    assert research.decision == "no_match"
+
+
+def test_same_day_run_is_not_repeated(session, tmp_path, monkeypatch):
+    _configured(monkeypatch)
+    _seed_keyword(session)
+    session.add(
+        KeywordResearchRunRow(
+            run_date=datetime.now().astimezone().date().isoformat(),
+            status="completed",
+            stats={"keywords": 0},
+        )
+    )
+    session.commit()
+
+    run_keyword_research(session, _deps(tmp_path, [], {}))
+
+    assert session.scalar(select(func.count()).select_from(KeywordResearchRunRow)) == 1
+    assert session.scalar(select(func.count()).select_from(KeywordResearchRow)) == 0
+
+
+def test_scheduler_only_enqueues_after_configured_hour(session, monkeypatch):
+    monkeypatch.setenv("KEYWORD_RESEARCH_ENABLED", "true")
+    monkeypatch.setenv("KEYWORD_RESEARCH_HOUR", "3")
+
+    before = datetime(2026, 12, 7, 2, 0).astimezone()
+    after = datetime(2026, 12, 7, 3, 0).astimezone()
+
+    assert schedule_keyword_research(session, before) is None
+    job_id = schedule_keyword_research(session, after)
+    assert job_id is not None
+    assert session.scalar(select(JobRow).where(JobRow.id == job_id)) is not None
+
+    session.add(
+        KeywordResearchRunRow(
+            run_date=after.date().isoformat(),
+            status="completed",
+            stats={"keywords": 0},
+        )
+    )
+    session.commit()
+    assert schedule_keyword_research(session, after) is None

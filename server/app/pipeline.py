@@ -416,6 +416,10 @@ def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
             _parse_site_request(session, job.id, request_id, deps)
         elif job.type == "analyze_site":
             _analyze_site(session, job, deps)
+        elif job.type == "keyword_research":
+            from app.keyword_research import run_keyword_research
+
+            run_keyword_research(session, deps)
         elif job.type == "expire_stale":
             now = utcnow()
             cutoff = now - timedelta(days=7)

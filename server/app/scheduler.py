@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.jobs import backoff_seconds, enqueue
+from app.keyword_research import schedule_keyword_research
 from app.log import configure_logging
 from app.models import AppRow
 
@@ -54,6 +55,7 @@ def main() -> None:
     while True:
         with factory() as session:
             schedule_due(session)
+            schedule_keyword_research(session)
             if time.monotonic() - last_expire >= 3600:
                 enqueue_expire(session)
                 last_expire = time.monotonic()
