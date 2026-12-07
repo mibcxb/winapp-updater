@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>Winapp Updater · Green Logo</title>
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 48px;
+      background: #f3f8f6;
+      color: #101828;
+      font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    }
+    h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: -0.02em; }
+    .sub { margin: 0 0 32px; color: #667085; font-size: 13px; }
+    .grid { display: grid; gap: 20px; max-width: 1180px; }
+    .card {
+      padding: 34px;
+      border: 1px solid #dfe9e4;
+      border-radius: 20px;
+      background: #fff;
+      box-shadow: 0 18px 44px -32px rgba(16, 24, 40, 0.35);
+    }
+    .card.dark { background: #0d1514; border-color: #1d2c29; }
+    .label {
+      margin: 0 0 20px;
+      color: #8aa39a;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+    }
+    .lockup { display: block; width: 100%; max-width: 760px; height: auto; }
+    .sizes { display: flex; align-items: flex-end; gap: 28px; flex-wrap: wrap; }
+    .size { display: grid; justify-items: center; gap: 9px; color: #8aa39a; font-size: 11px; }
+    .palette { display: flex; gap: 10px; flex-wrap: wrap; }
+    .swatch { width: 118px; padding: 10px 12px; border: 1px solid #dfe9e4; border-radius: 10px; font-size: 10px; color: #667085; }
+    .chip { height: 34px; margin-bottom: 7px; border-radius: 7px; }
+    .compare { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+    .compare figure { margin: 0; display: grid; justify-items: center; gap: 8px; color: #8aa39a; font-size: 11px; }
+    .compare img { width: 88px; height: 88px; }
+  </style>
+</head>
+<body>
+  <h1>Winapp Updater · Green</h1>
+  <p class="sub">保留盾牌和双层上箭头，把底色换成翡翠绿到深绿的渐变。</p>
+
+  <div class="grid">
+    <section class="card">
+      <p class="label">Primary lockup</p>
+      <img class="lockup" src="logo-lockup-green.svg" alt="Winapp Updater green lockup" />
+    </section>
+
+    <section class="card dark">
+      <p class="label" style="color:#64786f">Dark lockup</p>
+      <img class="lockup" src="logo-lockup-dark-green.svg" alt="Winapp Updater green lockup on dark" />
+    </section>
+
+    <section class="card">
+      <p class="label">App mark sizes</p>
+      <div class="sizes">
+        <span class="size"><img src="logo-mark-green.svg" width="256" height="256" alt="" /><span>256</span></span>
+        <span class="size"><img src="logo-mark-green.svg" width="128" height="128" alt="" /><span>128</span></span>
+        <span class="size"><img src="logo-mark-green.svg" width="64" height="64" alt="" /><span>64</span></span>
+        <span class="size"><img src="logo-mark-green.svg" width="48" height="48" alt="" /><span>48</span></span>
+        <span class="size"><img src="logo-mark-green.svg" width="32" height="32" alt="" /><span>32</span></span>
+        <span class="size"><img src="logo-mark-green.svg" width="24" height="24" alt="" /><span>24</span></span>
+        <span class="size"><img src="logo-mark-green.svg" width="16" height="16" alt="" /><span>16</span></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <p class="label">Compare</p>
+      <div class="compare">
+        <figure><img src="logo-mark.svg" alt="" /><figcaption>Blue / current</figcaption></figure>
+        <figure><img src="logo-mark-green.svg" alt="" /><figcaption>Green / variant</figcaption></figure>
+      </div>
+    </section>
+
+    <section class="card">
+      <p class="label">Palette</p>
+      <div class="palette">
+        <span class="swatch"><span class="chip" style="background:#34d399"></span>#34D399</span>
+        <span class="swatch"><span class="chip" style="background:#10b981"></span>#10B981</span>
+        <span class="swatch"><span class="chip" style="background:#047857"></span>#047857</span>
+        <span class="swatch"><span class="chip" style="background:#0f766e"></span>#0F766E</span>
+        <span class="swatch"><span class="chip" style="background:#101828"></span>#101828</span>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

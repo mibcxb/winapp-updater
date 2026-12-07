@@ -14,6 +14,10 @@
 | `logo-lockup.svg` | Horizontal lockup on light backgrounds |
 | `logo-lockup-dark.svg` | Horizontal lockup on dark backgrounds |
 | `logo-preview.html` | Visual contact sheet and size check |
+| `logo-mark-green.svg` | Green app icon variant |
+| `logo-lockup-green.svg` | Green horizontal lockup, light background |
+| `logo-lockup-dark-green.svg` | Green horizontal lockup, dark background |
+| `logo-preview-green.html` | Green variant contact sheet |
 
 ## Colors
 
@@ -24,6 +28,15 @@
 | Violet | `#7C3AED` |
 | Ink | `#101828` |
 | Canvas | `#F3F6FC` |
+
+### Green variant
+
+| Role | Hex |
+|---|---|
+| Light green | `#34D399` |
+| Emerald | `#10B981` |
+| Deep green | `#047857` |
+| Teal ink | `#0F766E` |
 
 ## Usage
 

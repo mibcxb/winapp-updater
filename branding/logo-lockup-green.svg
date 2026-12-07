@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 360" role="img" aria-label="Winapp Updater">
+  <defs>
+    <linearGradient id="tile" x1="72" y1="48" x2="448" y2="472" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#34D399"/>
+      <stop offset="0.55" stop-color="#10B981"/>
+      <stop offset="1" stop-color="#047857"/>
+    </linearGradient>
+    <linearGradient id="chev" x1="178" y1="184" x2="334" y2="330" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#059669"/>
+      <stop offset="1" stop-color="#0F766E"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="translate(138 96) rotate(45) scale(430)">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.25"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <g transform="translate(48 62) scale(0.46)">
+    <rect x="24" y="24" width="464" height="464" rx="116" fill="url(#tile)"/>
+    <rect x="24" y="24" width="464" height="464" rx="116" fill="url(#glow)"/>
+    <rect x="25" y="25" width="462" height="462" rx="115" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="2"/>
+    <path d="M256 92 396 148V252c0 86-60 152-140 180-80-28-140-94-140-180V148Z" fill="#FFFFFF"/>
+    <path d="m178 262 78-78 78 78" fill="none" stroke="url(#chev)" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="m178 330 78-78 78 78" fill="none" stroke="url(#chev)" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <g font-family="Segoe UI Variable Display, Segoe UI, Microsoft YaHei UI, sans-serif">
+    <text x="330" y="170" fill="#101828" font-size="94" font-weight="700" letter-spacing="-2.5">WINAPP</text>
+    <text x="334" y="228" fill="#667085" font-size="32" font-weight="600" letter-spacing="8.5">UPDATER</text>
+    <text x="335" y="284" fill="#98A2B3" font-size="27" font-weight="500" letter-spacing="2">应用更新检查</text>
+  </g>
+</svg>
