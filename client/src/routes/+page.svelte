@@ -1737,13 +1737,22 @@
   }
 
   .btn-ghost {
-    background: transparent;
-    color: var(--muted);
+    border-color: var(--border);
+    background: var(--surface-2);
+    color: var(--text-soft);
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
   }
 
   .btn-ghost:hover:not(:disabled) {
+    border-color: var(--border-strong);
     background: var(--surface-3);
     color: var(--text);
+  }
+
+  .btn-ghost.danger-text:hover:not(:disabled) {
+    border-color: #f0c4c0;
+    background: var(--danger-soft);
+    color: var(--danger);
   }
 
   .icon-btn {
@@ -2348,7 +2357,7 @@
 
   .compact-actions {
     display: flex;
-    gap: 8px;
+    gap: 6px;
     justify-content: flex-end;
     align-items: center;
   }
@@ -2406,7 +2415,7 @@
   }
 
   .app-actions .btn {
-    padding: 7px 10px;
+    padding: 8px 11px;
     font-size: 12.5px;
   }
 
@@ -2493,19 +2502,35 @@
   }
 
   .link-btn {
-    padding: 2px 4px;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--primary);
-    font-size: 12.5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 4px 9px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--surface-2);
+    color: var(--text-soft);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
   }
 
   .link-btn:hover:not(:disabled) {
-    background: var(--primary-soft);
+    border-color: var(--border-strong);
+    background: var(--surface-3);
+    color: var(--text);
+  }
+
+  .link-btn.danger-text:hover:not(:disabled) {
+    border-color: #f0c4c0;
+    background: var(--danger-soft);
+    color: var(--danger);
   }
 
   .link-btn:disabled {
+    background: var(--surface-2);
     color: var(--muted);
     cursor: not-allowed;
     opacity: 0.55;
@@ -3147,7 +3172,7 @@
 
   .browse-links {
     display: flex;
-    gap: 12px;
+    gap: 8px;
     margin-top: 6px;
     padding-top: 8px;
     border-top: 1px dashed var(--border);
