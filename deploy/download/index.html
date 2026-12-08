@@ -68,6 +68,14 @@
     .feature-icon svg { width: 18px; height: 18px; }
     .feature h3 { margin: 14px 0 5px; font-size: 14px; }
     .feature p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
+    .portable { display: flex; align-items: center; justify-content: space-between; gap: 22px; margin-top: 22px; padding: 22px; border: 1px solid var(--border); border-radius: 16px; background: rgba(255,255,255,0.78); }
+    .portable h2 { margin: 0 0 5px; font-size: 14px; }
+    .portable p { max-width: 650px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
+    .portable-side { display: grid; flex: 0 0 auto; justify-items: end; gap: 7px; }
+    .download-secondary { display: inline-flex; align-items: center; padding: 9px 14px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--text); font-size: 12px; font-weight: 600; text-decoration: none; }
+    .download-secondary:hover { border-color: #b8d8cb; }
+    .portable-meta { color: var(--muted); font-size: 10px; }
+    .portable-hash { max-width: 290px; color: #8aa39a; font-family: "Cascadia Code", Consolas, monospace; font-size: 9px; line-height: 1.5; text-align: right; word-break: break-all; }
     .disclaimer { margin-top: 22px; padding: 18px 22px; border: 1px solid var(--border); border-radius: 14px; background: rgba(255,255,255,0.65); }
     .disclaimer strong { display: block; margin-bottom: 5px; font-size: 12px; }
     .disclaimer p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.7; }
@@ -77,6 +85,9 @@
       .hero { grid-template-columns: 1fr; margin-top: 30px; }
       .features { grid-template-columns: 1fr; }
       .hero-main { padding: 34px 24px; }
+      .portable { align-items: flex-start; flex-direction: column; }
+      .portable-side { justify-items: start; }
+      .portable-hash { text-align: left; }
     }
     @media (max-width: 560px) {
       .shell { width: min(100% - 28px, 1120px); padding-top: 18px; }
@@ -169,6 +180,18 @@
         <h3>结果分类</h3>
         <p>扫描结果分为可更新、已是最新、未识别和已跳过。</p>
       </article>
+    </section>
+
+    <section class="portable">
+      <div>
+        <h2>免安装版</h2>
+        <p>下载 ZIP，解压到可写目录后运行 <code>winapp-updater.exe</code>。设置、缓存、日志和下载文件都保存在程序目录的 <code>data\</code> 下。</p>
+      </div>
+      <div class="portable-side">
+        <a class="download-secondary" href="winapp-updater_1.0.0_x64-portable.zip" download>下载免安装 ZIP</a>
+        <span class="portable-meta">__PORTABLE_SIZE__</span>
+        <span class="portable-hash">SHA-256 __PORTABLE_SHA256__</span>
+      </div>
     </section>
 
     <section class="disclaimer">
