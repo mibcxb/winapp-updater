@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Winapp Updater 1.0.0 · 个人自用工具</title>
-  <meta name="description" content="Winapp Updater 1.0.0 下载。个人自用的 Windows 应用更新检查工具，按目录检查版本并校验下载文件。" />
+  <title>Winapp Updater 1.0.0 · 开发中</title>
+  <meta name="description" content="Winapp Updater 1.0.0 下载。项目仍在开发中，服务端暂未启用，目前还不适合正常使用。" />
   <style>
     :root {
       color-scheme: light;
@@ -31,6 +31,9 @@
     }
     .shell { width: min(1120px, calc(100% - 48px)); margin: 0 auto; padding: 28px 0 44px; }
     header { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+    .dev-notice { display: flex; align-items: flex-start; gap: 10px; margin-top: 22px; padding: 13px 16px; border: 1px solid #f0d9a8; border-radius: 12px; background: #fdf6e6; color: #7a4d08; font-size: 12px; line-height: 1.65; }
+    .dev-notice strong { flex: 0 0 auto; padding: 1px 8px; border-radius: 999px; background: #f5e2b8; color: #7a4d08; font-size: 11px; }
+    .dev-notice span { min-width: 0; }
     .brand { display: flex; align-items: center; gap: 11px; color: var(--text); text-decoration: none; }
     .brand svg { width: 42px; height: 42px; border-radius: 12px; box-shadow: 0 10px 22px -12px rgba(16, 185, 129, 0.8); }
     .brand b { display: block; font-size: 15px; letter-spacing: -0.01em; }
@@ -105,6 +108,11 @@
       </a>
     </header>
 
+    <div class="dev-notice" role="status">
+      <strong>开发中</strong>
+      <span>服务端暂时没有启用，整个程序仍在开发阶段，目前还达不到正常使用的程度。当前安装包仅供开发测试，请勿用于生产或重要环境。</span>
+    </div>
+
     <main class="hero">
       <section class="hero-main">
         <span class="badge"><i></i>Version 1.0.0 · Windows x64</span>
@@ -119,7 +127,7 @@
             </svg>
             下载安装包
           </a>
-          <span class="cta-note">NSIS 安装器 · 当前用户安装 · 无需管理员权限</span>
+          <span class="cta-note">当前仅供开发测试 · NSIS 安装器 · 当前用户安装</span>
         </div>
         <ul class="trust">
           <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.5l4 4L19 7"/></svg>按目录检查</li>
