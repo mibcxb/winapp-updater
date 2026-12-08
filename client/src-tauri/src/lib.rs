@@ -8,6 +8,7 @@ pub mod install;
 pub mod matcher;
 pub mod net;
 pub mod orchestrate;
+pub mod process;
 pub mod scan;
 pub mod state;
 pub mod types;

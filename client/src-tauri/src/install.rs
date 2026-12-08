@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::process::Command;
 
 use crate::error::InstallError;
 
@@ -46,7 +45,7 @@ pub fn install_error_for_code(code: Option<i32>) -> InstallError {
 
 pub fn launch_installer(path: &Path, kind: &str) -> Result<(), InstallError> {
     let (program, args) = installer_command(path, kind);
-    let output = Command::new(program)
+    let output = crate::process::hidden_command(program)
         .args(args)
         .output()
         .map_err(|e| InstallError::Launch(e.to_string()))?;

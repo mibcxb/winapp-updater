@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use crate::error::UninstallError;
 use crate::scan::path_key;
@@ -149,7 +148,7 @@ pub fn portable_dir_is_shared(
 
 pub fn launch_uninstaller(program: &str, args: Option<&str>) -> Result<(), UninstallError> {
     let (program, args) = uninstaller_command(program, args);
-    let output = Command::new(program)
+    let output = crate::process::hidden_command(program)
         .args(args)
         .output()
         .map_err(|err| UninstallError::Launch(err.to_string()))?;
@@ -187,7 +186,7 @@ pub fn portable_uninstall_script(dir: &Path) -> String {
 
 pub fn run_portable_uninstall(dir: &Path) -> Result<(), UninstallError> {
     let script = portable_uninstall_script(dir);
-    let output = Command::new("powershell")
+    let output = crate::process::hidden_command("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", script.as_str()])
         .output()
         .map_err(|err| UninstallError::Launch(err.to_string()))?;

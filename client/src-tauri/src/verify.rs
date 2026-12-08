@@ -101,8 +101,6 @@ pub fn signed_by_expected(info: &SignatureInfo, expected: &[String]) -> bool {
 
 #[cfg(windows)]
 pub fn verify_signature(path: &Path) -> Result<SignatureInfo, VerifyError> {
-    use std::process::Command;
-
     let escaped = path.to_string_lossy().replace('\'', "''");
     let script = format!(
         "$ErrorActionPreference='SilentlyContinue'; \
@@ -110,7 +108,7 @@ pub fn verify_signature(path: &Path) -> Result<SignatureInfo, VerifyError> {
          \"$($sig.Status)|$($sig.SignerCertificate.Subject)\"",
         escaped
     );
-    let output = Command::new("powershell")
+    let output = crate::process::hidden_command("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .output()
         .map_err(|e| VerifyError::Command(e.to_string()))?;

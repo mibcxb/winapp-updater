@@ -118,9 +118,7 @@ $items | ConvertTo-Json -Compress
 
 #[cfg(windows)]
 pub fn scan_desktop_shortcuts() -> Result<Vec<ShortcutInfo>, ScanError> {
-    use std::process::Command;
-
-    let output = Command::new("powershell")
+    let output = crate::process::hidden_command("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
         .output()
         .map_err(|e| ScanError::Shortcut(e.to_string()))?;
