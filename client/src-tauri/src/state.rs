@@ -61,7 +61,17 @@ impl Default for Settings {
     }
 }
 
+fn portable_dir_for(exe: &Path) -> Option<PathBuf> {
+    let base = exe.parent()?;
+    base.join("portable.flag").is_file().then(|| base.join("data"))
+}
+
 pub fn data_dir() -> PathBuf {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = portable_dir_for(&exe) {
+            return dir;
+        }
+    }
     dirs::data_local_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("winapp-updater")
@@ -86,4 +96,26 @@ pub fn save_json<T: Serialize>(dir: &Path, name: &str, value: &T) -> io::Result<
 
 pub fn save_settings(dir: &Path, settings: &Settings) -> io::Result<()> {
     save_json(dir, "settings.json", settings)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn portable_marker_uses_data_beside_the_executable() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("winapp-updater.exe");
+        std::fs::write(&exe, b"").unwrap();
+        std::fs::write(dir.path().join("portable.flag"), b"").unwrap();
+        assert_eq!(portable_dir_for(&exe), Some(dir.path().join("data")));
+    }
+
+    #[test]
+    fn without_marker_no_portable_dir_is_used() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("winapp-updater.exe");
+        std::fs::write(&exe, b"").unwrap();
+        assert!(portable_dir_for(&exe).is_none());
+    }
 }
