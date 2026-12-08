@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>下载 Winapp Updater 1.0.0</title>
-  <meta name="description" content="下载 Winapp Updater 1.0.0：从官方来源检查并安装 Windows 应用更新，内置 SHA-256 与数字签名校验。" />
+  <title>Winapp Updater 1.0.0 · 个人自用工具</title>
+  <meta name="description" content="Winapp Updater 1.0.0 下载。个人自用的 Windows 应用更新检查工具，按目录检查版本并校验下载文件。" />
   <style>
     :root {
       color-scheme: light;
@@ -35,15 +35,11 @@
     .brand svg { width: 42px; height: 42px; border-radius: 12px; box-shadow: 0 10px 22px -12px rgba(16, 185, 129, 0.8); }
     .brand b { display: block; font-size: 15px; letter-spacing: -0.01em; }
     .brand span { display: block; margin-top: 1px; color: var(--muted); font-size: 11px; letter-spacing: 0.08em; }
-    .top-links { display: flex; align-items: center; gap: 8px; }
-    .top-links a { padding: 8px 12px; border: 1px solid var(--border); border-radius: 9px; background: rgba(255,255,255,0.75); color: var(--text); font-size: 12px; font-weight: 600; text-decoration: none; }
-    .top-links a:hover { border-color: #b8d8cb; }
     .hero { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(300px, 0.8fr); gap: 22px; align-items: stretch; margin-top: 46px; }
     .hero-main { padding: 46px 44px; border: 1px solid var(--border); border-radius: 24px; background: var(--surface); box-shadow: var(--shadow); }
     .badge { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border: 1px solid #bfe8d8; border-radius: 999px; background: var(--green-soft); color: var(--green-deep); font-size: 11px; font-weight: 700; letter-spacing: 0.02em; }
     .badge i { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(16,185,129,0.14); }
-    h1 { margin: 20px 0 0; font-size: clamp(34px, 4.6vw, 56px); line-height: 1.08; letter-spacing: -0.04em; font-weight: 750; }
-    h1 em { color: var(--green-deep); font-style: normal; }
+    h1 { margin: 20px 0 0; font-size: clamp(30px, 3.8vw, 44px); line-height: 1.16; letter-spacing: -0.03em; font-weight: 720; }
     .lead { max-width: 540px; margin: 18px 0 0; color: var(--muted); font-size: 14px; line-height: 1.8; }
     .cta { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
     .download { display: inline-flex; align-items: center; gap: 9px; padding: 13px 20px; border-radius: 11px; background: linear-gradient(135deg, #34d399, #10b981 58%, #047857); box-shadow: 0 16px 30px -18px rgba(4,120,87,0.9); color: #fff; font-size: 14px; font-weight: 700; text-decoration: none; }
@@ -59,7 +55,7 @@
     .version small { margin-left: 6px; color: #5f7d71; font-size: 13px; letter-spacing: 0; }
     .release dl { display: grid; gap: 11px; margin: 26px 0 0; }
     .release dl div { display: flex; justify-content: space-between; gap: 16px; padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.08); font-size: 12px; }
-    .release dt { color: #7f9b8e; }
+    .release dt { color: #7f9b8e; white-space: nowrap; }
     .release dd { margin: 0; color: #d8ebe2; text-align: right; word-break: break-all; }
     .hash { font-family: "Cascadia Code", Consolas, monospace; font-size: 10px; line-height: 1.5; }
     .release-foot { margin: 22px 0 0; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.08); color: #6f8c7f; font-size: 11px; line-height: 1.65; }
@@ -69,6 +65,9 @@
     .feature-icon svg { width: 18px; height: 18px; }
     .feature h3 { margin: 14px 0 5px; font-size: 14px; }
     .feature p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
+    .disclaimer { margin-top: 22px; padding: 18px 22px; border: 1px solid var(--border); border-radius: 14px; background: rgba(255,255,255,0.65); }
+    .disclaimer strong { display: block; margin-bottom: 5px; font-size: 12px; }
+    .disclaimer p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.7; }
     footer { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 30px; padding-top: 18px; border-top: 1px solid var(--border); color: #8aa39a; font-size: 11px; }
     footer a { color: #5c7a6d; text-decoration: none; }
     @media (max-width: 860px) {
@@ -79,7 +78,6 @@
     @media (max-width: 560px) {
       .shell { width: min(100% - 28px, 1120px); padding-top: 18px; }
       header { align-items: flex-start; }
-      .top-links a:first-child { display: none; }
       .hero-main { border-radius: 18px; }
       h1 { font-size: 34px; }
     }
@@ -105,32 +103,28 @@
         </svg>
         <span><b>Winapp Updater</b><span>WINDOWS APP UPDATES</span></span>
       </a>
-      <nav class="top-links">
-        <a href="../current/index.json">应用目录</a>
-        <a href="../management/">管理台</a>
-      </nav>
     </header>
 
     <main class="hero">
       <section class="hero-main">
         <span class="badge"><i></i>Version 1.0.0 · Windows x64</span>
-        <h1>应用更新，<br /><em>从可信来源开始。</em></h1>
+        <h1>一个自用的<br />应用更新检查工具。</h1>
         <p class="lead">
-          扫描本机应用，只从官方来源下载安装包。版本、SHA-256 与目录要求的数字签名校验通过后，才会启动安装器。
+          用于 Windows 10 / 11。扫描本机应用，按签名目录中的地址检查版本；下载后校验大小、SHA-256 和数字签名。
         </p>
         <div class="cta">
           <a class="download" href="winapp-updater_1.0.0_x64-setup.exe" download>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
               <path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>
             </svg>
-            下载 Windows 安装包
+            下载安装包
           </a>
           <span class="cta-note">NSIS 安装器 · 当前用户安装 · 无需管理员权限</span>
         </div>
         <ul class="trust">
-          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.5l4 4L19 7"/></svg>官方域名白名单</li>
-          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.5l4 4L19 7"/></svg>SHA-256 完整性</li>
-          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.5l4 4L19 7"/></svg>Authenticode 签名</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.5l4 4L19 7"/></svg>按目录检查</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.5l4 4L19 7"/></svg>哈希校验</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.5l4 4L19 7"/></svg>签名校验</li>
         </ul>
       </section>
 
@@ -154,24 +148,32 @@
     <section class="features">
       <article class="feature">
         <span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l7 3.5v5.2c0 4.3-3 7.7-7 9.3-4-1.6-7-5-7-9.3V6.5L12 3z"/><path d="m9 12 2 2 4-4"/></svg></span>
-        <h3>官方来源</h3>
-        <p>安装包只允许来自目录声明的官方域名，并校验大小与哈希。</p>
+        <h3>按目录检查</h3>
+        <p>应用版本以签名目录为准，只访问目录声明的地址。</p>
       </article>
       <article class="feature">
         <span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7.5 12 12l8-4.5"/><path d="M4 16.5 12 21l8-4.5"/><path d="M12 12v9"/><path d="M4 7.5 12 3l8 4.5"/></svg></span>
-        <h3>可验证目录</h3>
-        <p>目录由固定密钥签名，客户端验签后才会采用，防止内容被替换。</p>
+        <h3>文件校验</h3>
+        <p>下载后校验大小和 SHA-256；目录要求时校验数字签名。</p>
       </article>
       <article class="feature">
         <span class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v4"/><path d="M12 17v4"/><path d="M3 12h4"/><path d="M17 12h4"/><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/></svg></span>
-        <h3>更新可追踪</h3>
-        <p>扫描结果区分可更新、已是最新、未识别和已跳过，操作更清晰。</p>
+        <h3>结果分类</h3>
+        <p>扫描结果分为可更新、已是最新、未识别和已跳过。</p>
       </article>
     </section>
 
+    <section class="disclaimer">
+      <strong>使用说明</strong>
+      <p>
+        本项目主要用于个人使用，不提供任何明示或暗示的保证，也不对使用者负责。
+        因使用本工具造成的数据丢失、系统异常或更新失败，需自行承担。
+      </p>
+    </section>
+
     <footer>
-      <span>Winapp Updater 1.0.0 · 官方下载页</span>
-      <span><a href="../current/index.json">应用目录</a> · <a href="../management/">管理台</a></span>
+      <span>Winapp Updater 1.0.0 · 个人自用工具</span>
+      <span>按现状提供，请自行判断是否使用</span>
     </footer>
   </div>
 </body>
