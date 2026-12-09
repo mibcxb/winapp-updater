@@ -462,6 +462,111 @@ def test_approve_requires_parsed_and_creates_landing_app(managed, monkeypatch):
     )
     assert pending.status_code == 409
 
+
+def test_approve_reuses_existing_app_by_official_host(managed, monkeypatch):
+    client, engine = managed
+    csrf = _login(client)
+    monkeypatch.setattr("app.api.validate_url", lambda url, hosts: url)
+
+    with Session(engine) as db:
+        db.add(
+            AppRow(
+                key="7zip/7zip",
+                display_name="7-Zip",
+                aliases=[],
+                publisher_names=["Igor Pavlov"],
+                product_names=["7-Zip"],
+                exe_names=[],
+                official_site="https://www.7-zip.org/",
+                official_hosts=["7-zip.org"],
+                status="stale",
+                next_run_at=utcnow(),
+                fail_streak=3,
+            )
+        )
+        db.add(
+            _site_request(
+                "h" * 32,
+                status="parsed",
+                display_name="7-Zip 24.09 (x64)",
+                publisher="Igor Pavlov",
+                product_name=None,
+                exe_name="7zFM.exe",
+                url="https://www.7-zip.org/",
+                result={"source_url": "https://www.7-zip.org/"},
+            )
+        )
+        db.commit()
+
+    response = client.post(
+        f"{SITE_REQUESTS_URL}/{'h' * 32}/approve",
+        json={"note": "official site"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 200
+    assert response.json()["key"] == "7zip/7zip"
+
+    with Session(engine) as db:
+        assert db.query(AppRow).count() == 1
+        app = db.get(AppRow, "7zip/7zip")
+        assert app.display_name == "7-Zip"
+        assert app.official_site == "https://www.7-zip.org/"
+        assert app.official_hosts == ["7-zip.org"]
+        assert app.status == "landing"
+        assert app.fail_streak == 0
+        assert app.exe_names == ["7zFM.exe"]
+        assert db.get(SiteRequestRow, "h" * 32).status == "approved"
+        assert (
+            db.query(JobRow)
+            .filter(JobRow.type == "refresh_app", JobRow.key == "7zip/7zip")
+            .count()
+            == 1
+        )
+
+
+def test_approve_same_host_different_product_stays_separate(managed, monkeypatch):
+    client, engine = managed
+    csrf = _login(client)
+    monkeypatch.setattr("app.api.validate_url", lambda url, hosts: url)
+
+    with Session(engine) as db:
+        db.add(
+            AppRow(
+                key="google/chrome",
+                display_name="Google Chrome",
+                official_site="https://www.google.com/chrome/",
+                official_hosts=["google.com"],
+                status="landing",
+            )
+        )
+        db.add(
+            _site_request(
+                "k" * 32,
+                status="parsed",
+                display_name="Google Drive",
+                publisher="Google",
+                product_name="Google Drive",
+                url="https://www.google.com/drive/",
+                result={"source_url": "https://www.google.com/drive/"},
+            )
+        )
+        db.commit()
+
+    response = client.post(
+        f"{SITE_REQUESTS_URL}/{'k' * 32}/approve",
+        json={"note": "drive"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 200
+    key = response.json()["key"]
+    assert key != "google/chrome"
+
+    with Session(engine) as db:
+        assert db.query(AppRow).count() == 2
+        drive = db.get(AppRow, key)
+        assert drive.display_name == "Google Drive"
+        assert drive.official_site == "https://www.google.com/drive/"
+
     missing = client.post(
         f"{SITE_REQUESTS_URL}/{'z' * 32}/approve",
         json={"note": "no"},

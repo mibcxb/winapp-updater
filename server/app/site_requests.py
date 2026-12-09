@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api import _site_slug, _validated_submission_url
@@ -43,6 +45,54 @@ def _unique_app_key(
     return fallback, session.get(AppRow, fallback)
 
 
+def _app_host(app: AppRow) -> str:
+    if not isinstance(app.official_site, str):
+        return ""
+    try:
+        host = urlsplit(app.official_site).hostname or ""
+    except ValueError:
+        return ""
+    return host.lower().removeprefix("www.")
+
+
+def _name_key(value: str | None) -> str:
+    return "".join(char for char in (value or "").lower() if char.isalnum())
+
+
+def _names_match(app: AppRow, row: SiteRequestRow) -> bool:
+    existing = _name_key(app.display_name)
+    if not existing:
+        return False
+    for value in (row.display_name, row.product_name):
+        candidate = _name_key(value)
+        if candidate and (existing in candidate or candidate in existing):
+            return True
+    return False
+
+
+def _find_app_by_host(
+    session: Session, host: str, source_url: str, row: SiteRequestRow
+) -> AppRow | None:
+    """Reuse an existing app when the submission clearly targets it.
+
+    A user submitting "7-Zip 24.09 (x64)" for https://www.7-zip.org/ should
+    update the existing 7zip/7zip entry instead of creating a duplicate, but
+    different products on one vendor domain (WeChat vs QQ, Chrome vs Drive)
+    must stay separate.
+    """
+    matches: list[AppRow] = []
+    for app in session.scalars(select(AppRow)):
+        if app.official_site == source_url:
+            matches.append(app)
+            continue
+        if _app_host(app) == host and _names_match(app, row):
+            matches.append(app)
+    if not matches:
+        return None
+    matches.sort(key=lambda app: (len(app.key), app.key))
+    return matches[0]
+
+
 def approve_request(
     session: Session, request_id: str, note: str, actor: str = "api"
 ) -> dict:
@@ -60,7 +110,12 @@ def approve_request(
     source_url = result.get("source_url") or row.url
     host = _validated_submission_url(source_url)
     root = registrable_domain(host)
-    key, app = _unique_app_key(session, row, source_url, root)
+
+    app = _find_app_by_host(session, host, source_url, row)
+    if app is not None:
+        key = app.key
+    else:
+        key, app = _unique_app_key(session, row, source_url, root)
 
     if app is None:
         app = AppRow(
@@ -80,10 +135,14 @@ def approve_request(
         )
         session.add(app)
     else:
-        app.official_site = source_url
+        if not app.official_site:
+            app.official_site = source_url
         app.official_hosts = sorted({*(app.official_hosts or []), root})
-        app.download_page = source_url
+        if not app.download_page:
+            app.download_page = source_url
         app.status = "landing"
+        app.next_run_at = utcnow()
+        app.fail_streak = 0
         if not app.publisher_names:
             app.publisher_names = [row.publisher or row.display_name]
         if not app.product_names:
