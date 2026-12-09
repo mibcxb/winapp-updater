@@ -64,7 +64,7 @@ from app.runtime_settings import (
     masked_settings,
     save_runtime_settings,
 )
-from app.search import BraveSearch, DeepSeekSearch, FakeSearch
+from app.search import BraveSearch, DeepSeekSearch, FakeSearch, FallbackSearch
 from app.site_requests import approve_request, reject_request
 
 COOKIE_NAME = "winapp_management"
@@ -453,6 +453,17 @@ def build_management_router(get_session, get_settings) -> APIRouter:
                 search = DeepSeekSearch(api_key)
             elif provider == "brave":
                 search = BraveSearch(api_key)
+            elif provider == "auto":
+                providers = []
+                if effective.llm_api_key:
+                    providers.append(DeepSeekSearch(effective.llm_api_key))
+                if api_key:
+                    providers.append(BraveSearch(api_key))
+                if not providers:
+                    raise ValueError(
+                        "auto search requires LLM API key or Search API key"
+                    )
+                search = FallbackSearch(providers)
             else:
                 raise ValueError(f"unsupported search provider: {provider}")
             hits = search.search("winapp-updater", 3)

@@ -67,6 +67,28 @@ class DeepSeekSearch:
         return hits[:limit]
 
 
+class FallbackSearch:
+    """Try each provider in order until one returns results."""
+
+    def __init__(self, providers: list[SearchProvider]):
+        self.providers = providers
+
+    def search(self, query: str, limit: int = 10) -> list[SearchHit]:
+        last_error: Exception | None = None
+        succeeded = False
+        for provider in self.providers:
+            try:
+                hits = provider.search(query, limit)
+                succeeded = True
+                if hits:
+                    return hits
+            except Exception as exc:  # noqa: BLE001 - fall through to the next provider
+                last_error = exc
+        if not succeeded and last_error is not None:
+            raise last_error
+        return []
+
+
 class BraveSearch:
     """Brave's independent web index.
 

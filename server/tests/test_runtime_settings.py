@@ -191,6 +191,7 @@ def test_out_of_range_values_are_rejected(session, field, value):
         ("consecutive_hits_required", 1),
         ("search_provider", "deepseek"),
         ("search_provider", "brave"),
+        ("search_provider", "auto"),
         ("discovery_threshold", 0),
         ("discovery_threshold", 1),
         ("domain_rate_limit_s", 0),
@@ -360,7 +361,7 @@ def test_keyword_research_boundary_values_are_accepted(session, field, value):
     assert load_effective_settings(session, env).__dict__[field] == value
 
 
-def test_legacy_bing_provider_migrates_to_deepseek(session):
+def test_legacy_bing_provider_migrates_to_auto(session):
     env = make_env()
     row = ensure_runtime_settings(session, env)
     data = dict(row.data or {})
@@ -371,4 +372,4 @@ def test_legacy_bing_provider_migrates_to_deepseek(session):
 
     migrated = ensure_runtime_settings(session, env)
 
-    assert migrated.data["search_provider"] == "deepseek"
+    assert migrated.data["search_provider"] == "auto"

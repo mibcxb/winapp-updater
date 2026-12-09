@@ -38,6 +38,8 @@ def _https(url: object) -> bool:
 def _configured(settings) -> bool:
     if not settings.llm_base_url or not settings.llm_model:
         return False
+    if settings.search_provider == "auto":
+        return bool(settings.llm_api_key or settings.search_api_key)
     if settings.search_provider in {"deepseek", "brave"} and not settings.search_api_key:
         return False
     return True

@@ -21,7 +21,7 @@ from app.log import configure_logging
 from app.pipeline import Deps, run_once
 from app.publish import LocalStorage
 from app.runtime_settings import get_runtime_version, load_effective_settings
-from app.search import BraveSearch, DeepSeekSearch, FakeSearch
+from app.search import BraveSearch, DeepSeekSearch, FakeSearch, FallbackSearch
 from app.urlguard import hash_download
 
 WINDOW_S = 60.0
@@ -54,7 +54,18 @@ def build_deps(settings: Settings) -> Deps:
     if not settings.signing_key_b64:
         raise SystemExit("SIGNING_KEY_B64 is required")
     signing_key = SigningKey(base64.b64decode(settings.signing_key_b64))
-    if settings.search_provider == "deepseek":
+    if settings.search_provider == "auto":
+        providers = []
+        if settings.llm_api_key:
+            providers.append(DeepSeekSearch(settings.llm_api_key))
+        if settings.search_api_key:
+            providers.append(BraveSearch(settings.search_api_key))
+        if not providers:
+            raise SystemExit(
+                "SEARCH_PROVIDER=auto requires LLM_API_KEY or SEARCH_API_KEY"
+            )
+        search = FallbackSearch(providers)
+    elif settings.search_provider == "deepseek":
         search = DeepSeekSearch(settings.search_api_key)
     elif settings.search_provider == "brave":
         search = BraveSearch(settings.search_api_key)

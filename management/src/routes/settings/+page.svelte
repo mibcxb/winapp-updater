@@ -204,9 +204,10 @@
     if (
       searchProvider !== "fake" &&
       searchProvider !== "deepseek" &&
-      searchProvider !== "brave"
+      searchProvider !== "brave" &&
+      searchProvider !== "auto"
     ) {
-      return "Search Provider 只能是 fake、deepseek 或 brave。";
+      return "Search Provider 只能是 fake、deepseek、brave 或 auto。";
     }
     if (
       !Number.isInteger(keywordResearchHour) ||
@@ -497,12 +498,13 @@
           <label for="search-provider">Provider</label>
           <select id="search-provider" bind:value={searchProvider} disabled={saving}>
             <option value="fake">fake（本地模拟）</option>
-            <option value="deepseek">deepseek（主）</option>
-            <option value="brave">brave（备选）</option>
+            <option value="auto">auto（DeepSeek → Brave）</option>
+            <option value="deepseek">deepseek（仅主用）</option>
+            <option value="brave">brave（仅备选）</option>
           </select>
           <p class="hint">
-            deepseek 使用 DeepSeek 官方 Search API，可复用上面的 DeepSeek Key；
-            brave 作为独立索引备选，需要单独的 Brave Search API Key。
+            auto：LLM 的 DeepSeek Key 用于主搜索，Search API Key 填 Brave Key；
+            DeepSeek 无结果或请求失败时，自动用 Brave 再搜一次。
           </p>
         </div>
         <div class="field">
