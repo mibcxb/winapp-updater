@@ -9,6 +9,7 @@ from app.version_compare import compare_versions
 ALLOWED_CONTENT_TYPES = {
     "application/octet-stream",
     "application/x-msdownload",
+    "application/x-msdos-program",
     "application/x-msi",
     "application/vnd.microsoft.portable-executable",
 }

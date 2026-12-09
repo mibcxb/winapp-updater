@@ -34,6 +34,14 @@ def html_head(url, hosts, **kw):
     return HeadInfo(content_type="text/html", content_length=1000, final_url=url)
 
 
+def msdos_head(url, hosts, **kw):
+    return HeadInfo(
+        content_type="application/x-msdos-program",
+        content_length=100,
+        final_url=url,
+    )
+
+
 def empty_head(url, hosts, **kw):
     return HeadInfo(content_type="", content_length=100, final_url=url)
 
@@ -119,6 +127,15 @@ def test_landing_download_is_not_hashed():
     )
     assert out.download_type == "landing"
     assert not calls
+
+
+def test_msdos_program_is_treated_as_direct_download():
+    out = evaluate(
+        cand(), "1.0", ["demo.com"], 2, 2, validate=ok_validate, head=msdos_head
+    )
+    assert out.publish is True
+    assert out.download_type == "direct"
+    assert out.status == "active"
 
 
 def test_html_file_falls_back_to_landing():
