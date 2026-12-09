@@ -178,6 +178,12 @@
     return value && value.length > 0 ? value : "—";
   }
 
+  function downloadType(value: string | undefined): string {
+    if (value === "direct") return "直链文件";
+    if (value === "landing") return "落地页（非直链）";
+    return display(value);
+  }
+
   function outcome(value: string | undefined): string {
     if (!value) return "—";
     return outcomeLabels[value] ?? value;
@@ -268,7 +274,7 @@
         {/if}
         {#if job.result.status}
           <dt>应用状态</dt>
-          <dd>{job.result.status}</dd>
+          <dd><StatusBadge status={job.result.status} /></dd>
         {/if}
         {#if job.result.catalog_version}
           <dt>目录版本</dt>
@@ -284,7 +290,7 @@
         {/if}
         {#if job.result.download}
           <dt>下载类型</dt>
-          <dd>{display(job.result.download.type)}</dd>
+          <dd>{downloadType(job.result.download.type)}</dd>
           {#if job.result.download.url}
             <dt>下载链接</dt>
             <dd>
