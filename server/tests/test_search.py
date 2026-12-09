@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app.search import DeepSeekSearch
+from app.search import BraveSearch, DeepSeekSearch
 
 
 class _Response:
@@ -54,6 +54,39 @@ def test_deepseek_search_maps_results(monkeypatch):
     ]
     assert hits[0].snippet == "Notion official site"
     assert hits[1].snippet == "Obsidian official site"
+
+
+def test_brave_search_maps_results(monkeypatch):
+    captured: dict = {}
+
+    def fake_get(url, **kwargs):
+        captured["url"] = url
+        captured.update(kwargs)
+        return _Response(
+            {
+                "web": {
+                    "results": [
+                        {
+                            "title": "Notion",
+                            "url": "https://www.notion.so",
+                            "description": "Notion official site",
+                        }
+                    ]
+                }
+            }
+        )
+
+    monkeypatch.setattr("app.search.httpx.get", fake_get)
+
+    hits = BraveSearch("brave-key").search("notion 官网", 5)
+
+    assert captured["url"] == "https://api.search.brave.com/res/v1/web/search"
+    assert captured["headers"]["X-Subscription-Token"] == "brave-key"
+    assert captured["params"]["q"] == "notion 官网"
+    assert captured["params"]["count"] == 5
+    assert captured["params"]["country"] == "HK"
+    assert hits[0].url == "https://www.notion.so"
+    assert hits[0].snippet == "Notion official site"
 
 
 def test_deepseek_search_clamps_count(monkeypatch):

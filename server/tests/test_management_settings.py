@@ -11,7 +11,7 @@ from sqlalchemy.pool import StaticPool
 from app.main import create_app
 from app.management.auth import hash_password
 from app.models import AuditRow, RuntimeSettingsRow
-from app.search import BingSearch, SearchHit
+from app.search import DeepSeekSearch, SearchHit
 
 LOGIN_URL = "/management/api/login"
 SESSION_URL = "/management/api/session"
@@ -116,7 +116,7 @@ def test_put_writes_audit_row(monkeypatch, tmp_path):
     csrf = _login(client)
     response = client.put(
         SETTINGS_URL,
-        json={"llm_model": "gpt-test", "search_provider": "bing"},
+        json={"llm_model": "gpt-test", "search_provider": "deepseek"},
         headers={"X-CSRF-Token": csrf},
     )
     assert response.status_code == 200
@@ -243,11 +243,11 @@ def test_test_search_counts_hits(client, monkeypatch):
             SearchHit(url="https://a.example/2"),
         ]
 
-    monkeypatch.setattr(BingSearch, "search", fake_search)
+    monkeypatch.setattr(DeepSeekSearch, "search", fake_search)
 
     response = client.post(
         TEST_SEARCH_URL,
-        json={"provider": "bing", "api_key": "key"},
+        json={"provider": "deepseek", "api_key": "key"},
         headers={"X-CSRF-Token": csrf},
     )
     assert response.status_code == 200
@@ -262,11 +262,11 @@ def test_test_search_reports_failure(client, monkeypatch):
     def broken_search(self, query, limit=10):
         raise RuntimeError("search down")
 
-    monkeypatch.setattr(BingSearch, "search", broken_search)
+    monkeypatch.setattr(DeepSeekSearch, "search", broken_search)
 
     response = client.post(
         TEST_SEARCH_URL,
-        json={"provider": "bing", "api_key": "key"},
+        json={"provider": "deepseek", "api_key": "key"},
         headers={"X-CSRF-Token": csrf},
     )
     assert response.status_code == 200
@@ -279,10 +279,10 @@ def test_test_search_reports_failure(client, monkeypatch):
 def test_test_search_fake_provider(client, monkeypatch):
     csrf = _login(client)
     monkeypatch.setattr(
-        BingSearch,
+        DeepSeekSearch,
         "search",
         lambda self, query, limit=10: (_ for _ in ()).throw(
-            AssertionError("bing must not be used")
+            AssertionError("deepseek must not be used")
         ),
     )
     response = client.post(

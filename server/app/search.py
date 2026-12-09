@@ -67,8 +67,14 @@ class DeepSeekSearch:
         return hits[:limit]
 
 
-class BingSearch:
-    endpoint = "https://api.bing.microsoft.com/v7.0/search"
+class BraveSearch:
+    """Brave's independent web index.
+
+    $5 per 1,000 requests with $5 monthly credit; 50 QPS on the search plan.
+    Used as the stable fallback for DeepSeek Search.
+    """
+
+    endpoint = "https://api.search.brave.com/res/v1/web/search"
 
     def __init__(self, api_key: str):
         self.api_key = api_key
@@ -76,13 +82,32 @@ class BingSearch:
     def search(self, query: str, limit: int = 10) -> list[SearchHit]:
         resp = httpx.get(
             self.endpoint,
-            params={"q": query, "count": limit, "mkt": "zh-CN"},
-            headers={"Ocp-Apim-Subscription-Key": self.api_key},
+            params={
+                "q": query,
+                "count": max(1, min(limit, 10)),
+                "country": "HK",
+                "search_lang": "zh-hans",
+            },
+            headers={
+                "Accept": "application/json",
+                "X-Subscription-Token": self.api_key,
+            },
             timeout=20,
         )
         resp.raise_for_status()
-        pages = resp.json().get("webPages", {}).get("value", [])
-        return [
-            SearchHit(url=p["url"], title=p.get("name", ""), snippet=p.get("snippet", ""))
-            for p in pages
-        ]
+        results = resp.json().get("web", {}).get("results", [])
+        hits: list[SearchHit] = []
+        for item in results:
+            if not isinstance(item, dict):
+                continue
+            url = item.get("url")
+            if not isinstance(url, str) or not url:
+                continue
+            hits.append(
+                SearchHit(
+                    url=url,
+                    title=str(item.get("title") or ""),
+                    snippet=str(item.get("description") or ""),
+                )
+            )
+        return hits[:limit]

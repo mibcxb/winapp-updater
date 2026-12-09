@@ -47,7 +47,7 @@ EDITABLE_FIELDS: dict[str, type] = {
 
 _ENCRYPTED_PREFIX = "enc:"
 _UNCHANGED = "__unchanged__"
-_SEARCH_PROVIDERS = frozenset({"fake", "bing", "deepseek"})
+_SEARCH_PROVIDERS = frozenset({"fake", "deepseek", "brave"})
 
 
 class RuntimeSettingsError(Exception):
@@ -116,7 +116,7 @@ def _validate_value(name: str, value: Any) -> None:
     elif name == "search_provider":
         if value not in _SEARCH_PROVIDERS:
             raise RuntimeSettingsError(
-                "search_provider must be one of fake, bing, deepseek"
+                "search_provider must be one of fake, deepseek, brave"
             )
     elif name == "discovery_threshold":
         _validate_range(name, value, minimum=0, maximum=1)
@@ -172,8 +172,14 @@ def ensure_runtime_settings(session: Session, env: Settings) -> RuntimeSettingsR
         seeded = _seed_data(env)
         data = dict(row.data or {})
         missing = {key: value for key, value in seeded.items() if key not in data}
+        changed = bool(missing)
         if missing:
             data.update(missing)
+        if data.get("search_provider") == "bing":
+            # Bing Search API was retired on 2025-08-11; migrate to DeepSeek.
+            data["search_provider"] = "deepseek"
+            changed = True
+        if changed:
             row.data = data
             row.version += 1
             row.updated_at = utcnow()
