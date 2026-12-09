@@ -453,7 +453,10 @@
           />
         </div>
         <div class="field">
-          <label for="llm-api-key">API Key</label>
+          <label for="llm-api-key">DeepSeek API Key</label>
+          <p class="hint">
+            DeepSeek 的 Key，同时用于 LLM 分析、关键词规划和 auto 模式的主搜索。
+          </p>
           <p class="secret-state">
             {#if llmKeyMask.decryption_failed}
               <span class="bad">已配置，但解密失败，请替换密钥。</span>
@@ -469,7 +472,7 @@
             id="llm-api-key"
             type="password"
             bind:value={llmKeyInput}
-            placeholder="留空保持现有密钥；填写则替换"
+            placeholder="填写 DeepSeek API Key；留空保持现有密钥"
             autocomplete="new-password"
             disabled={saving}
           />
@@ -508,7 +511,12 @@
           </p>
         </div>
         <div class="field">
-          <label for="search-api-key">API Key</label>
+          <label for="search-api-key">Brave Search API Key</label>
+          <p class="hint">
+            auto 模式下这里是 Brave 的 Key（备选搜索）；DeepSeek 主搜索直接用上面
+            LLM 的 API Key，不需要在这里重复填。选 deepseek 时这里填 DeepSeek Key，
+            选 brave 时填 Brave Key。
+          </p>
           <p class="secret-state">
             {#if searchKeyMask.decryption_failed}
               <span class="bad">已配置，但解密失败，请替换密钥。</span>
@@ -524,7 +532,7 @@
             id="search-api-key"
             type="password"
             bind:value={searchKeyInput}
-            placeholder="留空保持现有密钥；填写则替换"
+            placeholder="填写 Brave Search API Key；留空保持现有密钥"
             autocomplete="new-password"
             disabled={saving}
           />
