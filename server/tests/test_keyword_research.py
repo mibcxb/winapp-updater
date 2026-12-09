@@ -426,3 +426,62 @@ def test_pick_candidates_matches_model_normalized_url(tmp_path):
     assert candidates[0]["official_site"] == "https://7-zip.org/"
     assert candidates[0]["download_page"] == "https://7-zip.org/download.html"
 
+
+def test_pick_candidates_falls_back_to_same_host_hits(tmp_path):
+    hits = [
+        SearchHit(url="https://www.voidtools.com/zh-cn/", title="Everything"),
+        SearchHit(
+            url="https://www.voidtools.com/zh-cn/downloads/", title="下载"
+        ),
+    ]
+    deps = _deps(
+        tmp_path,
+        [
+            {
+                "candidates": [
+                    {
+                        "name": "Everything",
+                        "official_site": "https://www.voidtools.com/",
+                        "download_page": "https://www.voidtools.com/downloads/",
+                        "confidence": 0.8,
+                    }
+                ]
+            }
+        ],
+        {},
+    )
+
+    candidates, reason = _pick_candidates(deps, "Everything", hits)
+
+    assert reason == "candidate found"
+    assert candidates[0]["official_site"] == "https://www.voidtools.com/"
+    assert (
+        candidates[0]["download_page"]
+        == "https://www.voidtools.com/zh-cn/downloads/"
+    )
+    assert "同域匹配" in candidates[0]["signals"]
+
+
+def test_pick_candidates_rejects_unknown_host(tmp_path):
+    hits = [SearchHit(url="https://demo.example/", title="Demo")]
+    deps = _deps(
+        tmp_path,
+        [
+            {
+                "candidates": [
+                    {
+                        "name": "Demo",
+                        "official_site": "https://fabricated.example/",
+                        "confidence": 0.99,
+                    }
+                ]
+            }
+        ],
+        {},
+    )
+
+    candidates, reason = _pick_candidates(deps, "demo", hits)
+
+    assert candidates == []
+    assert reason == "no matching software"
+

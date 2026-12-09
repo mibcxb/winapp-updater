@@ -49,6 +49,11 @@ _TRACKING_PARAMS = frozenset(
         "utm_campaign",
         "utm_term",
         "utm_content",
+        "srch_tag",
+        "email_hash",
+        "policyid",
+        "trk",
+        "spm",
     }
 )
 
@@ -291,6 +296,27 @@ def _search(deps: Deps, queries: list[str]) -> list[Any]:
     return hits
 
 
+def _host_hits(hits: list[Any]) -> dict[str, list[Any]]:
+    grouped: dict[str, list[Any]] = {}
+    for hit in hits:
+        host = _host(hit.url)
+        if not host or _is_aggregator(host):
+            continue
+        grouped.setdefault(host, []).append(hit)
+    for items in grouped.values():
+        items.sort(key=lambda hit: len(urlsplit(hit.url).path.rstrip("/")))
+    return grouped
+
+
+def _pick_host_hit(
+    host: str, grouped: dict[str, list[Any]], word: str | None = None
+) -> Any | None:
+    for hit in grouped.get(host, []):
+        if word is None or word in hit.url.lower():
+            return hit
+    return None
+
+
 def _pick_candidates(
     deps: Deps,
     keyword: str,
@@ -334,6 +360,7 @@ def _pick_candidates(
         return [], "no candidates"
     hit_by_url = {hit.url: hit for hit in hits}
     by_canonical = {_canonical(hit.url): hit for hit in hits}
+    by_host = _host_hits(hits)
     known_hosts = known_hosts or set()
     candidates: list[dict[str, Any]] = []
     for item in raw_items[:3]:
@@ -342,18 +369,28 @@ def _pick_candidates(
         official_raw = item.get("official_site")
         if not isinstance(official_raw, str):
             continue
-        hit = hit_by_url.get(official_raw) or by_canonical.get(
+        official_hit = hit_by_url.get(official_raw) or by_canonical.get(
             _canonical(official_raw)
         )
-        if hit is None or not _https(hit.url):
+        host_match = False
+        if official_hit is None:
+            official_hit = _pick_host_hit(_host(official_raw), by_host)
+            host_match = official_hit is not None
+        if official_hit is None or not _https(official_hit.url):
             continue
-        official = hit.url
+        official = (
+            f"https://{urlsplit(official_hit.url).netloc}/"
+            if host_match
+            else official_hit.url
+        )
         download: str | None = None
         download_raw = item.get("download_page")
         if isinstance(download_raw, str):
             download_hit = hit_by_url.get(download_raw) or by_canonical.get(
                 _canonical(download_raw)
             )
+            if download_hit is None:
+                download_hit = _pick_host_hit(_host(download_raw), by_host, "download")
             if (
                 download_hit is not None
                 and _https(download_hit.url)
@@ -364,7 +401,7 @@ def _pick_candidates(
         if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
             confidence = 0.0
         name = str(item.get("name") or "").strip()[:200]
-        matched_queries = getattr(hit, "matched_queries", 1)
+        matched_queries = getattr(official_hit, "matched_queries", 1)
         score, signals = _candidate_score(
             keyword,
             name,
@@ -375,6 +412,9 @@ def _pick_candidates(
         )
         if score < 0:
             continue
+        if host_match:
+            score = min(score + 0.1, 1.0)
+            signals.append("同域匹配")
         candidates.append(
             {
                 "name": name,
