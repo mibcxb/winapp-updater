@@ -455,7 +455,7 @@
     color: var(--danger);
   }
 
-  @media (max-width: 760px) {
+  @media (max-width: 900px) {
     .header {
       flex-direction: column;
       gap: 12px;

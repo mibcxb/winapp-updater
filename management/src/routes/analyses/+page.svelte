@@ -383,10 +383,20 @@
     color: var(--danger);
   }
 
-  @media (max-width: 760px) {
+  @media (max-width: 900px) {
     .header {
       flex-direction: column;
       gap: 12px;
+    }
+
+    .list-head {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+    }
+
+    .list-head select {
+      width: 100%;
     }
 
     .create-form {
