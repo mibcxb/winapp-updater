@@ -41,7 +41,11 @@ def load_seeds(session: Session, seed_dir: Path) -> int:
             if site_provided:
                 if site:
                     row.official_site = site
-                    row.official_hosts = [registrable_domain(host)]
+                    hosts = [registrable_domain(host)]
+                    for extra in seed.get("official_hosts", []) or []:
+                        if isinstance(extra, str) and extra.strip():
+                            hosts.append(registrable_domain(extra.strip().lower()))
+                    row.official_hosts = sorted(set(hosts))
                 else:
                     row.official_site = None
                     row.official_hosts = []

@@ -23,7 +23,7 @@
 - {key: 2345/2345explorer, display_name: 2345加速浏览器, aliases: [2345 Explorer], publisher_names: ["2345"], product_names: [2345加速浏览器], official_site: "https://browser.2345.com/"}
 - {key: qq/qqbrowser, display_name: QQ浏览器, aliases: [QQ Browser], publisher_names: [Tencent], product_names: [QQ浏览器], official_site: "https://browser.qq.com/"}
 - {key: sogou/sogou-explorer, display_name: 搜狗高速浏览器, aliases: [Sogou Explorer], publisher_names: [Sogou], product_names: [搜狗高速浏览器], official_site: "https://ie.sogou.com/"}
-- {key: 7zip/7zip, display_name: 7-Zip, aliases: [7zip], publisher_names: [Igor Pavlov], product_names: [7-Zip], exe_names: [7zFM.exe], official_site: "https://www.7-zip.org/"}
+- {key: 7zip/7zip, display_name: 7-Zip, aliases: [7zip], publisher_names: [Igor Pavlov], product_names: [7-Zip], exe_names: [7zFM.exe], official_site: "https://www.7-zip.org/", official_hosts: [7-zip.org, github.com, objects.githubusercontent.com, release-assets.githubusercontent.com]}
 - {key: winrar/winrar, display_name: WinRAR, aliases: [WinRAR], publisher_names: [win.rar GmbH], product_names: [WinRAR], exe_names: [WinRAR.exe], official_site: "https://www.win-rar.com/"}
 - {key: videolan/vlc, display_name: VLC media player, aliases: [VLC], publisher_names: [VideoLAN], product_names: [VLC media player], exe_names: [vlc.exe], official_site: "https://www.videolan.org/vlc/"}
 - {key: obsproject/obs, display_name: OBS Studio, aliases: [OBS], publisher_names: [OBS Project], product_names: [OBS Studio], exe_names: [obs64.exe], official_site: "https://obsproject.com/"}
