@@ -47,7 +47,7 @@ EDITABLE_FIELDS: dict[str, type] = {
 
 _ENCRYPTED_PREFIX = "enc:"
 _UNCHANGED = "__unchanged__"
-_SEARCH_PROVIDERS = frozenset({"fake", "bing"})
+_SEARCH_PROVIDERS = frozenset({"fake", "bing", "deepseek"})
 
 
 class RuntimeSettingsError(Exception):
@@ -115,7 +115,9 @@ def _validate_value(name: str, value: Any) -> None:
         _validate_range(name, value, minimum=1)
     elif name == "search_provider":
         if value not in _SEARCH_PROVIDERS:
-            raise RuntimeSettingsError("search_provider must be one of fake, bing")
+            raise RuntimeSettingsError(
+                "search_provider must be one of fake, bing, deepseek"
+            )
     elif name == "discovery_threshold":
         _validate_range(name, value, minimum=0, maximum=1)
     elif name == "llm_timeout_s":

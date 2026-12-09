@@ -21,7 +21,7 @@ from app.log import configure_logging
 from app.pipeline import Deps, run_once
 from app.publish import LocalStorage
 from app.runtime_settings import get_runtime_version, load_effective_settings
-from app.search import BingSearch, FakeSearch
+from app.search import BingSearch, DeepSeekSearch, FakeSearch
 from app.urlguard import hash_download
 
 WINDOW_S = 60.0
@@ -56,6 +56,8 @@ def build_deps(settings: Settings) -> Deps:
     signing_key = SigningKey(base64.b64decode(settings.signing_key_b64))
     if settings.search_provider == "bing":
         search = BingSearch(settings.search_api_key)
+    elif settings.search_provider == "deepseek":
+        search = DeepSeekSearch(settings.search_api_key)
     elif settings.search_provider == "fake":
         search = FakeSearch()
     else:

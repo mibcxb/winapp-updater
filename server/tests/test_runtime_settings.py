@@ -189,6 +189,7 @@ def test_out_of_range_values_are_rejected(session, field, value):
         ("max_jobs_per_minute", 1),
         ("consecutive_hits_required", 1),
         ("search_provider", "bing"),
+        ("search_provider", "deepseek"),
         ("discovery_threshold", 0),
         ("discovery_threshold", 1),
         ("domain_rate_limit_s", 0),

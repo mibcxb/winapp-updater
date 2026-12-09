@@ -201,8 +201,12 @@
     if (!Number.isFinite(quarantineTimeout) || quarantineTimeout <= 0) {
       return "隔离区超时必须大于 0。";
     }
-    if (searchProvider !== "fake" && searchProvider !== "bing") {
-      return "Search Provider 只能是 fake 或 bing。";
+    if (
+      searchProvider !== "fake" &&
+      searchProvider !== "bing" &&
+      searchProvider !== "deepseek"
+    ) {
+      return "Search Provider 只能是 fake、bing 或 deepseek。";
     }
     if (
       !Number.isInteger(keywordResearchHour) ||
@@ -494,7 +498,11 @@
           <select id="search-provider" bind:value={searchProvider} disabled={saving}>
             <option value="fake">fake（本地模拟）</option>
             <option value="bing">bing</option>
+            <option value="deepseek">deepseek（官方 Search API）</option>
           </select>
+          <p class="hint">
+            deepseek 使用 DeepSeek 官方搜索接口，可以直接复用上面的 DeepSeek API Key。
+          </p>
         </div>
         <div class="field">
           <label for="search-api-key">API Key</label>

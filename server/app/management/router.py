@@ -64,7 +64,7 @@ from app.runtime_settings import (
     masked_settings,
     save_runtime_settings,
 )
-from app.search import BingSearch, FakeSearch
+from app.search import BingSearch, DeepSeekSearch, FakeSearch
 from app.site_requests import approve_request, reject_request
 
 COOKIE_NAME = "winapp_management"
@@ -451,6 +451,8 @@ def build_management_router(get_session, get_settings) -> APIRouter:
                 search = FakeSearch()
             elif provider == "bing":
                 search = BingSearch(api_key)
+            elif provider == "deepseek":
+                search = DeepSeekSearch(api_key)
             else:
                 raise ValueError(f"unsupported search provider: {provider}")
             hits = search.search("winapp-updater", 3)
