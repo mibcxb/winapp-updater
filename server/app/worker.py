@@ -61,10 +61,13 @@ def build_deps(settings: Settings) -> Deps:
         if settings.search_api_key:
             providers.append(BraveSearch(settings.search_api_key))
         if not providers:
-            raise SystemExit(
-                "SEARCH_PROVIDER=auto requires LLM_API_KEY or SEARCH_API_KEY"
-            )
-        search = FallbackSearch(providers)
+            # No search key configured yet. Keep the worker alive: keyword
+            # research is gated separately on configuration, and crashing here
+            # would take the whole queue down.
+            logger.warning("search.auto_unconfigured")
+            search = FakeSearch()
+        else:
+            search = FallbackSearch(providers)
     elif settings.search_provider == "deepseek":
         search = DeepSeekSearch(settings.search_api_key)
     elif settings.search_provider == "brave":

@@ -1,3 +1,4 @@
+import base64
 import random
 from datetime import UTC, datetime, timedelta
 
@@ -291,3 +292,17 @@ def test_build_deps_requires_signing_key(monkeypatch):
     monkeypatch.delenv("SIGNING_KEY_B64", raising=False)
     with pytest.raises(SystemExit):
         build_deps(Settings.from_env())
+
+
+def test_build_deps_auto_without_keys_keeps_worker_alive(monkeypatch, tmp_path):
+    key = base64.b64encode(bytes(range(32))).decode()
+    monkeypatch.setenv("SIGNING_KEY_B64", key)
+    monkeypatch.setenv("SEARCH_PROVIDER", "auto")
+    monkeypatch.setenv("LLM_API_KEY", "")
+    monkeypatch.setenv("SEARCH_API_KEY", "")
+    monkeypatch.setenv("EVIDENCE_DIR", str(tmp_path))
+    monkeypatch.setenv("STORAGE_ROOT", str(tmp_path))
+
+    deps = build_deps(Settings.from_env())
+
+    assert deps.search.search("query") == []
