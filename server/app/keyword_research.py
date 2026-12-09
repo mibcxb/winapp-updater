@@ -4,7 +4,7 @@ import json
 import re
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import structlog
 from sqlalchemy import delete, or_, select
@@ -35,6 +35,42 @@ def _https(url: object) -> bool:
     except ValueError:
         return False
     return parts.scheme == "https" and bool(parts.hostname)
+
+
+_TRACKING_PARAMS = frozenset(
+    {
+        "from",
+        "ref",
+        "referrer",
+        "vm",
+        "pow_referer",
+        "utm_source",
+        "utm_medium",
+        "utm_campaign",
+        "utm_term",
+        "utm_content",
+    }
+)
+
+
+def _clean_url(url: str) -> str:
+    """Drop fragments and tracking parameters from a search result URL."""
+    parts = urlsplit(url)
+    query = [
+        (key, value)
+        for key, value in parse_qsl(parts.query, keep_blank_values=True)
+        if key.lower() not in _TRACKING_PARAMS
+    ]
+    return urlunsplit(
+        (parts.scheme, parts.netloc, parts.path, urlencode(query), "")
+    )
+
+
+def _canonical(url: str) -> str:
+    """Match the same page even when the model trims a query or trailing slash."""
+    parts = urlsplit(url)
+    path = parts.path.rstrip("/") or "/"
+    return f"{parts.scheme}://{parts.netloc.lower()}{path}"
 
 
 _AGGREGATOR_HOSTS = frozenset(
@@ -229,23 +265,28 @@ def _search(deps: Deps, queries: list[str]) -> list[Any]:
     seen_pairs: set[tuple[str, str]] = set()
     for query in queries:
         try:
-            results = deps.search.search(query, limit=5)
+            results = deps.search.search(query, limit=10)
         except Exception as exc:  # noqa: BLE001
             logger.warning("keyword_research.search_failed", query=query, error=str(exc))
             continue
         for hit in results:
-            if not _https(hit.url):
+            raw = getattr(hit, "url", "")
+            if not isinstance(raw, str):
                 continue
-            pair = (query, hit.url)
+            cleaned = _clean_url(raw)
+            if not _https(cleaned):
+                continue
+            pair = (query, cleaned)
             if pair in seen_pairs:
                 continue
             seen_pairs.add(pair)
-            existing = by_url.get(hit.url)
+            existing = by_url.get(cleaned)
             if existing is not None:
                 existing.matched_queries = getattr(existing, "matched_queries", 1) + 1
                 continue
+            hit.url = cleaned
             hit.matched_queries = 1
-            by_url[hit.url] = hit
+            by_url[cleaned] = hit
             hits.append(hit)
     return hits
 
@@ -291,27 +332,39 @@ def _pick_candidates(
     raw_items = data.get("candidates") if isinstance(data, dict) else None
     if not isinstance(raw_items, list):
         return [], "no candidates"
-    allowed = {hit.url for hit in hits}
     hit_by_url = {hit.url: hit for hit in hits}
+    by_canonical = {_canonical(hit.url): hit for hit in hits}
     known_hosts = known_hosts or set()
     candidates: list[dict[str, Any]] = []
     for item in raw_items[:3]:
         if not isinstance(item, dict):
             continue
-        official = item.get("official_site")
-        if official not in allowed or not _https(official):
+        official_raw = item.get("official_site")
+        if not isinstance(official_raw, str):
             continue
-        download = item.get("download_page")
-        if download is not None and (download not in allowed or not _https(download)):
-            download = None
-        if download is not None and _is_aggregator(_host(download)):
-            download = None
+        hit = hit_by_url.get(official_raw) or by_canonical.get(
+            _canonical(official_raw)
+        )
+        if hit is None or not _https(hit.url):
+            continue
+        official = hit.url
+        download: str | None = None
+        download_raw = item.get("download_page")
+        if isinstance(download_raw, str):
+            download_hit = hit_by_url.get(download_raw) or by_canonical.get(
+                _canonical(download_raw)
+            )
+            if (
+                download_hit is not None
+                and _https(download_hit.url)
+                and not _is_aggregator(_host(download_hit.url))
+            ):
+                download = download_hit.url
         confidence = item.get("confidence", 0.0)
         if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
             confidence = 0.0
         name = str(item.get("name") or "").strip()[:200]
-        hit = hit_by_url.get(official)
-        matched_queries = getattr(hit, "matched_queries", 1) if hit else 1
+        matched_queries = getattr(hit, "matched_queries", 1)
         score, signals = _candidate_score(
             keyword,
             name,

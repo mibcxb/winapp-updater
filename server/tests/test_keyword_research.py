@@ -378,3 +378,51 @@ def test_pick_candidates_boosts_known_catalog_hosts(tmp_path):
 
     assert candidates[0]["confidence"] == pytest.approx(0.6)
     assert "目录已收录" in candidates[0]["signals"]
+
+
+def test_search_strips_tracking_and_fragments(tmp_path):
+    deps = _deps(
+        tmp_path,
+        [],
+        {
+            "demo 官网": [
+                SearchHit(url="https://demo.example/?utm_source=x#1", title="Demo"),
+            ],
+            "demo download": [
+                SearchHit(url="https://demo.example/?vm=r", title="Demo"),
+            ],
+        },
+    )
+
+    hits = _search(deps, ["demo 官网", "demo download"])
+
+    assert [hit.url for hit in hits] == ["https://demo.example/"]
+    assert hits[0].matched_queries == 2
+
+
+def test_pick_candidates_matches_model_normalized_url(tmp_path):
+    hits = [SearchHit(url="https://7-zip.org/", title="7-Zip")]
+    deps = _deps(
+        tmp_path,
+        [
+            {
+                "candidates": [
+                    {
+                        "name": "7-Zip",
+                        "official_site": "https://7-zip.org",
+                        "download_page": "https://7-zip.org/download.html?utm_source=x",
+                        "confidence": 0.9,
+                    }
+                ]
+            }
+        ],
+        {},
+    )
+    hits.append(SearchHit(url="https://7-zip.org/download.html", title="Download"))
+
+    candidates, reason = _pick_candidates(deps, "7-Zip", hits)
+
+    assert reason == "candidate found"
+    assert candidates[0]["official_site"] == "https://7-zip.org/"
+    assert candidates[0]["download_page"] == "https://7-zip.org/download.html"
+
