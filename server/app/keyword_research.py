@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -12,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.jobs import enqueue
 from app.keyword_report import normalize_keyword
 from app.models import (
+    AppRow,
     KeywordResearchRow,
     KeywordResearchRunRow,
     KeywordSearchRow,
@@ -33,6 +35,104 @@ def _https(url: object) -> bool:
     except ValueError:
         return False
     return parts.scheme == "https" and bool(parts.hostname)
+
+
+_AGGREGATOR_HOSTS = frozenset(
+    {
+        "softonic.com",
+        "cnet.com",
+        "download.com",
+        "filehippo.com",
+        "majorgeeks.com",
+        "techspot.com",
+        "filehorse.com",
+        "malavida.com",
+        "uptodown.com",
+        "softpedia.com",
+        "filecr.com",
+        "getintopc.com",
+        "lrepacks.net",
+        "portableapps.com",
+    }
+)
+
+
+def _host(url: str) -> str:
+    try:
+        return (urlsplit(url).hostname or "").lower().removeprefix("www.")
+    except ValueError:
+        return ""
+
+
+def _compact(value: str) -> str:
+    return "".join(char for char in value.lower() if char.isalnum())
+
+
+def _is_aggregator(host: str) -> bool:
+    return any(host == item or host.endswith(f".{item}") for item in _AGGREGATOR_HOSTS)
+
+
+def _domain_signal(keyword: str, name: str, url: str) -> str | None:
+    compact_url = _compact(url)
+    compact_keyword = _compact(keyword)
+    compact_name = _compact(name)
+    if len(compact_keyword) >= 3 and compact_keyword in compact_url:
+        return "keyword"
+    if len(compact_name) >= 3 and compact_name in compact_url:
+        return "name"
+    tokens = [
+        token
+        for token in re.findall(r"[a-z0-9]+", f"{keyword} {name}".lower())
+        if len(token) >= 4
+    ]
+    if any(token in compact_url for token in tokens):
+        return "token"
+    return None
+
+
+def _known_catalog_hosts(session: Session) -> set[str]:
+    hosts: set[str] = set()
+    rows = session.execute(
+        select(AppRow.official_site, AppRow.download_page, AppRow.official_hosts)
+    ).all()
+    for official, download, official_hosts in rows:
+        for url in (official, download):
+            if isinstance(url, str):
+                host = _host(url)
+                if host:
+                    hosts.add(host)
+        if isinstance(official_hosts, list):
+            hosts.update(
+                str(item).lower().removeprefix("www.")
+                for item in official_hosts
+                if isinstance(item, str) and item
+            )
+    return hosts
+
+
+def _candidate_score(
+    keyword: str,
+    name: str,
+    official: str,
+    matched_queries: int,
+    known_hosts: set[str],
+    confidence: float,
+) -> tuple[float, list[str]]:
+    host = _host(official)
+    if not host or _is_aggregator(host):
+        return -1.0, []
+    signals: list[str] = []
+    score = max(0.0, min(confidence, 1.0))
+    if _domain_signal(keyword, name, official):
+        score += 0.2
+        signals.append("域名匹配")
+    if host in known_hosts:
+        score += 0.2
+        signals.append("目录已收录")
+    if matched_queries >= 2:
+        score += 0.1
+        signals.append("多查询命中")
+    return min(score, 1.0), signals
 
 
 def _configured(settings) -> bool:
@@ -124,8 +224,9 @@ def _plan_keywords(
 
 
 def _search(deps: Deps, queries: list[str]) -> list[Any]:
-    hits = []
-    seen: set[str] = set()
+    hits: list[Any] = []
+    by_url: dict[str, Any] = {}
+    seen_pairs: set[tuple[str, str]] = set()
     for query in queries:
         try:
             results = deps.search.search(query, limit=5)
@@ -133,15 +234,27 @@ def _search(deps: Deps, queries: list[str]) -> list[Any]:
             logger.warning("keyword_research.search_failed", query=query, error=str(exc))
             continue
         for hit in results:
-            if not _https(hit.url) or hit.url in seen:
+            if not _https(hit.url):
                 continue
-            seen.add(hit.url)
+            pair = (query, hit.url)
+            if pair in seen_pairs:
+                continue
+            seen_pairs.add(pair)
+            existing = by_url.get(hit.url)
+            if existing is not None:
+                existing.matched_queries = getattr(existing, "matched_queries", 1) + 1
+                continue
+            hit.matched_queries = 1
+            by_url[hit.url] = hit
             hits.append(hit)
     return hits
 
 
 def _pick_candidates(
-    deps: Deps, keyword: str, hits: list[Any]
+    deps: Deps,
+    keyword: str,
+    hits: list[Any],
+    known_hosts: set[str] | None = None,
 ) -> tuple[list[dict[str, Any]], str]:
     system = (
         "你是软件官网核对器。只能从给定的搜索结果 URL 中选择官网/下载页；"
@@ -179,6 +292,8 @@ def _pick_candidates(
     if not isinstance(raw_items, list):
         return [], "no candidates"
     allowed = {hit.url for hit in hits}
+    hit_by_url = {hit.url: hit for hit in hits}
+    known_hosts = known_hosts or set()
     candidates: list[dict[str, Any]] = []
     for item in raw_items[:3]:
         if not isinstance(item, dict):
@@ -189,20 +304,37 @@ def _pick_candidates(
         download = item.get("download_page")
         if download is not None and (download not in allowed or not _https(download)):
             download = None
+        if download is not None and _is_aggregator(_host(download)):
+            download = None
         confidence = item.get("confidence", 0.0)
         if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
             confidence = 0.0
+        name = str(item.get("name") or "").strip()[:200]
+        hit = hit_by_url.get(official)
+        matched_queries = getattr(hit, "matched_queries", 1) if hit else 1
+        score, signals = _candidate_score(
+            keyword,
+            name,
+            official,
+            matched_queries,
+            known_hosts,
+            float(confidence),
+        )
+        if score < 0:
+            continue
         candidates.append(
             {
-                "name": str(item.get("name") or "").strip()[:200],
+                "name": name,
                 "official_site": official,
                 "download_page": download,
-                "confidence": max(0.0, min(float(confidence), 1.0)),
+                "confidence": score,
+                "signals": signals,
                 "reason": str(item.get("reason") or "")[:500],
             }
         )
     if not candidates:
         return [], "no matching software"
+    candidates.sort(key=lambda candidate: candidate["confidence"], reverse=True)
     return candidates, "candidate found"
 
 
@@ -281,6 +413,7 @@ def run_keyword_research(session: Session, deps: Deps) -> None:
             return
 
         by_normalized = {row.normalized: row for row in keywords}
+        known_hosts = _known_catalog_hosts(session)
         plan = _plan_keywords(deps, keywords, settings)
         processed = 0
         candidate_count = 0
@@ -298,7 +431,9 @@ def run_keyword_research(session: Session, deps: Deps) -> None:
             if item.get("should_search"):
                 hits = _search(deps, queries)
                 if hits:
-                    candidates, reason = _pick_candidates(deps, row.keyword, hits)
+                    candidates, reason = _pick_candidates(
+                        deps, row.keyword, hits, known_hosts
+                    )
                 else:
                     reason = "no search hits"
                 if candidates:

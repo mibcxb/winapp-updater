@@ -8,6 +8,7 @@
     official_site: string;
     download_page: string | null;
     confidence: number;
+    signals?: string[];
     reason: string;
   }
 
@@ -78,7 +79,11 @@
       items = data.items;
       pendingTotal = pending ? pending.items.length : items.length;
       for (const item of items) {
-        if (selected[item.id] === undefined) selected[item.id] = 0;
+        if (selected[item.id] === undefined) {
+          const first = item.candidates[0];
+          selected[item.id] =
+            first && first.confidence >= 0.5 ? 0 : -1;
+        }
         if (notes[item.id] === undefined) notes[item.id] = item.note ?? "";
       }
     } catch (err) {
@@ -96,7 +101,11 @@
 
   async function approve(item: Research) {
     if (busy !== null) return;
-    const index = selected[item.id] ?? 0;
+    const index = selected[item.id] ?? -1;
+    if (index < 0) {
+      error = "请先手动选择一个候选官网。";
+      return;
+    }
     busy = item.id;
     error = "";
     message = "";
@@ -283,7 +292,7 @@
         {#if item.candidates.length}
           <div class="candidates" role="radiogroup" aria-label={`${item.keyword} 的候选官网`}>
             {#each item.candidates as candidate, index}
-              {@const active = (selected[item.id] ?? 0) === index}
+              {@const active = (selected[item.id] ?? -1) === index}
               <label class="candidate" class:selected={active} class:disabled={item.status !== "pending_review"}>
                 <input
                   class="radio-input"
@@ -317,6 +326,13 @@
                       </a>
                     {/if}
                   </span>
+                  {#if candidate.signals?.length}
+                    <span class="signals">
+                      {#each candidate.signals as signal}
+                        <span class="signal">{signal}</span>
+                      {/each}
+                    </span>
+                  {/if}
                   {#if candidate.reason}<span class="reason">{candidate.reason}</span>{/if}
                 </span>
               </label>
@@ -334,12 +350,15 @@
               placeholder="备注（可选，会写入审计）"
               aria-label={`${item.keyword} 的审核备注`}
             />
+            {#if item.candidates.length && (selected[item.id] ?? -1) < 0}
+              <span class="select-hint">置信度较低，请手动选择候选</span>
+            {/if}
             {#if item.candidates.length}
               <button
                 class="btn btn-primary"
                 type="button"
                 onclick={() => approve(item)}
-                disabled={busy === item.id}
+                disabled={busy === item.id || (selected[item.id] ?? -1) < 0}
               >
                 {busy === item.id ? "处理中…" : "采纳选中候选"}
               </button>
@@ -834,6 +853,27 @@
 
   .candidate-links a:hover {
     text-decoration: underline;
+  }
+
+  .signals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .signal {
+    padding: 1px 7px;
+    border: 1px solid #c9dcfb;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+
+  .select-hint {
+    color: var(--warning);
+    font-size: 11.5px;
   }
 
   .reason {

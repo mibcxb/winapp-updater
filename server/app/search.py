@@ -11,6 +11,7 @@ class SearchHit:
     url: str
     title: str = ""
     snippet: str = ""
+    matched_queries: int = 1
 
 
 class SearchProvider(Protocol):

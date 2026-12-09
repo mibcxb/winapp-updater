@@ -9,7 +9,12 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.db import init_db
-from app.keyword_research import run_keyword_research, schedule_keyword_research
+from app.keyword_research import (
+    _pick_candidates,
+    _search,
+    run_keyword_research,
+    schedule_keyword_research,
+)
 from app.llm import FakeLlm
 from app.models import (
     JobRow,
@@ -259,3 +264,117 @@ def test_scheduler_only_enqueues_after_configured_hour(session, monkeypatch):
     )
     session.commit()
     assert schedule_keyword_research(session, after) is None
+
+
+def test_search_counts_repeated_urls_across_queries(tmp_path):
+    deps = _deps(
+        tmp_path,
+        [],
+        {
+            "demo 官网": [
+                SearchHit(url="https://demo.example/", title="Demo"),
+                SearchHit(url="https://other.example/", title="Other"),
+            ],
+            "demo download": [
+                SearchHit(url="https://demo.example/", title="Demo"),
+            ],
+        },
+    )
+
+    hits = _search(deps, ["demo 官网", "demo download"])
+    by_url = {hit.url: hit for hit in hits}
+
+    assert by_url["https://demo.example/"].matched_queries == 2
+    assert by_url["https://other.example/"].matched_queries == 1
+
+
+def test_pick_candidates_rejects_download_aggregators(tmp_path):
+    hits = [
+        SearchHit(url="https://softonic.com/demo", title="Demo download"),
+        SearchHit(url="https://demo.example/", title="Demo official"),
+    ]
+    deps = _deps(
+        tmp_path,
+        [
+            {
+                "candidates": [
+                    {
+                        "name": "Demo",
+                        "official_site": "https://softonic.com/demo",
+                        "confidence": 0.99,
+                    },
+                    {
+                        "name": "Demo",
+                        "official_site": "https://demo.example/",
+                        "confidence": 0.55,
+                    },
+                ]
+            }
+        ],
+        {},
+    )
+
+    candidates, reason = _pick_candidates(deps, "demo", hits)
+
+    assert reason == "candidate found"
+    assert [candidate["official_site"] for candidate in candidates] == [
+        "https://demo.example/"
+    ]
+
+
+def test_pick_candidates_boosts_domain_match_and_sorts(tmp_path):
+    hits = [
+        SearchHit(url="https://unrelated.example/", title="Unrelated"),
+        SearchHit(url="https://demo.example/", title="Demo official"),
+    ]
+    deps = _deps(
+        tmp_path,
+        [
+            {
+                "candidates": [
+                    {
+                        "name": "Demo",
+                        "official_site": "https://unrelated.example/",
+                        "confidence": 0.6,
+                    },
+                    {
+                        "name": "Demo",
+                        "official_site": "https://demo.example/",
+                        "confidence": 0.5,
+                    },
+                ]
+            }
+        ],
+        {},
+    )
+
+    candidates, _ = _pick_candidates(deps, "demo", hits)
+
+    assert candidates[0]["official_site"] == "https://demo.example/"
+    assert "域名匹配" in candidates[0]["signals"]
+
+
+def test_pick_candidates_boosts_known_catalog_hosts(tmp_path):
+    hits = [SearchHit(url="https://catalog.example/", title="Catalog")]
+    deps = _deps(
+        tmp_path,
+        [
+            {
+                "candidates": [
+                    {
+                        "name": "Tool",
+                        "official_site": "https://catalog.example/",
+                        "confidence": 0.4,
+                    }
+                ]
+            }
+        ],
+        {},
+    )
+
+    candidates, _ = _pick_candidates(
+        deps, "tool", hits, known_hosts={"catalog.example"}
+    )
+
+    assert candidates[0]["confidence"] == pytest.approx(0.6)
+    assert "目录已收录" in candidates[0]["signals"]
