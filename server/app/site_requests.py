@@ -108,7 +108,7 @@ def approve_request(
         raise HTTPException(409, "site request is not parsed")
     result = row.result or {}
     source_url = result.get("source_url") or row.url
-    host = _validated_submission_url(source_url)
+    host = _validated_submission_url(source_url).lower().removeprefix("www.")
     root = registrable_domain(host)
 
     app = _find_app_by_host(session, host, source_url, row)

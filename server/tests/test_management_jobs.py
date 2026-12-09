@@ -493,7 +493,7 @@ def test_approve_reuses_existing_app_by_official_host(managed, monkeypatch):
                 product_name=None,
                 exe_name="7zFM.exe",
                 url="https://www.7-zip.org/",
-                result={"source_url": "https://www.7-zip.org/"},
+                result={"source_url": "https://www.7-zip.org/download.html"},
             )
         )
         db.commit()
