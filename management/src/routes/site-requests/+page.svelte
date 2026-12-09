@@ -193,7 +193,7 @@
       <tbody>
         {#each items as item (item.request_id)}
           <tr class="summary" class:open={expanded === item.request_id}>
-            <td>
+            <td data-label="显示名称">
               <button
                 class="name"
                 type="button"
@@ -203,11 +203,11 @@
                 {item.display_name}
               </button>
             </td>
-            <td>{display(item.publisher)}</td>
-            <td>{display(item.version)}</td>
-            <td><StatusBadge status={item.status} /></td>
-            <td>{formatDate(item.created_at)}</td>
-            <td class="toggle-cell">
+            <td data-label="发行商">{display(item.publisher)}</td>
+            <td data-label="版本">{display(item.version)}</td>
+            <td data-label="状态"><StatusBadge status={item.status} /></td>
+            <td data-label="提交时间">{formatDate(item.created_at)}</td>
+            <td class="toggle-cell" data-label="">
               <button type="button" onclick={() => toggle(item.request_id)}>
                 {expanded === item.request_id ? "收起" : "详情"}
               </button>
@@ -579,5 +579,123 @@
     border: 1px solid #b7e1c8;
     background: #eaf7ef;
     color: var(--success);
+  }
+
+  @media (max-width: 760px) {
+    .header {
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .filters {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .filters select {
+      width: 100%;
+      min-width: 0;
+    }
+
+    .table-wrap {
+      overflow: visible;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    table,
+    thead,
+    tbody,
+    tr,
+    td {
+      display: block;
+    }
+
+    thead {
+      display: none;
+    }
+
+    tbody tr.summary {
+      margin-bottom: 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+    }
+
+    tbody tr.summary.open {
+      margin-bottom: 0;
+      border-bottom-left-radius: 0;
+      border-bottom-right-radius: 0;
+    }
+
+    tbody tr.summary td {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 8px 14px;
+      border-bottom: 1px dashed var(--border);
+      text-align: left;
+    }
+
+    tbody tr.summary td:last-child {
+      border-bottom: 0;
+    }
+
+    td::before {
+      content: attr(data-label);
+      flex: 0 0 auto;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+
+    td[data-label=""]::before {
+      display: none;
+    }
+
+    .toggle-cell {
+      text-align: right;
+    }
+
+    tr.detail-row {
+      margin-bottom: 10px;
+      border: 1px solid var(--border);
+      border-top: 0;
+      border-radius: 0 0 var(--radius) var(--radius);
+      background: #fbfcfe;
+      overflow: hidden;
+    }
+
+    tr.detail-row td {
+      display: block;
+      padding: 0;
+    }
+
+    .detail {
+      padding: 14px 16px 18px;
+    }
+
+    dl {
+      grid-template-columns: 1fr;
+      gap: 3px;
+    }
+
+    dt {
+      margin-top: 8px;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+
+    .decision {
+      max-width: none;
+    }
+
+    .actions button {
+      flex: 1;
+    }
   }
 </style>

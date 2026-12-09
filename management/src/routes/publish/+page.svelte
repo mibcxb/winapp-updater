@@ -165,10 +165,10 @@
         <tbody>
           {#each runs as run, index (`${run.catalog_version}-${index}`)}
             <tr>
-              <td class="version-cell">{run.catalog_version}</td>
-              <td><code>{run.key_id}</code></td>
-              <td class="stats">{formatStats(run.stats)}</td>
-              <td>{formatDate(run.created_at)}</td>
+              <td class="version-cell" data-label="目录版本">{run.catalog_version}</td>
+              <td data-label="签名密钥"><code>{run.key_id}</code></td>
+              <td class="stats" data-label="统计">{formatStats(run.stats)}</td>
+              <td data-label="发布时间">{formatDate(run.created_at)}</td>
             </tr>
           {/each}
         </tbody>
@@ -222,7 +222,7 @@
 
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
     gap: 16px;
     margin-bottom: 16px;
   }
@@ -404,5 +404,74 @@
     border-radius: 8px;
     background: #fdf1f0;
     color: var(--danger);
+  }
+
+  @media (max-width: 760px) {
+    .header {
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .grid {
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+
+    .table-wrap {
+      overflow: visible;
+      border: 0;
+    }
+
+    table,
+    thead,
+    tbody,
+    tr,
+    td {
+      display: block;
+    }
+
+    thead {
+      display: none;
+    }
+
+    tbody tr {
+      margin-bottom: 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+    }
+
+    tbody td {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 8px 14px;
+      border-bottom: 1px dashed var(--border);
+      text-align: left;
+    }
+
+    tbody tr td:last-child {
+      border-bottom: 0;
+    }
+
+    td::before {
+      content: attr(data-label);
+      flex: 0 0 auto;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+
+    .version-cell {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .actions button {
+      width: 100%;
+    }
   }
 </style>

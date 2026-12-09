@@ -874,7 +874,7 @@
 
   .sections {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
     gap: 16px;
     align-items: start;
   }
@@ -1073,5 +1073,39 @@
     border: 1px solid #b7e1c8;
     background: #eaf7ef;
     color: var(--success);
+  }
+
+  @media (max-width: 760px) {
+    .header {
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .head-actions {
+      width: 100%;
+      justify-content: space-between;
+    }
+
+    .sections {
+      grid-template-columns: 1fr;
+    }
+
+    .card {
+      padding: 16px;
+    }
+
+    .save-bar {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 10px;
+    }
+
+    .save-bar button {
+      width: 100%;
+    }
+
+    .test-row button {
+      width: 100%;
+    }
   }
 </style>

@@ -182,14 +182,14 @@
       <tbody>
         {#each items as item (item.id)}
           <tr>
-            <td class="target">
+            <td class="target" data-label="目标">
               <a href={`${base}/analyses/${item.id}`}>{targetOf(item)}</a>
             </td>
-            <td>{item.target_type}</td>
-            <td><StatusBadge status={item.status} /></td>
-            <td>{item.adopted_mode ?? "—"}</td>
-            <td>{formatDate(item.created_at)}</td>
-            <td class="view">
+            <td data-label="类型">{item.target_type}</td>
+            <td data-label="状态"><StatusBadge status={item.status} /></td>
+            <td data-label="采纳方式">{item.adopted_mode ?? "—"}</td>
+            <td data-label="创建时间">{formatDate(item.created_at)}</td>
+            <td class="view" data-label="">
               <a href={`${base}/analyses/${item.id}`}>查看</a>
             </td>
           </tr>
@@ -381,5 +381,95 @@
     border-radius: 8px;
     background: #fdf1f0;
     color: var(--danger);
+  }
+
+  @media (max-width: 760px) {
+    .header {
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .create-form {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .create-form .row,
+    .row.grow {
+      width: 100%;
+      min-width: 0;
+    }
+
+    .create-form button {
+      width: 100%;
+    }
+
+    input,
+    select {
+      width: 100%;
+      min-width: 0;
+    }
+
+    .table-wrap {
+      overflow: visible;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    table,
+    thead,
+    tbody,
+    tr,
+    td {
+      display: block;
+    }
+
+    thead {
+      display: none;
+    }
+
+    tbody tr {
+      margin-bottom: 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+    }
+
+    tbody td {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 8px 14px;
+      border-bottom: 1px dashed var(--border);
+      text-align: left;
+    }
+
+    tbody tr td:last-child {
+      border-bottom: 0;
+    }
+
+    td::before {
+      content: attr(data-label);
+      flex: 0 0 auto;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+
+    td[data-label=""]::before {
+      display: none;
+    }
+
+    .target {
+      max-width: none;
+    }
+
+    .view {
+      justify-content: flex-end;
+    }
   }
 </style>

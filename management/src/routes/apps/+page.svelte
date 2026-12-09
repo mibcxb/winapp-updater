@@ -139,10 +139,10 @@
             onclick={() => openApp(item.key)}
             onkeydown={(event) => handleRowKeydown(event, item.key)}
           >
-            <td class="key">{item.key}</td>
-            <td>{item.display_name}</td>
-            <td><StatusBadge status={item.status} /></td>
-            <td class="site">
+            <td class="key" data-label="Key">{item.key}</td>
+            <td data-label="显示名称">{item.display_name}</td>
+            <td data-label="状态"><StatusBadge status={item.status} /></td>
+            <td class="site" data-label="官网">
               {#if item.official_site}
                 <a
                   href={item.official_site}
@@ -156,8 +156,8 @@
                 <span class="muted">—</span>
               {/if}
             </td>
-            <td>{formatDate(item.last_run_at)}</td>
-            <td class="numeric" class:bad={item.fail_streak > 0}>{item.fail_streak}</td>
+            <td data-label="最近运行">{formatDate(item.last_run_at)}</td>
+            <td class="numeric" data-label="失败连续次数" class:bad={item.fail_streak > 0}>{item.fail_streak}</td>
           </tr>
         {:else}
           <tr>
@@ -384,5 +384,103 @@
   .pager-buttons button:disabled {
     opacity: 0.5;
     cursor: default;
+  }
+
+  @media (max-width: 760px) {
+    .header {
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .filters {
+      flex-direction: column;
+    }
+
+    input[type="search"],
+    select {
+      width: 100%;
+      min-width: 0;
+    }
+
+    .table-wrap {
+      overflow: visible;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    table,
+    thead,
+    tbody,
+    tr,
+    td {
+      display: block;
+    }
+
+    thead {
+      display: none;
+    }
+
+    tbody tr {
+      margin-bottom: 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+    }
+
+    tbody tr:hover,
+    tbody tr:focus-visible {
+      background: var(--surface);
+    }
+
+    tbody td {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 8px 14px;
+      border-bottom: 1px dashed var(--border);
+      text-align: left;
+      white-space: normal;
+    }
+
+    tbody tr td:last-child {
+      border-bottom: 0;
+    }
+
+    td::before {
+      content: attr(data-label);
+      flex: 0 0 auto;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+
+    td.key {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .site,
+    .site a {
+      text-align: right;
+      overflow-wrap: anywhere;
+    }
+
+    .numeric {
+      text-align: right;
+    }
+
+    .pager {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 10px;
+    }
+
+    .pager-buttons {
+      justify-content: space-between;
+    }
   }
 </style>

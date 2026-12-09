@@ -679,7 +679,7 @@
 
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
     gap: 16px;
     margin-bottom: 16px;
   }
@@ -989,5 +989,52 @@
     border: 1px solid #b7e1c8;
     background: #eaf7ef;
     color: var(--success);
+  }
+
+  @media (max-width: 760px) {
+    .header {
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .grid {
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+
+    .card {
+      padding: 16px;
+    }
+
+    dl {
+      grid-template-columns: 1fr;
+      gap: 3px;
+    }
+
+    dt {
+      margin-top: 8px;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+
+    .create-form {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .create-form .field {
+      width: 100%;
+      min-width: 0;
+    }
+
+    .create-form button,
+    .actions button {
+      width: 100%;
+    }
+
+    .actions {
+      flex-direction: column;
+      align-items: stretch;
+    }
   }
 </style>

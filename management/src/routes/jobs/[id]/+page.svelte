@@ -737,4 +737,36 @@
     background: #fdf1f0;
     color: var(--danger);
   }
+
+  @media (max-width: 760px) {
+    .header {
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .card {
+      padding: 16px;
+    }
+
+    dl,
+    .result-grid {
+      grid-template-columns: 1fr;
+      gap: 3px;
+    }
+
+    dt {
+      margin-top: 8px;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+
+    .card-head {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .evidence-head {
+      flex-wrap: wrap;
+    }
+  }
 </style>

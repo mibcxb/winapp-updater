@@ -146,12 +146,12 @@
       <tbody>
         {#each items as entry (entry.id)}
           <tr>
-            <td class="numeric">{entry.id}</td>
-            <td class="time">{formatDate(entry.created_at)}</td>
-            <td>{entry.actor}</td>
-            <td><code>{entry.action}</code></td>
-            <td class="key">{entry.key ?? "—"}</td>
-            <td class="detail-cell">
+            <td class="numeric" data-label="ID">{entry.id}</td>
+            <td class="time" data-label="时间">{formatDate(entry.created_at)}</td>
+            <td data-label="操作者">{entry.actor}</td>
+            <td data-label="动作"><code>{entry.action}</code></td>
+            <td class="key" data-label="Key">{entry.key ?? "—"}</td>
+            <td class="detail-cell" data-label="详情">
               <pre class="detail">{formatDetail(entry.detail)}</pre>
             </td>
           </tr>
@@ -336,5 +336,87 @@
     border-radius: 8px;
     background: #fdf1f0;
     color: var(--danger);
+  }
+
+  @media (max-width: 760px) {
+    .header {
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .filters {
+      flex-direction: column;
+    }
+
+    input {
+      width: 100%;
+      min-width: 0;
+    }
+
+    .table-wrap {
+      overflow: visible;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    table,
+    thead,
+    tbody,
+    tr,
+    td {
+      display: block;
+    }
+
+    thead {
+      display: none;
+    }
+
+    tbody tr {
+      margin-bottom: 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+    }
+
+    tbody td {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 8px 14px;
+      border-bottom: 1px dashed var(--border);
+      text-align: left;
+      white-space: normal;
+    }
+
+    tbody tr td:last-child {
+      border-bottom: 0;
+    }
+
+    td::before {
+      content: attr(data-label);
+      flex: 0 0 auto;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+
+    .detail-cell {
+      display: block;
+      min-width: 0;
+      max-width: none;
+    }
+
+    .detail-cell::before {
+      display: block;
+      margin-bottom: 5px;
+    }
+
+    .detail {
+      max-height: 180px;
+    }
   }
 </style>

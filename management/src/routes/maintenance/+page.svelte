@@ -485,7 +485,7 @@
 
   .forms {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
     gap: 16px;
   }
 
@@ -664,5 +664,28 @@
     justify-content: flex-end;
     gap: 10px;
     margin-top: 16px;
+  }
+
+  @media (max-width: 760px) {
+    .header {
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .cards {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .forms {
+      grid-template-columns: 1fr;
+    }
+
+    form button {
+      width: 100%;
+    }
+
+    .overlay {
+      padding: 12px;
+    }
   }
 </style>

@@ -173,36 +173,46 @@
       <tbody>
         {#each items as job (job.id)}
           <tr>
-            <td class="task">
-              <a class="task-name" href={jobHref(job.id)}>{job.type_label}</a>
-              <span class="task-id">#{job.id}</span>
-              <span class="task-desc">{job.type_description || job.type}</span>
+            <td class="task" data-label="任务">
+              <span class="cell-body">
+                <a class="task-name" href={jobHref(job.id)}>{job.type_label}</a>
+                <span class="task-id">#{job.id}</span>
+                <span class="task-desc">{job.type_description || job.type}</span>
+              </span>
             </td>
-            <td class="target">
-              <span class="target-name">{target(job)}</span>
-              <span class="target-key">{targetSub(job)}</span>
+            <td class="target" data-label="对象">
+              <span class="cell-body">
+                <span class="target-name">{target(job)}</span>
+                <span class="target-key">{targetSub(job)}</span>
+              </span>
             </td>
-            <td class="status-cell">
-              <StatusBadge status={job.status} />
-              {#if job.attempts > 0}
-                <span class="attempts">尝试 {job.attempts} 次</span>
-              {/if}
+            <td class="status-cell" data-label="状态">
+              <span class="cell-body">
+                <StatusBadge status={job.status} />
+                {#if job.attempts > 0}
+                  <span class="attempts">尝试 {job.attempts} 次</span>
+                {/if}
+              </span>
             </td>
-            <td class="result" class:danger={outcomeTone(job) === "danger"}>
-              <span class="summary">{job.summary}</span>
-              {#if job.error}
-                <span class="error-line" title={job.error}>{shortError(job.error)}</span>
-              {/if}
+            <td class="result" data-label="结果" class:danger={outcomeTone(job) === "danger"}>
+              <span class="cell-body">
+                <span class="summary">{job.summary}</span>
+                {#if job.error}
+                  <span class="error-line" title={job.error}>{shortError(job.error)}</span>
+                {/if}
+              </span>
             </td>
-            <td class="time">
-              <span>{formatDate(job.finished_at ?? job.created_at)}</span>
-              {#if job.duration_ms !== null && job.duration_ms !== undefined}
-                <span class="duration">耗时 {Math.round(job.duration_ms)} ms</span>
-              {:else if job.status === "queued"}
-                <span class="duration">计划 {formatDate(job.run_after)}</span>
-              {/if}
+            <td class="time" data-label="时间">
+              <span class="cell-body">
+                <span>{formatDate(job.finished_at ?? job.created_at)}</span>
+                {#if job.duration_ms !== null && job.duration_ms !== undefined}
+                  <span class="duration">耗时 {Math.round(job.duration_ms)} ms</span>
+                {:else if job.status === "queued"}
+                  <span class="duration">计划 {formatDate(job.run_after)}</span>
+                {/if}
+              </span>
             </td>
-            <td class="view"><a href={jobHref(job.id)}>查看</a></td>
+            <td class="view" data-label=""><a href={jobHref(job.id)}>查看</a></td>
           </tr>
         {/each}
       </tbody>
@@ -333,14 +343,6 @@
     border-bottom: none;
   }
 
-  .task,
-  .target,
-  .status-cell,
-  .result,
-  .time {
-    display: table-cell;
-  }
-
   .task-name {
     font-weight: 600;
     text-decoration: none;
@@ -451,5 +453,108 @@
     border-radius: 8px;
     background: #fdf1f0;
     color: var(--danger);
+  }
+
+  @media (max-width: 760px) {
+    .header {
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .filters {
+      flex-direction: column;
+    }
+
+    select,
+    input {
+      width: 100%;
+      min-width: 0;
+    }
+
+    .table-wrap {
+      overflow: visible;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    table,
+    thead,
+    tbody,
+    tr,
+    td {
+      display: block;
+    }
+
+    thead {
+      display: none;
+    }
+
+    tbody tr {
+      margin-bottom: 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+    }
+
+    tbody td {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 8px 14px;
+      border-bottom: 1px dashed var(--border);
+      text-align: left;
+    }
+
+    tbody tr td:last-child {
+      border-bottom: 0;
+    }
+
+    td::before {
+      content: attr(data-label);
+      flex: 0 0 auto;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+
+    td[data-label=""]::before {
+      display: none;
+    }
+
+    .task,
+    .target,
+    .result {
+      max-width: none;
+    }
+
+    .task-desc {
+      max-width: none;
+    }
+
+    .cell-body {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 3px;
+      min-width: 0;
+      text-align: right;
+    }
+
+    td.task .cell-body {
+      align-items: flex-start;
+      text-align: left;
+    }
+
+    .view {
+      justify-content: flex-end;
+    }
+
+    .foot {
+      text-align: center;
+    }
   }
 </style>

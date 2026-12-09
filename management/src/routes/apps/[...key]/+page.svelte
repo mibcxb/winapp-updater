@@ -244,10 +244,10 @@
             <tbody>
               {#each history as release}
                 <tr>
-                  <td class="version">{release.version}</td>
-                  <td class="numeric">{release.consecutive_hits}</td>
-                  <td>{formatDate(release.verified_at)}</td>
-                  <td>{release.published ? "是" : "否"}</td>
+                  <td class="version" data-label="版本">{release.version}</td>
+                  <td class="numeric" data-label="连续命中">{release.consecutive_hits}</td>
+                  <td data-label="验证时间">{formatDate(release.verified_at)}</td>
+                  <td data-label="已发布">{release.published ? "是" : "否"}</td>
                 </tr>
               {/each}
             </tbody>
@@ -332,7 +332,7 @@
 
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
     gap: 16px;
   }
 
@@ -503,5 +503,88 @@
     border: 1px solid #b7e1c8;
     background: #eaf7ef;
     color: var(--success);
+  }
+
+  @media (max-width: 760px) {
+    .header {
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .title-meta {
+      flex-wrap: wrap;
+    }
+
+    .actions {
+      width: 100%;
+    }
+
+    .actions button {
+      flex: 1;
+      min-width: 120px;
+    }
+
+    .grid {
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+
+    .card {
+      padding: 16px;
+    }
+
+    dl {
+      grid-template-columns: 1fr;
+      gap: 3px;
+    }
+
+    dt {
+      margin-top: 8px;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+
+    .table-wrap {
+      overflow: visible;
+    }
+
+    table,
+    thead,
+    tbody,
+    tr,
+    td {
+      display: block;
+    }
+
+    thead {
+      display: none;
+    }
+
+    tbody tr {
+      padding: 6px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    tbody tr:last-child {
+      border-bottom: 0;
+    }
+
+    tbody td {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 5px 0;
+      border-bottom: 0;
+      text-align: left;
+    }
+
+    td::before {
+      content: attr(data-label);
+      flex: 0 0 auto;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 600;
+    }
   }
 </style>

@@ -982,6 +982,10 @@
   }
 
   @media (max-width: 620px) {
+    .summary {
+      grid-template-columns: 1fr;
+    }
+
     .page-head {
       flex-direction: column;
     }
