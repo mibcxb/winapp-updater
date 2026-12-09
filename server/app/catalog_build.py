@@ -28,6 +28,7 @@ SEED_FIELDS = {
     "product_names",
     "exe_names",
     "official_site",
+    "official_hosts",
     "download_page",
     "download_url",
     "version",
@@ -106,7 +107,7 @@ def _validate_seed(seed: dict, where: str) -> None:
             or not all(isinstance(item, str) and item for item in value)
         ):
             raise ValueError(f"{where}: {field} must be a non-empty list of strings")
-    for field in ("aliases", "exe_names"):
+    for field in ("aliases", "exe_names", "official_hosts"):
         value = seed.get(field)
         if value is not None and (
             not isinstance(value, list) or not all(isinstance(item, str) for item in value)

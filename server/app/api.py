@@ -317,7 +317,7 @@ def build_router(get_session, get_settings) -> APIRouter:
             .order_by(SiteRequestRow.created_at.desc())
             .limit(1)
         )
-        if existing is not None:
+        if existing is not None and existing.status not in ("approved", "rejected"):
             return {"request_id": existing.id, "status": existing.status}
 
         pending = (

@@ -379,6 +379,33 @@ def test_site_request_submit_deduplicates(client, monkeypatch):
     assert len(items) == 1
 
 
+def test_site_request_resubmit_after_approval_creates_new_request(
+    client_with_engine, monkeypatch
+):
+    client, engine = client_with_engine
+    monkeypatch.setattr("app.api.validate_url", lambda url, hosts: url)
+    body = {"display_name": "New App", "url": "https://new.example/"}
+
+    first = client.post("/api/site-requests", json=body)
+    assert first.status_code == 202
+    first_id = first.json()["request_id"]
+
+    with Session(engine) as session:
+        row = session.get(SiteRequestRow, first_id)
+        row.status = "approved"
+        session.commit()
+
+    second = client.post("/api/site-requests", json=body)
+    assert second.status_code == 202
+    assert second.json()["request_id"] != first_id
+    assert second.json()["status"] == "pending"
+
+    items = client.get(
+        "/api/site-requests", headers={"X-Admin-Token": "secret"}
+    ).json()["items"]
+    assert len(items) == 2
+
+
 def test_site_request_rate_limit(monkeypatch, tmp_path):
     monkeypatch.setenv("SITE_REQUEST_RATE_LIMIT", "1")
     monkeypatch.setenv("SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii"))
