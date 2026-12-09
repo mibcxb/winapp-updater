@@ -431,7 +431,7 @@ def _pick_candidates(
     return candidates, "candidate found"
 
 
-def run_keyword_research(session: Session, deps: Deps) -> None:
+def run_keyword_research(session: Session, deps: Deps) -> dict[str, Any]:
     settings = load_effective_settings(session)
     today = date.today().isoformat()
     run = session.scalar(
@@ -439,13 +439,19 @@ def run_keyword_research(session: Session, deps: Deps) -> None:
     )
     if run is not None:
         if run.status == "completed":
-            return
+            return {
+                "outcome": "skipped",
+                "message": "今天的关键词研究已经完成，本次跳过",
+            }
         if run.status == "running":
             created = run.created_at
             if created.tzinfo is None:
                 created = created.replace(tzinfo=UTC)
             if utcnow() - created < timedelta(hours=6):
-                return
+                return {
+                    "outcome": "skipped",
+                    "message": "上一次关键词研究仍在运行，本次跳过",
+                }
     if run is None:
         run = KeywordResearchRunRow(run_date=today, status="running", stats={})
         session.add(run)
@@ -464,13 +470,19 @@ def run_keyword_research(session: Session, deps: Deps) -> None:
         run.error = "keyword research disabled"
         run.finished_at = utcnow()
         session.commit()
-        return
+        return {
+            "outcome": "skipped",
+            "message": "夜间关键词研究已关闭",
+        }
     if not _configured(settings):
         run.status = "skipped"
         run.error = "LLM/Search is not configured"
         run.finished_at = utcnow()
         session.commit()
-        return
+        return {
+            "outcome": "skipped",
+            "message": "LLM 或搜索未配置，关键词研究跳过",
+        }
 
     try:
         now = utcnow()
@@ -503,7 +515,11 @@ def run_keyword_research(session: Session, deps: Deps) -> None:
             run.stats = {"keywords": 0, "candidates": 0, "purged": purged}
             run.finished_at = utcnow()
             session.commit()
-            return
+            return {
+                "outcome": "completed",
+                "message": "没有到期的关键词",
+                "stats": run.stats,
+            }
 
         by_normalized = {row.normalized: row for row in keywords}
         known_hosts = _known_catalog_hosts(session)
@@ -567,6 +583,11 @@ def run_keyword_research(session: Session, deps: Deps) -> None:
             failed.finished_at = utcnow()
             session.commit()
         raise
+    return {
+        "outcome": "completed",
+        "message": f"处理 {processed} 个关键词，生成 {candidate_count} 个候选",
+        "stats": run.stats,
+    }
 
 
 def schedule_keyword_research(

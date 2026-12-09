@@ -788,6 +788,73 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         session.commit()
         return {"updated": updated}
 
+    job_types = {
+        "refresh_app": (
+            "刷新应用",
+            "重新抓取官网，提取版本与下载链接并走过门控",
+        ),
+        "discover_site": ("发现官网", "通过搜索为未解析的应用寻找官网"),
+        "extract_release": ("提取版本", "抓取官网页面，提取版本号和下载链接"),
+        "hash_release": ("补算哈希", "为已发布版本补算安装包 SHA-256"),
+        "parse_site_request": ("解析用户提交", "抓取并解析用户提交的官网页面"),
+        "analyze_site": ("AI 分析", "对指定网站执行 AI 分析并生成分析结果"),
+        "keyword_research": ("关键词研究", "夜间批量搜索关键词并生成官网候选"),
+        "expire_stale": ("过期清理", "把长期未更新的应用标记为过期"),
+        "publish": ("发布目录", "重新生成并发布签名目录"),
+    }
+
+    def _job_type(job_type: str) -> tuple[str, str]:
+        return job_types.get(job_type, (job_type, ""))
+
+    def _job_result(job: JobRow) -> dict:
+        payload = job.payload if isinstance(job.payload, dict) else {}
+        result = payload.get("result")
+        return result if isinstance(result, dict) else {}
+
+    def _job_summary(job: JobRow) -> str:
+        result = _job_result(job)
+        message = result.get("message")
+        if isinstance(message, str) and message:
+            return message
+        if job.error:
+            return job.error.splitlines()[0][:160]
+        if job.status == "queued":
+            return "等待执行"
+        if job.status == "running":
+            return "执行中"
+        if job.status == "failed":
+            return "执行失败"
+        return "已完成"
+
+    def _job_item(job: JobRow, app: AppRow | None) -> dict:
+        label, description = _job_type(job.type)
+        payload = job.payload if isinstance(job.payload, dict) else {}
+        return {
+            "id": job.id,
+            "type": job.type,
+            "type_label": label,
+            "type_description": description,
+            "key": job.key,
+            "app_name": app.display_name if app is not None else None,
+            "status": job.status,
+            "attempts": job.attempts,
+            "error": job.error,
+            "summary": _job_summary(job),
+            "run_after": job.run_after,
+            "created_at": job.created_at,
+            "finished_at": payload.get("finished_at"),
+            "duration_ms": payload.get("duration_ms"),
+        }
+
+    def _app_map(session: Session, jobs: list[JobRow]) -> dict[str, AppRow]:
+        keys = {job.key for job in jobs if job.key != "__maintenance__"}
+        if not keys:
+            return {}
+        return {
+            app.key: app
+            for app in session.scalars(select(AppRow).where(AppRow.key.in_(keys)))
+        }
+
     @router.get("/jobs")
     def list_jobs(
         session: Annotated[Session, Depends(session_dep)],
@@ -803,19 +870,9 @@ def build_management_router(get_session, get_settings) -> APIRouter:
             stmt = stmt.where(JobRow.type == type)
         if key:
             stmt = stmt.where(JobRow.key == key)
-        return {
-            "items": [
-                {
-                    "id": job.id,
-                    "type": job.type,
-                    "key": job.key,
-                    "status": job.status,
-                    "error": job.error,
-                    "attempts": job.attempts,
-                }
-                for job in session.scalars(stmt)
-            ]
-        }
+        jobs = session.scalars(stmt).all()
+        apps = _app_map(session, jobs)
+        return {"items": [_job_item(job, apps.get(job.key)) for job in jobs]}
 
     @router.get("/jobs/{job_id}")
     def get_job(
@@ -826,17 +883,66 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         job = session.get(JobRow, job_id)
         if job is None:
             raise HTTPException(status_code=404, detail="not found")
-        return {
-            "id": job.id,
-            "type": job.type,
-            "key": job.key,
-            "status": job.status,
-            "attempts": job.attempts,
-            "error": job.error,
-            "run_after": job.run_after,
-            "locked_by": job.locked_by,
-            "created_at": job.created_at,
-        }
+        app = (
+            None
+            if job.key == "__maintenance__"
+            else session.get(AppRow, job.key)
+        )
+        release = (
+            None
+            if app is None
+            else session.scalar(
+                select(ReleaseRow)
+                .where(ReleaseRow.key == app.key)
+                .order_by(ReleaseRow.id.desc())
+                .limit(1)
+            )
+        )
+        evidence_count = (
+            session.scalar(
+                select(func.count())
+                .select_from(EvidenceRow)
+                .where(EvidenceRow.job_id == job.id)
+            )
+            or 0
+        )
+        label, description = _job_type(job.type)
+        payload = job.payload if isinstance(job.payload, dict) else {}
+        item = _job_item(job, app)
+        item.update(
+            {
+                "type_description": description,
+                "locked_by": job.locked_by,
+                "locked_at": job.locked_at,
+                "payload": payload,
+                "result": _job_result(job),
+                "evidence_count": evidence_count,
+                "app": (
+                    {
+                        "key": app.key,
+                        "display_name": app.display_name,
+                        "status": app.status,
+                        "official_site": app.official_site,
+                        "last_run_at": app.last_run_at,
+                    }
+                    if app is not None
+                    else None
+                ),
+                "release": (
+                    {
+                        "id": release.id,
+                        "version": release.version,
+                        "published": release.published,
+                        "first_seen_at": release.first_seen_at,
+                        "verified_at": release.verified_at,
+                        "source_url": release.source_url,
+                    }
+                    if release is not None
+                    else None
+                ),
+            }
+        )
+        return item
 
     @router.get("/jobs/{job_id}/evidence")
     def job_evidence(

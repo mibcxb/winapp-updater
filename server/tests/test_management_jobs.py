@@ -109,10 +109,18 @@ def test_jobs_list_filters_and_caps(managed):
     assert set(body["items"][0]) == {
         "id",
         "type",
+        "type_label",
+        "type_description",
         "key",
+        "app_name",
         "status",
-        "error",
         "attempts",
+        "error",
+        "summary",
+        "run_after",
+        "created_at",
+        "finished_at",
+        "duration_ms",
     }
 
     failed = client.get(JOBS_URL, params={"status": "failed"}).json()["items"]
@@ -146,13 +154,25 @@ def test_job_detail_returns_fields_and_404(managed):
     assert set(body) == {
         "id",
         "type",
+        "type_label",
+        "type_description",
         "key",
+        "app_name",
         "status",
         "attempts",
         "error",
+        "summary",
         "run_after",
-        "locked_by",
         "created_at",
+        "finished_at",
+        "duration_ms",
+        "locked_by",
+        "locked_at",
+        "payload",
+        "result",
+        "evidence_count",
+        "app",
+        "release",
     }
     assert body["id"] == job_id
     assert body["status"] == "running"
@@ -162,6 +182,45 @@ def test_job_detail_returns_fields_and_404(managed):
     assert body["created_at"] is not None
 
     assert client.get(f"{JOBS_URL}/999999").status_code == 404
+
+
+def test_job_detail_includes_app_release_and_result(managed):
+    client, engine = managed
+    with Session(engine) as db:
+        app = AppRow(
+            key="alpha",
+            display_name="Alpha Tool",
+            official_site="https://alpha.example/",
+            official_hosts=["alpha.example"],
+            status="landing",
+        )
+        db.add(app)
+        job = _job(key="alpha", status="done")
+        job.payload = {
+            "result": {
+                "outcome": "persisted",
+                "message": "已写入版本 1.2.3，等待连续命中",
+                "version": "1.2.3",
+            },
+            "duration_ms": 1234.5,
+        }
+        db.add(job)
+        db.commit()
+        job_id = job.id
+
+    _login(client)
+
+    items = client.get(JOBS_URL).json()["items"]
+    row = next(item for item in items if item["id"] == job_id)
+    assert row["type_label"] == "刷新应用"
+    assert row["app_name"] == "Alpha Tool"
+    assert row["summary"] == "已写入版本 1.2.3，等待连续命中"
+
+    body = client.get(f"{JOBS_URL}/{job_id}").json()
+    assert body["app"]["display_name"] == "Alpha Tool"
+    assert body["result"]["version"] == "1.2.3"
+    assert body["evidence_count"] == 0
+    assert body["release"] is None
 
 
 def test_job_evidence_omits_absolute_paths(managed, tmp_path):

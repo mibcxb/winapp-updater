@@ -7,17 +7,44 @@
   interface JobSummary {
     id: number;
     type: string;
+    type_label: string;
+    type_description: string;
     key: string;
+    app_name: string | null;
     status: string;
-    error: string | null;
     attempts: number;
+    error: string | null;
+    summary: string;
+    run_after: string;
+    created_at: string;
+    finished_at: string | null;
+    duration_ms: number | null;
   }
 
   interface JobList {
     items: JobSummary[];
   }
 
-  const statuses = ["queued", "running", "done", "failed"];
+  const statuses = [
+    { value: "", label: "全部状态" },
+    { value: "queued", label: "排队中" },
+    { value: "running", label: "运行中" },
+    { value: "done", label: "已完成" },
+    { value: "failed", label: "失败" },
+  ];
+
+  const jobTypes = [
+    { value: "", label: "全部任务" },
+    { value: "extract_release", label: "提取版本" },
+    { value: "refresh_app", label: "刷新应用" },
+    { value: "discover_site", label: "发现官网" },
+    { value: "hash_release", label: "补算哈希" },
+    { value: "parse_site_request", label: "解析用户提交" },
+    { value: "analyze_site", label: "AI 分析" },
+    { value: "keyword_research", label: "关键词研究" },
+    { value: "expire_stale", label: "过期清理" },
+    { value: "publish", label: "发布目录" },
+  ];
 
   let status = $state("");
   let type = $state("");
@@ -31,7 +58,7 @@
     error = "";
     const params = new URLSearchParams();
     if (status) params.set("status", status);
-    if (type.trim()) params.set("type", type.trim());
+    if (type) params.set("type", type);
     if (key.trim()) params.set("key", key.trim());
     try {
       const data = await api<JobList>(
@@ -50,18 +77,37 @@
     void load();
   }
 
-  function handleStatusChange(event: Event) {
-    status = (event.currentTarget as HTMLSelectElement).value;
-    void load();
-  }
-
   function jobHref(id: number): string {
     return `${base}/jobs/${id}`;
   }
 
-  function shortError(value: string | null): string {
+  function formatDate(value: string | null): string {
     if (!value) return "—";
-    return value.length > 120 ? `${value.slice(0, 120)}…` : value;
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value;
+    return date.toLocaleString("zh-CN", { hour12: false });
+  }
+
+  function target(job: JobSummary): string {
+    if (job.key === "__maintenance__") return "系统维护";
+    return job.app_name ? job.app_name : job.key;
+  }
+
+  function targetSub(job: JobSummary): string {
+    if (job.key === "__maintenance__") return "后台定时任务";
+    return job.key;
+  }
+
+  function outcomeTone(job: JobSummary): string {
+    if (job.status === "failed" || job.error) return "danger";
+    if (job.status === "queued" || job.status === "running") return "muted";
+    return "ok";
+  }
+
+  function shortError(value: string | null): string {
+    if (!value) return "";
+    const first = value.split("\n")[0];
+    return first.length > 120 ? `${first.slice(0, 120)}…` : first;
   }
 
   onMount(() => {
@@ -76,7 +122,7 @@
 <div class="header">
   <div>
     <h1>任务</h1>
-    <p class="subtitle">查看后台任务队列、失败原因和证据文件。</p>
+    <p class="subtitle">每个任务在做什么、作用于哪个应用、执行结果如何。</p>
   </div>
   <button class="refresh" type="button" onclick={() => void load()} disabled={loading}>
     {loading ? "加载中…" : "刷新"}
@@ -84,22 +130,20 @@
 </div>
 
 <form class="filters" onsubmit={handleSearch}>
-  <select bind:value={status} onchange={handleStatusChange} aria-label="按状态筛选">
-    <option value="">全部状态</option>
-    {#each statuses as value}
-      <option value={value}>{value}</option>
+  <select bind:value={status} onchange={() => void load()} aria-label="按状态筛选">
+    {#each statuses as option}
+      <option value={option.value}>{option.label}</option>
+    {/each}
+  </select>
+  <select bind:value={type} onchange={() => void load()} aria-label="按任务类型筛选">
+    {#each jobTypes as option}
+      <option value={option.value}>{option.label}</option>
     {/each}
   </select>
   <input
     type="text"
-    bind:value={type}
-    placeholder="任务类型，例如 refresh_app"
-    aria-label="按任务类型筛选"
-  />
-  <input
-    type="text"
     bind:value={key}
-    placeholder="key，例如 demo/app"
+    placeholder="搜索应用 key，例如 mozilla/firefox"
     aria-label="按 key 筛选"
   />
   <button type="submit" disabled={loading}>筛选</button>
@@ -118,26 +162,46 @@
     <table>
       <thead>
         <tr>
-          <th class="numeric">ID</th>
-          <th>类型</th>
-          <th>Key</th>
+          <th>任务</th>
+          <th>对象</th>
           <th>状态</th>
-          <th class="numeric">尝试次数</th>
-          <th>错误</th>
+          <th>结果</th>
+          <th>时间</th>
           <th></th>
         </tr>
       </thead>
       <tbody>
         {#each items as job (job.id)}
           <tr>
-            <td class="numeric mono">
-              <a href={jobHref(job.id)}>{job.id}</a>
+            <td class="task">
+              <a class="task-name" href={jobHref(job.id)}>{job.type_label}</a>
+              <span class="task-id">#{job.id}</span>
+              <span class="task-desc">{job.type_description || job.type}</span>
             </td>
-            <td class="mono">{job.type}</td>
-            <td class="key">{job.key}</td>
-            <td><StatusBadge status={job.status} /></td>
-            <td class="numeric">{job.attempts}</td>
-            <td class="error-cell" title={job.error ?? ""}>{shortError(job.error)}</td>
+            <td class="target">
+              <span class="target-name">{target(job)}</span>
+              <span class="target-key">{targetSub(job)}</span>
+            </td>
+            <td class="status-cell">
+              <StatusBadge status={job.status} />
+              {#if job.attempts > 0}
+                <span class="attempts">尝试 {job.attempts} 次</span>
+              {/if}
+            </td>
+            <td class="result" class:danger={outcomeTone(job) === "danger"}>
+              <span class="summary">{job.summary}</span>
+              {#if job.error}
+                <span class="error-line" title={job.error}>{shortError(job.error)}</span>
+              {/if}
+            </td>
+            <td class="time">
+              <span>{formatDate(job.finished_at ?? job.created_at)}</span>
+              {#if job.duration_ms !== null && job.duration_ms !== undefined}
+                <span class="duration">耗时 {Math.round(job.duration_ms)} ms</span>
+              {:else if job.status === "queued"}
+                <span class="duration">计划 {formatDate(job.run_after)}</span>
+              {/if}
+            </td>
             <td class="view"><a href={jobHref(job.id)}>查看</a></td>
           </tr>
         {/each}
@@ -207,9 +271,13 @@
     outline: none;
   }
 
+  select {
+    min-width: 140px;
+  }
+
   input {
     flex: 1;
-    min-width: 190px;
+    min-width: 220px;
   }
 
   input:focus,
@@ -247,10 +315,10 @@
 
   th,
   td {
-    padding: 11px 14px;
+    padding: 12px 14px;
     border-bottom: 1px solid var(--border);
     text-align: left;
-    vertical-align: middle;
+    vertical-align: top;
   }
 
   th {
@@ -265,24 +333,100 @@
     border-bottom: none;
   }
 
-  .numeric {
-    text-align: right;
+  .task,
+  .target,
+  .status-cell,
+  .result,
+  .time {
+    display: table-cell;
   }
 
-  .mono,
-  .key {
+  .task-name {
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .task-id {
+    margin-left: 6px;
+    color: var(--muted);
+    font-size: 11.5px;
     font-family: "Cascadia Code", Consolas, "Courier New", monospace;
+  }
+
+  .task-desc {
+    display: block;
+    margin-top: 2px;
+    max-width: 260px;
+    color: var(--muted);
+    font-size: 11.5px;
+    line-height: 1.45;
+  }
+
+  .target {
+    max-width: 220px;
+  }
+
+  .target-name {
+    display: block;
     font-size: 13px;
-  }
-
-  .key {
+    font-weight: 500;
     overflow-wrap: anywhere;
   }
 
-  .error-cell {
-    max-width: 320px;
+  .target-key {
+    display: block;
+    margin-top: 2px;
+    color: var(--muted);
+    font-family: "Cascadia Code", Consolas, "Courier New", monospace;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+  }
+
+  .status-cell {
+    white-space: nowrap;
+  }
+
+  .attempts {
+    display: block;
+    margin-top: 3px;
+    color: var(--muted);
+    font-size: 11px;
+  }
+
+  .result {
+    max-width: 360px;
+  }
+
+  .summary {
+    display: block;
+    font-size: 12.5px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  .result.danger .summary {
     color: var(--danger);
+  }
+
+  .error-line {
+    display: block;
+    margin-top: 3px;
+    color: var(--danger);
+    font-family: "Cascadia Code", Consolas, "Courier New", monospace;
+    font-size: 10.5px;
     overflow-wrap: anywhere;
+  }
+
+  .time {
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .duration {
+    display: block;
+    margin-top: 2px;
+    font-size: 11px;
   }
 
   .view {

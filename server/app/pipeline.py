@@ -58,7 +58,7 @@ class Deps:
     trust_download_hash: bool = False
 
 
-def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> None:
+def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> dict:
     override = session.get(OverrideRow, app.key)
     patch = (override.patch or {}) if override else {}
     patch_hosts = {
@@ -84,7 +84,11 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> None
             app.status = "unresolved"
             app.last_run_at = utcnow()
             session.commit()
-            return
+            return {
+                "outcome": "unresolved",
+                "message": "没有找到官网，应用保持未解析",
+                "site": None,
+            }
         discovered = True
     elif patch.get("official_site") and not app.official_hosts:
         host = urlsplit(site).hostname or ""
@@ -98,11 +102,16 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> None
 
     try:
         deps.validate_url(site, [urlsplit(site).hostname or ""])
-    except UrlRejected:
+    except UrlRejected as exc:
         app.status = "unresolved"
         app.last_run_at = utcnow()
         session.commit()
-        return
+        return {
+            "outcome": "rejected",
+            "message": "官网 URL 未通过安全校验",
+            "site": site,
+            "reasons": [str(exc)],
+        }
 
     if discovered:
         app.official_site = site
@@ -155,8 +164,16 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> None
     if not outcome.persist:
         app.status = status
         session.commit()
-        return
-
+        return {
+            "outcome": "gated",
+            "message": "提取结果被门控拒绝，未写入版本记录",
+            "site": site,
+            "version": candidate.version,
+            "status": status,
+            "hits": hits,
+            "required_hits": deps.required_hits,
+            "reasons": outcome.reasons,
+        }
     row = upsert_release(
         session,
         app.key,
@@ -168,6 +185,29 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> None
     if outcome.publish:
         row.published = True
     app.status = status
+    result = {
+        "outcome": "published" if outcome.publish else "persisted",
+        "message": (
+            f"已发布版本 {candidate.version}"
+            if outcome.publish and candidate.version
+            else "已发布落地页（未识别版本）"
+            if outcome.publish
+            else f"已写入版本 {candidate.version or '（未识别）'}，等待连续命中"
+        ),
+        "site": site,
+        "version": candidate.version,
+        "status": status,
+        "hits": hits,
+        "required_hits": deps.required_hits,
+        "published": outcome.publish,
+        "download": {
+            "type": outcome.download_type,
+            "url": candidate.download_url,
+            "size": outcome.size,
+            "sha256": outcome.sha256,
+        },
+        "reasons": outcome.reasons,
+    }
     if outcome.publish:
         try:
             version = publish_catalog(session, deps.signing_key, deps.key_id, deps.storage)
@@ -175,9 +215,11 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> None
         except Exception:
             session.rollback()
             raise
+        result["catalog_version"] = version
         logger.info("catalog.published", catalog_version=version, app_key=app.key)
     else:
         session.commit()
+    return result
 
 
 def _backfill_hash(session: Session, app: AppRow, deps: Deps) -> None:
@@ -398,6 +440,17 @@ def _analyze_site(session: Session, job: JobRow, deps: Deps) -> None:
         raise
 
 
+def _record_result(
+    session: Session, job: JobRow, result: dict, started: float
+) -> None:
+    payload = dict(job.payload or {})
+    payload["result"] = result
+    payload["duration_ms"] = round((time.monotonic() - started) * 1000, 2)
+    payload["finished_at"] = utcnow().isoformat()
+    job.payload = payload
+    session.commit()
+
+
 def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
     structlog.contextvars.bind_contextvars(job_id=job.id, app_key=job.key)
     started = time.monotonic()
@@ -405,21 +458,54 @@ def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
     try:
         if job.type in ("refresh_app", "discover_site", "extract_release"):
             app = session.get(AppRow, job.key)
-            if app is not None:
-                _refresh_app(session, app, deps, job.id)
+            if app is None:
+                result = {
+                    "outcome": "missing_app",
+                    "message": "目录里找不到这个应用，任务未执行",
+                }
+            else:
+                result = _refresh_app(session, app, deps, job.id)
         elif job.type == "hash_release":
             app = session.get(AppRow, job.key)
             if app is not None:
                 _backfill_hash(session, app, deps)
+            result = {
+                "outcome": "hash_updated",
+                "message": "已为已发布版本补算安装包哈希",
+            }
         elif job.type == "parse_site_request":
             request_id = job.key.removeprefix("site-request/")
             _parse_site_request(session, job.id, request_id, deps)
+            request = session.get(SiteRequestRow, request_id)
+            result = {
+                "outcome": request.status if request is not None else "missing_request",
+                "message": (
+                    f"用户提交解析完成，状态：{request.status}"
+                    if request is not None
+                    else "找不到对应的用户提交"
+                ),
+                "request_id": request_id,
+            }
         elif job.type == "analyze_site":
             _analyze_site(session, job, deps)
+            analysis_id = job.key.removeprefix("analysis/")
+            analysis = session.get(AnalysisRow, analysis_id)
+            parsed = (analysis.result or {}) if analysis is not None else {}
+            result = {
+                "outcome": analysis.status if analysis is not None else "missing_analysis",
+                "message": (
+                    f"AI 分析完成，状态：{analysis.status}"
+                    if analysis is not None
+                    else "找不到对应的分析记录"
+                ),
+                "analysis_id": analysis_id,
+                "version": parsed.get("version"),
+                "gate": parsed.get("gate"),
+            }
         elif job.type == "keyword_research":
             from app.keyword_research import run_keyword_research
 
-            run_keyword_research(session, deps)
+            result = run_keyword_research(session, deps)
         elif job.type == "expire_stale":
             now = utcnow()
             cutoff = now - timedelta(days=7)
@@ -433,9 +519,19 @@ def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
                 row.status = "stale"
                 row.next_run_at = now + timedelta(days=7)
             session.commit()
+            result = {
+                "outcome": "expired",
+                "message": f"已把 {len(rows)} 个长期未更新的应用标记为过期",
+                "stale_marked": len(rows),
+            }
         elif job.type == "publish":
             version = publish_catalog(session, deps.signing_key, deps.key_id, deps.storage)
             logger.info("catalog.published", catalog_version=version, app_key=job.key)
+            result = {
+                "outcome": "published",
+                "message": f"目录已发布：{version}",
+                "catalog_version": version,
+            }
         else:
             raise ValueError(f"unknown job type: {job.type}")
     except RobotsDisallowed:
@@ -448,6 +544,15 @@ def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
                 analysis.status = "failed"
                 analysis.error = "robots disallowed"
                 session.commit()
+        _record_result(
+            session,
+            job,
+            {
+                "outcome": "robots_disallowed",
+                "message": "目标站点 robots.txt 禁止抓取，任务跳过",
+            },
+            started,
+        )
         complete(session, job.id)
         logger.info("job.complete", duration_ms=round((time.monotonic() - started) * 1000, 2))
     except Exception as exc:  # noqa: BLE001
@@ -467,6 +572,7 @@ def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
                 analysis.status = "failed"
                 session.commit()
     else:
+        _record_result(session, job, result, started)
         complete(session, job.id)
         logger.info("job.complete", duration_ms=round((time.monotonic() - started) * 1000, 2))
     finally:
