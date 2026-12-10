@@ -53,7 +53,7 @@ $setupHash = (Get-FileHash $setupPath -Algorithm SHA256).Hash
 $zipHash = (Get-FileHash $zipPath -Algorithm SHA256).Hash
 $buildDate = Get-Date -Format "yyyy-MM-dd"
 
-$template = Get-Content (Join-Path $Root "deploy\download\index.html") -Raw
+$template = [IO.File]::ReadAllText((Join-Path $Root "deploy\download\index.html"), [Text.Encoding]::UTF8)
 $html = $template.
     Replace("__SIZE__", (Format-Size $setupItem.Length)).
     Replace("__BUILD_DATE__", $buildDate).
