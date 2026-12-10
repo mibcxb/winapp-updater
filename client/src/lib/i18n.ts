@@ -21,42 +21,70 @@ const builtins: BuiltinLocale[] = [
 const builtinByCode = new Map(builtins.map((item) => [item.code, item]));
 const customPacks = new Map<string, LocalePack>();
 
-const patterns: Record<string, [RegExp, string][]> = {
-  en: [
-    [/^目录 (.*)$/u, "Catalog $1"],
-    [/^当前目录：(.*)$/u, "Current catalog: $1"],
-    [/^上次检查 (.*)$/u, "Last checked $1"],
-    [/^扫描 (\d+) · 过滤 (\d+) · (.*)$/u, "Scanned $1 · filtered $2 · $3"],
-    [/^扫描 (\d+) 个应用$/u, "Scanned $1 apps"],
-    [/^过滤 (\d+) 个$/u, "filtered $1"],
-    [/^耗时 (.*)$/u, "Time $1"],
-    [/^版本 (.*)$/u, "Version $1"],
-    [/^未收录「(.*)」$/u, "Not in catalog: “$1”"],
-    [/^目录加载失败：(.*)$/u, "Failed to load catalog: $1"],
-    [/^目录不可用，当前仅显示已安装应用：(.*)$/u, "Catalog unavailable. Showing installed apps only: $1"],
-    [/^目录不可用，仅显示已安装应用$/u, "Catalog unavailable. Showing installed apps only"],
-    [/^(\d+) 个应用$/u, "$1 apps"],
-    [/^已跳过 (.*)$/u, "Skipped $1"],
-    [/^(\d+) 个$/u, "$1"],
-  ],
-  "zh-TW": [
-    [/^目录 (.*)$/u, "目錄 $1"],
-    [/^当前目录：(.*)$/u, "目前目錄：$1"],
-    [/^上次检查 (.*)$/u, "上次檢查 $1"],
-    [/^扫描 (\d+) · 过滤 (\d+) · (.*)$/u, "掃描 $1 · 過濾 $2 · $3"],
-    [/^扫描 (\d+) 个应用$/u, "掃描 $1 個應用"],
-    [/^过滤 (\d+) 个$/u, "過濾 $1 個"],
-    [/^耗时 (.*)$/u, "耗時 $1"],
-    [/^版本 (.*)$/u, "版本 $1"],
-    [/^未收录「(.*)」$/u, "未收錄「$1」"],
-    [/^目录加载失败：(.*)$/u, "目錄載入失敗：$1"],
-    [/^目录不可用，当前仅显示已安装应用：(.*)$/u, "目錄不可用，目前僅顯示已安裝應用：$1"],
-    [/^目录不可用，仅显示已安装应用$/u, "目錄不可用，僅顯示已安裝應用"],
-    [/^(\d+) 个应用$/u, "$1 個應用"],
-    [/^已跳过 (.*)$/u, "已跳過 $1"],
-    [/^(\d+) 个$/u, "$1 個"],
-  ],
-};
+const dynamicRules: {
+  pattern: RegExp;
+  build: (tr: (key: string) => string, match: RegExpMatchArray) => string | null;
+}[] = [
+  {
+    pattern: /^目录 (.*)$/u,
+    build: (tr, m) => `${tr("目录")} ${m[1]}`,
+  },
+  {
+    pattern: /^上次检查 (.*)$/u,
+    build: (tr, m) => `${tr("上次检查")} ${m[1]}`,
+  },
+  {
+    pattern: /^扫描 (\d+) · 过滤 (\d+) · (.*)$/u,
+    build: (tr, m) =>
+      `${tr("扫描")} ${m[1]} · ${tr("过滤")} ${m[2]} · ${m[3]}`,
+  },
+  {
+    pattern: /^扫描 (\d+) 个应用$/u,
+    build: (tr, m) => `${tr("扫描")} ${m[1]} ${tr("个应用")}`,
+  },
+  {
+    pattern: /^过滤 (\d+) 个$/u,
+    build: (tr, m) => `${tr("过滤")} ${m[1]}${tr("个")}`,
+  },
+  {
+    pattern: /^耗时 (.*)$/u,
+    build: (tr, m) => `${tr("耗时")} ${m[1]}`,
+  },
+  {
+    pattern: /^版本 (.*)$/u,
+    build: (tr, m) => `${tr("版本")} ${m[1]}`,
+  },
+  {
+    pattern: /^未收录「(.*)」$/u,
+    build: (tr, m) => `${tr("未收录「")}${m[1]}${tr("」")}`,
+  },
+  {
+    pattern: /^目录加载失败：(.*)$/u,
+    build: (tr, m) => `${tr("目录加载失败：")} ${m[1]}`,
+  },
+  {
+    pattern: /^(\d+) 个应用$/u,
+    build: (tr, m) => `${m[1]} ${tr("个应用")}`,
+  },
+  {
+    pattern: /^已跳过 (.*)$/u,
+    build: (tr, m) => `${tr("已跳过")} ${m[1]}`,
+  },
+  {
+    pattern: /^(\d+) 个$/u,
+    build: (tr, m) => `${m[1]}${tr("个")}`,
+  },
+];
+
+function dynamicTranslate(core: string, code: string): string | null {
+  for (const rule of dynamicRules) {
+    const match = core.match(rule.pattern);
+    if (!match) continue;
+    const result = rule.build((key) => lookup(key, code) ?? key, match);
+    if (result !== null && result !== core) return result;
+  }
+  return null;
+}
 
 export const locale = writable<string>("zh-CN");
 
@@ -151,13 +179,9 @@ export function i18n(node: HTMLElement) {
     if (translated !== undefined && translated !== core) {
       return text.replace(core, translated);
     }
-    for (const [pattern, replacement] of patterns[get(locale)] ?? []) {
-      if (pattern.test(core)) {
-        return text.replace(core, core.replace(pattern, replacement));
-      }
-    }
-    return text;
-  }
+    const dynamic = dynamicTranslate(core, get(locale));
+    if (dynamic !== null) return text.replace(core, dynamic);
+    return text;  }
 
   function applyText(node: Node): void {
     if (shouldSkip(node)) return;

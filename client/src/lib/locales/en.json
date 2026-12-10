@@ -136,11 +136,13 @@
   "·": "·",
   "」": "”",
   "个": "",
-  "??": "Language",
-  "????": "Checking?",
-  "???????????????": "Custom language packs can be placed in the data folder's ",
-  "??????????????????????????????": " folder and load on next start. Right-to-left languages may not display correctly.",
-  "?????": "Checking?",
-  "?????????????????": "Catalog unavailable. Showing installed apps only:",
-  "??????????????": "Catalog unavailable. Showing installed apps only"
+  "语言": "Language",
+  "界面语言": "Interface language",
+  "跟随系统": "Follow system",
+  "自定义语言包可放入数据目录下的": "Custom language packs can be placed in the data folder's ",
+  "文件夹；下次启动自动加载。从右到左书写的语言可能显示不完整。": " folder and load on next start. Right-to-left languages may not display correctly.",
+  "检查更新": "Check for updates",
+  "检查中…": "Checking…",
+  "目录不可用，当前仅显示已安装应用：": "Catalog unavailable. Showing installed apps only:",
+  "目录不可用，仅显示已安装应用": "Catalog unavailable. Showing installed apps only"
 }
