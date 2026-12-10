@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>支持项目 · Winapp Updater</title>
+  <meta name="description" content="通过微信、支付宝或 PayPal 支持 Winapp Updater 的后续维护。" />
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f3f8f6;
+      --surface: #ffffff;
+      --border: #dfe9e4;
+      --text: #101828;
+      --muted: #667085;
+      --green: #10b981;
+      --green-deep: #047857;
+      --green-soft: #e7f8f1;
+      --shadow: 0 24px 60px -36px rgba(4, 120, 87, 0.3);
+      font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--text);
+      background:
+        radial-gradient(900px 520px at 8% -10%, rgba(16, 185, 129, 0.14), transparent 62%),
+        linear-gradient(180deg, #f8fcfa 0%, var(--bg) 100%);
+      min-height: 100vh;
+    }
+    .shell { width: min(760px, calc(100% - 40px)); margin: 0 auto; padding: 28px 0 48px; }
+    .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; }
+    .mark { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(140deg, #34d399, #10b981 58%, #047857); color: #fff; font-weight: 700; }
+    .brand b { display: block; font-size: 14px; }
+    .brand span { display: block; color: var(--muted); font-size: 10px; letter-spacing: 0.1em; }
+    .card { margin-top: 30px; padding: 34px 32px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); }
+    h1 { margin: 0; font-size: clamp(26px, 4vw, 36px); letter-spacing: -0.03em; }
+    .lead { margin: 12px 0 0; color: var(--muted); font-size: 13px; line-height: 1.8; }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 26px; }
+    .method { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 22px 18px; border: 1px solid var(--border); border-radius: 14px; background: #fbfdfc; text-align: center; }
+    .method h2 { margin: 0; font-size: 15px; }
+    .method p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+    .qr { display: grid; place-items: center; width: 168px; height: 168px; border: 1px dashed var(--border); border-radius: 12px; background: #fff; color: var(--muted); font-size: 12px; }
+    .qr img { width: 100%; height: 100%; object-fit: contain; border-radius: 10px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; padding: 9px 16px; border-radius: 9px; background: linear-gradient(135deg, #34d399, #10b981 58%, #047857); color: #fff; font-size: 12.5px; font-weight: 600; text-decoration: none; }
+    .note { margin-top: 22px; padding: 12px 15px; border: 1px solid #f0d9a8; border-radius: 10px; background: #fdf6e6; color: #7a4d08; font-size: 12px; line-height: 1.7; }
+    .foot { margin-top: 22px; color: var(--muted); font-size: 11px; }
+    .foot a { color: var(--green-deep); }
+    @media (max-width: 720px) {
+      .card { padding: 24px 20px; }
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <a class="brand" href="/download/">
+      <span class="mark">W</span>
+      <span><b>Winapp Updater</b><span>SUPPORT</span></span>
+    </a>
+
+    <main class="card">
+      <h1>支持项目</h1>
+      <p class="lead">
+        Winapp Updater 是个人维护的工具。如果它节省了你的时间，可以通过下面的方式支持服务器和后续开发。
+      </p>
+
+      <div class="grid">
+        <section class="method">
+          <h2>微信</h2>
+          <div class="qr">
+            二维码待补充
+          </div>
+          <p>打开微信扫一扫</p>
+        </section>
+
+        <section class="method">
+          <h2>支付宝</h2>
+          <div class="qr">
+            二维码待补充
+          </div>
+          <p>打开支付宝扫一扫</p>
+        </section>
+
+        <section class="method">
+          <h2>PayPal</h2>
+          <p>适合境外用户，链接即将补充。</p>
+          <span class="btn" aria-disabled="true">PayPal 链接待补充</span>
+        </section>
+      </div>
+
+      <div class="note">
+        捐赠完全自愿，不影响功能和使用。二维码图片准备后会替换到本页；GitHub Sponsors 暂未开放。
+      </div>
+
+      <p class="foot"><a href="/download/">← 返回下载页</a> · <a href="/download/languages/">语言包</a></p>
+    </main>
+  </div>
+</body>
+</html>

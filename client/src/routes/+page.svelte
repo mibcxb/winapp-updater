@@ -77,6 +77,7 @@
   let localeOptions: { code: string; name: string }[] = [];
   let localeUnsub: (() => void) | null = null;
   let appFilter: AppFilter = emptyFilter;
+  let actionMenuFor = "";
   let appInfo: { name: string; version: string } | null = null;
   let catalogStatus: {
     generated_at: string | null;
@@ -689,8 +690,17 @@
 </script>
 
 <svelte:window
+  onclick={(event) => {
+    if (!(event.target as Element | null)?.closest(".action-menu")) {
+      actionMenuFor = "";
+    }
+  }}
   onkeydown={(event) => {
     if (event.key !== "Escape") return;
+    if (actionMenuFor) {
+      actionMenuFor = "";
+      return;
+    }
     if (uninstallTarget) {
       uninstallTarget = null;
     } else if (submitTarget) {
@@ -974,91 +984,134 @@
                   <span class="installing"><span class="spinner" aria-hidden="true"></span>安装中…</span>
                 {:else if uninstalling[item.local_id]}
                   <span class="installing"><span class="spinner" aria-hidden="true"></span>卸载中…</span>
-                {:else if item.portable}
-                  {#if item.download_url}
-                    <button class="btn btn-primary" onclick={() => download(item.key)}>
-                      下载安装包
-                    </button>
-                    {#if downloadedKeys[item.key]}
-                      <button class="btn btn-secondary" onclick={() => openDownloadDir(item.key)}>
-                        打开下载目录
+                {:else}
+                  {#if item.portable}
+                    {#if item.download_url}
+                      <button class="btn btn-primary" onclick={() => download(item.key)}>
+                        下载安装包
                       </button>
+                      {#if downloadedKeys[item.key]}
+                        <button class="btn btn-secondary" onclick={() => openDownloadDir(item.key)}>
+                          打开下载目录
+                        </button>
+                      {/if}
                     {:else}
                       <button
-                        class="btn btn-secondary"
+                        class="btn btn-primary"
                         onclick={() => openSite(item.download_page || item.official_site)}
                       >
-                        官网
+                        打开下载页
                       </button>
                     {/if}
+                  {:else if item.download_url}
+                    <button
+                      class="btn btn-primary"
+                      onclick={() => downloadAndInstall(item)}
+                      disabled={installing[item.key]}
+                    >
+                      下载并安装
+                    </button>
+                    <button class="btn btn-secondary" onclick={() => download(item.key)}>
+                      仅下载
+                    </button>
                   {:else}
                     <button
                       class="btn btn-primary"
                       onclick={() => openSite(item.download_page || item.official_site)}
                     >
-                      打开下载页
+                      {item.latest_version ? "打开下载页" : "打开官网"}
                     </button>
                   {/if}
-                  {#if item.latest_version}
+
+                  <div class="action-menu">
                     <button
-                      class="btn btn-ghost"
-                      onclick={() => skipVersion(item.key, item.latest_version)}
+                      class="btn btn-ghost menu-btn"
+                      type="button"
+                      aria-label="更多操作"
+                      aria-expanded={actionMenuFor === item.instance_id}
+                      onclick={(event) => {
+                        event.stopPropagation();
+                        actionMenuFor =
+                          actionMenuFor === item.instance_id ? "" : item.instance_id;
+                      }}
                     >
-                      跳过
+                      ⋯
                     </button>
-                  {/if}
-                {:else if item.download_url}
-                  <button
-                    class="btn btn-primary"
-                    onclick={() => downloadAndInstall(item)}
-                    disabled={installing[item.key]}
-                  >
-                    下载并安装
-                  </button>
-                  <button class="btn btn-secondary" onclick={() => download(item.key)}>
-                    仅下载
-                  </button>
-                  <button
-                    class="btn btn-ghost"
-                    onclick={() => skipVersion(item.key, item.latest_version)}
-                  >
-                    跳过
-                  </button>
-                {:else}
-                  <button
-                    class="btn btn-primary"
-                    onclick={() => openSite(item.download_page || item.official_site)}
-                  >
-                    {item.latest_version ? "打开下载页" : "打开官网"}
-                  </button>
-                  {#if item.latest_version}
-                    <button
-                      class="btn btn-ghost"
-                      onclick={() => skipVersion(item.key, item.latest_version)}
-                    >
-                      跳过
-                    </button>
-                  {/if}
-                {/if}
-                {#if !uninstalling[item.local_id]}
-                  <button
-                    class="btn btn-ghost danger-text"
-                    disabled={!item.can_uninstall ||
-                      !!downloadStates[item.key] ||
-                      !!progress[item.key] ||
-                      !!installing[item.key]}
-                    title={item.can_uninstall ? undefined : "没有可用的卸载信息"}
-                    onclick={() =>
-                      askUninstall(
-                        item.local_id,
-                        item.display_name,
-                        null,
-                        item.install_path,
-                        item.portable,
-                      )}
-                  >
-                    卸载
-                  </button>
+                    {#if actionMenuFor === item.instance_id}
+                      <div class="menu-pop" role="menu">
+                        {#if item.latest_version}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onclick={() => {
+                              actionMenuFor = "";
+                              skipVersion(item.key, item.latest_version);
+                            }}
+                          >
+                            跳过此版本
+                          </button>
+                        {/if}
+                        {#if item.download_page && item.download_url}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onclick={() => {
+                              actionMenuFor = "";
+                              openSite(item.download_page);
+                            }}
+                          >
+                            打开下载页
+                          </button>
+                        {/if}
+                        {#if item.official_site && item.official_site !== item.download_page}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onclick={() => {
+                              actionMenuFor = "";
+                              openSite(item.official_site);
+                            }}
+                          >
+                            打开官网
+                          </button>
+                        {/if}
+                        {#if downloadedKeys[item.key] && !item.portable}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onclick={() => {
+                              actionMenuFor = "";
+                              openDownloadDir(item.key);
+                            }}
+                          >
+                            打开下载目录
+                          </button>
+                        {/if}
+                        <button
+                          type="button"
+                          role="menuitem"
+                          class="danger-text"
+                          disabled={!item.can_uninstall ||
+                            !!downloadStates[item.key] ||
+                            !!progress[item.key] ||
+                            !!installing[item.key]}
+                          title={item.can_uninstall ? undefined : "没有可用的卸载信息"}
+                          onclick={() => {
+                            actionMenuFor = "";
+                            askUninstall(
+                              item.local_id,
+                              item.display_name,
+                              null,
+                              item.install_path,
+                              item.portable,
+                            );
+                          }}
+                        >
+                          卸载
+                        </button>
+                      </div>
+                    {/if}
+                  </div>
                 {/if}
               </div>
             </article>
@@ -1529,6 +1582,19 @@
       <div class="security-note">
         <strong>安全策略</strong>
         <p>只从目录声明的官方域名下载；校验 size、SHA-256 和 Authenticode 签名；用户提交的官网由服务端隔离解析，管理员审核通过后才会进入目录。</p>
+      </div>
+      <div class="donate-card">
+        <div>
+          <strong>支持项目</strong>
+          <p>如果这个工具帮到了你，可以通过微信、支付宝或 PayPal 支持后续维护。</p>
+        </div>
+        <button
+          class="btn btn-secondary"
+          type="button"
+          onclick={() => openSite("https://apps.mibcxb.org/download/donate/")}
+        >
+          支持项目
+        </button>
       </div>
       <footer class="page-foot">
         <button class="btn btn-secondary" onclick={openLogDir}>打开日志目录</button>
@@ -2537,6 +2603,56 @@
     font-size: 12.5px;
   }
 
+  .action-menu {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .menu-btn {
+    min-width: 36px;
+    padding: 8px 10px;
+    font-size: 17px;
+    line-height: 1;
+  }
+
+  .menu-pop {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    min-width: 174px;
+    padding: 5px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+
+  .menu-pop button {
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text);
+    font-size: 12.5px;
+    text-align: left;
+  }
+
+  .menu-pop button:hover:not(:disabled) {
+    background: var(--surface-2);
+  }
+
+  .menu-pop button:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .menu-pop .danger-text {
+    color: var(--danger);
+  }
+
   .installing {
     display: inline-flex;
     align-items: center;
@@ -2808,6 +2924,34 @@
     margin: 0;
     color: var(--muted);
     line-height: 1.65;
+  }
+
+  .donate-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    margin: 0 28px 22px;
+    padding: 16px 18px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+  }
+
+  .donate-card strong {
+    display: block;
+    margin-bottom: 4px;
+  }
+
+  .donate-card p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+
+  .donate-card .btn {
+    flex: 0 0 auto;
   }
 
   .modal {
@@ -3370,6 +3514,13 @@
 
     .browse-toolbar .btn {
       width: 100%;
+    }
+
+    .donate-card {
+      flex-direction: column;
+      align-items: flex-start;
+      margin-left: 16px;
+      margin-right: 16px;
     }
   }
 </style>
