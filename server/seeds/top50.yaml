@@ -34,7 +34,7 @@
 - {key: notion/notion, display_name: Notion, aliases: [Notion], publisher_names: [Notion Labs, Inc.], product_names: [Notion], official_site: "https://www.notion.so/"}
 - {key: slack/slack, display_name: Slack, aliases: [Slack], publisher_names: [Slack Technologies], product_names: [Slack], official_site: "https://slack.com/"}
 - {key: zoom/zoom, display_name: Zoom, aliases: [Zoom Workplace], publisher_names: [Zoom Video Communications, Inc.], product_names: [Zoom], official_site: "https://zoom.us/"}
-- {key: discord/discord, display_name: Discord, aliases: [Discord], publisher_names: [Discord Inc.], product_names: [Discord], official_site: "https://discord.com/"}
+- {key: discord/discord, display_name: Discord, aliases: [Discord], publisher_names: [Discord Inc.], product_names: [Discord], official_site: "https://discord.com/", official_hosts: [discord.com, discordapp.com, discordapp.net]}
 - {key: spotify/spotify, display_name: Spotify, aliases: [Spotify], publisher_names: [Spotify AB], product_names: [Spotify], official_site: "https://www.spotify.com/"}
 - {key: telegram/telegram, display_name: Telegram Desktop, aliases: [Telegram], publisher_names: [Telegram FZ-LLC], product_names: [Telegram Desktop], official_site: "https://telegram.org/"}
 - {key: openai/chatgpt, display_name: ChatGPT, aliases: [ChatGPT Desktop], publisher_names: [OpenAI], product_names: [ChatGPT], official_site: "https://openai.com/chatgpt/"}

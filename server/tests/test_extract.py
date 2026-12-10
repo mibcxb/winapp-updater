@@ -106,7 +106,13 @@ def test_extract_raises_after_two_bad_outputs():
 
 
 def test_invalid_download_url_is_dropped():
-    crawler = FakeCrawler({LANDING.url: LANDING, DOWNLOAD.url: DOWNLOAD})
+    download = Page(
+        url="https://demo.com/download/",
+        html="",
+        text="最新版本 1.0",
+        links=[],
+    )
+    crawler = FakeCrawler({LANDING.url: LANDING, download.url: download})
     llm = FakeLlm(
         [
             {"download_page_url": None},
@@ -309,6 +315,45 @@ def test_release_date_must_be_iso_date_and_arch_must_be_known():
     invalid = run("2026/11/12", "amd64")
     assert invalid.release_date is None
     assert invalid.arch is None
+
+
+def test_extract_prefers_windows_installer_over_dmg():
+    home = Page(
+        url="https://demo.com/",
+        html="",
+        text="Demo",
+        links=[Link(href="https://demo.com/download/", text="下载")],
+    )
+    download = Page(
+        url="https://demo.com/download/",
+        html="",
+        text="Demo 2.0 Windows macOS",
+        links=[
+            Link(href="https://cdn.demo.com/mac/Demo.dmg", text="Download for macOS"),
+            Link(
+                href="https://cdn.demo.com/win/Demo-x64.exe",
+                text="Download for Windows x64",
+            ),
+        ],
+    )
+    crawler = FakeCrawler({home.url: home, download.url: download})
+    llm = FakeLlm(
+        [
+            {"download_page_url": download.url},
+            {
+                "version": "2.0",
+                "download_url": "https://cdn.demo.com/mac/Demo.dmg",
+                "file_kind": None,
+                "confidence": 0.8,
+                "evidence_quote": "Demo 2.0",
+            },
+        ]
+    )
+
+    cand = extract_release(APP, home.url, crawler, llm)
+
+    assert cand.download_url == "https://cdn.demo.com/win/Demo-x64.exe"
+    assert cand.kind == "exe"
 
 
 def test_kind_inferred_from_msi_url():

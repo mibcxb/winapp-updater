@@ -71,6 +71,34 @@ def _is_grounded(page: Page, url: str, raw_url: str | None) -> bool:
     return raw_url is not None and (raw_url in text or raw_url in html)
 
 
+def _is_windows_installer(url: str | None) -> bool:
+    if not url:
+        return False
+    return urlsplit(url).path.lower().endswith((".exe", ".msi"))
+
+
+def _windows_installer_from_page(page: Page) -> str | None:
+    best_url: str | None = None
+    best_score = -100
+    for link in page.links:
+        url = urljoin(page.url, link.href)
+        path = urlsplit(url).path.lower()
+        if not path.endswith((".exe", ".msi")):
+            continue
+        text = (link.text or "").lower()
+        score = 0
+        if "windows" in text or "/win" in path or "win64" in path:
+            score += 3
+        if "64" in text or "x64" in path or "amd64" in path:
+            score += 2
+        if "arm" in text or "arm" in path:
+            score -= 4
+        if score > best_score:
+            best_score = score
+            best_url = url
+    return best_url
+
+
 def _kind_from_url(url: str | None, hint: str | None) -> str | None:
     if hint in ("exe", "msi"):
         return hint
@@ -141,6 +169,10 @@ def extract_release(app: dict, site_url: str, crawler: Crawler, llm: LlmClient) 
     download_url = _resolve_url(raw_url, page.url)
     if download_url is not None and not _is_grounded(page, download_url, raw_url):
         download_url = None
+    if not _is_windows_installer(download_url):
+        windows_link = _windows_installer_from_page(page)
+        if windows_link:
+            download_url = windows_link
     size = data.get("size_bytes")
     if isinstance(size, bool) or not isinstance(size, int) or not (0 < size < 2 * 1024**3):
         size = None
