@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-import hashlib
-import io
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 import olefile
 import pefile
 
-from app.urlguard import DEFAULT_HASH_MAX_BYTES, fetch_file
+from app.urlguard import DEFAULT_HASH_MAX_BYTES, download_to_temp
 
 _VERSION_RE = re.compile(r"\d+(?:\.\d+){1,3}")
 _OLE_MAGIC = bytes.fromhex("D0CF11E0A1B11AE1")
@@ -42,8 +41,8 @@ def _decode(value: object) -> str | None:
     return None
 
 
-def _pe_metadata(data: bytes) -> tuple[str | None, str | None, str | None]:
-    pe = pefile.PE(data=data, fast_load=True)
+def _pe_metadata(path: Path) -> tuple[str | None, str | None, str | None]:
+    pe = pefile.PE(name=str(path), fast_load=True)
     try:
         pe.parse_data_directories(
             directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]]
@@ -142,18 +141,18 @@ def parse_summary_information(buffer: bytes) -> dict[int, str]:
     return properties
 
 
-def _msi_metadata(data: bytes) -> tuple[str | None, str | None, str | None]:
-    with olefile.OleFileIO(io.BytesIO(data)) as ole:
+def _msi_metadata(path: Path) -> tuple[str | None, str | None, str | None]:
+    with olefile.OleFileIO(str(path)) as ole:
         stream = ole.openstream("\x05SummaryInformation").read()
     props = parse_summary_information(stream)
     # PID 2 = product name, PID 3 = product version, PID 4 = manufacturer
     return clean_version(props.get(3)), props.get(2), props.get(4)
 
 
-def detect_kind(data: bytes) -> str | None:
-    if data.startswith(b"MZ"):
+def detect_kind(head: bytes) -> str | None:
+    if head.startswith(b"MZ"):
         return "exe"
-    if data.startswith(_OLE_MAGIC):
+    if head.startswith(_OLE_MAGIC):
         return "msi"
     return None
 
@@ -162,32 +161,36 @@ def probe_installer(
     url: str,
     allowed_hosts: list[str],
     max_bytes: int = DEFAULT_HASH_MAX_BYTES,
-    fetch=fetch_file,
+    fetch=download_to_temp,
 ) -> InstallerMeta:
     downloaded = fetch(url, allowed_hosts, max_bytes=max_bytes)
-    data = downloaded.data
-    digest = hashlib.sha256(data).hexdigest()
-    kind = detect_kind(data)
+    path = downloaded.path
     version = product = company = None
+    kind = None
     source = "none"
     try:
-        if kind == "exe":
-            version, product, company = _pe_metadata(data)
-            source = "pe"
-        elif kind == "msi":
-            version, product, company = _msi_metadata(data)
-            source = "msi"
-    except Exception:  # noqa: BLE001 - unreadable metadata stays unknown
-        version = product = company = None
-        source = "failed"
-    return InstallerMeta(
-        version=version,
-        product_name=product,
-        company=company,
-        kind=kind,
-        sha256=digest,
-        size=downloaded.size,
-        final_url=downloaded.final_url,
-        content_type=downloaded.content_type,
-        source=source,
-    )
+        with open(path, "rb") as handle:
+            kind = detect_kind(handle.read(8))
+        try:
+            if kind == "exe":
+                version, product, company = _pe_metadata(path)
+                source = "pe"
+            elif kind == "msi":
+                version, product, company = _msi_metadata(path)
+                source = "msi"
+        except Exception:  # noqa: BLE001 - unreadable metadata stays unknown
+            version = product = company = None
+            source = "failed"
+        return InstallerMeta(
+            version=version,
+            product_name=product,
+            company=company,
+            kind=kind,
+            sha256=downloaded.sha256,
+            size=downloaded.size,
+            final_url=downloaded.final_url,
+            content_type=downloaded.content_type,
+            source=source,
+        )
+    finally:
+        path.unlink(missing_ok=True)

@@ -97,6 +97,8 @@ def build_deps(settings: Settings) -> Deps:
         hash_max_bytes=settings.download_hash_max_bytes,
         trust_download_hash=settings.trust_download_hash and settings.compute_download_hash,
         binary_probe=probe_installer,
+        probe_max_bytes=settings.binary_probe_max_bytes,
+        manual_probe_max_bytes=settings.binary_probe_manual_max_bytes,
         evidence_dir=Path(settings.evidence_dir),
         quarantine_max_bytes=settings.quarantine_max_bytes,
         quarantine_timeout_s=settings.quarantine_timeout_s,

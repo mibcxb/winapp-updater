@@ -40,7 +40,7 @@
     }
   }
 
-  async function runJob(kind: "refresh" | "hash") {
+  async function runJob(kind: "refresh" | "hash" | "probe") {
     if (!app) return;
     busying = kind;
     actionError = "";
@@ -50,7 +50,8 @@
         `/apps/${app.key}/${kind}`,
         { method: "POST" },
       );
-      actionMessage = `${kind === "refresh" ? "刷新" : "哈希回填"}任务已提交（job ${result.job_id}）。`;
+      const labels = { refresh: "刷新", hash: "哈希回填", probe: "版本探测" };
+      actionMessage = `${labels[kind]}任务已提交（job ${result.job_id}）。`;
     } catch (err) {
       actionError = err instanceof Error ? err.message : "提交任务失败";
     } finally {
@@ -131,6 +132,9 @@
       </button>
       <button type="button" onclick={() => void runJob("hash")} disabled={busying !== null}>
         {busying === "hash" ? "提交中…" : "哈希回填"}
+      </button>
+      <button type="button" onclick={() => void runJob("probe")} disabled={busying !== null}>
+        {busying === "probe" ? "提交中…" : "手动探测版本"}
       </button>
       <button class="primary" type="button" onclick={analyze}>AI 分析</button>
     </div>

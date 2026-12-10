@@ -6,7 +6,7 @@ from app.binary_meta import (
     parse_summary_information,
     probe_installer,
 )
-from app.urlguard import DownloadedFile
+from app.urlguard import TempDownload
 
 
 def test_clean_version_keeps_numeric_version():
@@ -79,18 +79,21 @@ def test_pe_metadata_reads_string_table(monkeypatch):
         def parse_data_directories(self, directories):
             return None
 
-    monkeypatch.setattr(binary_meta.pefile, "PE", lambda data, fast_load: FakePe())
+    monkeypatch.setattr(binary_meta.pefile, "PE", lambda name, fast_load: FakePe())
     version, product, company = binary_meta._pe_metadata(b"MZ")
     assert version == "1.2.3.4"
     assert product == "Demo"
     assert company == "Demo Inc."
 
 
-def test_probe_installer_returns_metadata(monkeypatch):
+def test_probe_installer_returns_metadata(tmp_path, monkeypatch):
     def fake_fetch(url, hosts, max_bytes):
-        return DownloadedFile(
-            data=b"MZ" + b"\x00" * 10,
+        path = tmp_path / "demo.exe"
+        path.write_bytes(b"MZ" + b"\x00" * 10)
+        return TempDownload(
+            path=path,
             size=12,
+            sha256="a" * 64,
             content_type="application/octet-stream",
             final_url=url,
         )
@@ -98,29 +101,34 @@ def test_probe_installer_returns_metadata(monkeypatch):
     monkeypatch.setattr(
         binary_meta,
         "_pe_metadata",
-        lambda data: ("3.2.1", "Demo", "Demo Inc."),
+        lambda path: ("3.2.1", "Demo", "Demo Inc."),
     )
     meta = probe_installer("https://demo.com/demo.exe", ["demo.com"], fetch=fake_fetch)
     assert meta.version == "3.2.1"
     assert meta.kind == "exe"
     assert meta.size == 12
     assert meta.source == "pe"
-    assert len(meta.sha256) == 64
+    assert meta.sha256 == "a" * 64
+    assert not (tmp_path / "demo.exe").exists()
 
 
-def test_probe_installer_marks_unreadable_metadata(monkeypatch):
+def test_probe_installer_marks_unreadable_metadata(tmp_path, monkeypatch):
     def fake_fetch(url, hosts, max_bytes):
-        return DownloadedFile(
-            data=b"MZ" + b"\x00" * 10,
+        path = tmp_path / "broken.exe"
+        path.write_bytes(b"MZ" + b"\x00" * 10)
+        return TempDownload(
+            path=path,
             size=12,
+            sha256="b" * 64,
             content_type="application/octet-stream",
             final_url=url,
         )
 
-    def broken(data):
+    def broken(path):
         raise ValueError("bad pe")
 
     monkeypatch.setattr(binary_meta, "_pe_metadata", broken)
     meta = probe_installer("https://demo.com/demo.exe", ["demo.com"], fetch=fake_fetch)
     assert meta.version is None
     assert meta.source == "failed"
+    assert not (tmp_path / "broken.exe").exists()

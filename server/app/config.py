@@ -32,6 +32,8 @@ class Settings:
     domain_rate_limit_s: float
     compute_download_hash: bool
     download_hash_max_bytes: int
+    binary_probe_max_bytes: int
+    binary_probe_manual_max_bytes: int
     trust_download_hash: bool
     site_request_rate_limit: int
     site_request_max_pending: int
@@ -77,6 +79,12 @@ class Settings:
             not in ("0", "false", "no"),
             download_hash_max_bytes=int(
                 os.getenv("DOWNLOAD_HASH_MAX_BYTES", str(200 * 1024 * 1024))
+            ),
+            binary_probe_max_bytes=int(
+                os.getenv("BINARY_PROBE_MAX_BYTES", str(500 * 1024 * 1024))
+            ),
+            binary_probe_manual_max_bytes=int(
+                os.getenv("BINARY_PROBE_MANUAL_MAX_BYTES", str(2 * 1024 * 1024 * 1024))
             ),
             trust_download_hash=os.getenv("TRUST_DOWNLOAD_HASH", "true").lower()
             not in ("0", "false", "no"),

@@ -697,6 +697,23 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         session.commit()
         return {"job_id": job_id}
 
+    @router.post("/apps/{key:path}/probe")
+    def probe_version(
+        key: str,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[None, Depends(require_csrf)],
+    ) -> dict:
+        if session.get(AppRow, key) is None:
+            raise HTTPException(status_code=404, detail="not found")
+        job_id = enqueue(session, "probe_release", key)
+        if job_id is None:
+            raise HTTPException(status_code=409, detail="probe job already queued")
+        session.add(
+            AuditRow(actor="management", action="app.probe", key=key, detail={})
+        )
+        session.commit()
+        return {"job_id": job_id}
+
     @router.put("/apps/{key:path}/override")
     def put_override(
         key: str,

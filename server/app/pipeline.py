@@ -57,6 +57,8 @@ class Deps:
     quarantine_timeout_s: float = 10.0
     trust_download_hash: bool = False
     binary_probe: object | None = None
+    probe_max_bytes: int = 500 * 1024 * 1024
+    manual_probe_max_bytes: int = 2 * 1024 * 1024 * 1024
 
 
 def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> dict:
@@ -162,7 +164,7 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> dict
             meta = deps.binary_probe(
                 candidate.download_url,
                 app.official_hosts or [],
-                max_bytes=deps.hash_max_bytes,
+                max_bytes=deps.probe_max_bytes,
             )
         except Exception as exc:  # noqa: BLE001 - probing is best effort
             logger.warning(
@@ -516,6 +518,116 @@ def _record_result(
     session.commit()
 
 
+def _probe_release(session: Session, app: AppRow, deps: Deps) -> dict:
+    latest = session.scalar(
+        select(ReleaseRow)
+        .where(ReleaseRow.key == app.key)
+        .order_by(ReleaseRow.id.desc())
+        .limit(1)
+    )
+    download = (latest.download or {}) if latest is not None else {}
+    url = download.get("url")
+    if latest is None or not url:
+        return {
+            "outcome": "missing_url",
+            "message": "这条应用还没有安装包下载链接，无法探测版本",
+        }
+    if deps.binary_probe is None:
+        return {"outcome": "unsupported", "message": "当前 worker 未启用二进制探测"}
+    try:
+        meta = deps.binary_probe(
+            url,
+            app.official_hosts or [],
+            max_bytes=deps.manual_probe_max_bytes,
+        )
+    except Exception as exc:  # noqa: BLE001 - surface the reason to the admin
+        return {
+            "outcome": "probe_failed",
+            "message": f"探测失败：{exc}",
+            "url": url,
+        }
+    if not meta.version:
+        return {
+            "outcome": "no_version",
+            "message": "安装包里没有可识别的版本信息",
+            "url": url,
+            "kind": meta.kind,
+        }
+
+    previous = session.scalar(
+        select(ReleaseRow)
+        .where(ReleaseRow.key == app.key, ReleaseRow.published.is_(True))
+        .order_by(ReleaseRow.id.desc())
+        .limit(1)
+    )
+    from app.extract import Candidate
+
+    candidate = Candidate(
+        version=meta.version,
+        release_date=None,
+        download_url=url,
+        arch=None,
+        kind=meta.kind,
+        size=meta.size,
+        confidence=1.0,
+        source_url=latest.source_url,
+        evidence_quote=f"binary version {meta.version}",
+        sha256=meta.sha256,
+    )
+    outcome = evaluate(
+        candidate,
+        previous.version if previous is not None else None,
+        app.official_hosts or [],
+        1,
+        1,
+        validate=deps.validate_url,
+        head=deps.head_check,
+        digest=deps.hash_check,
+        max_hash_bytes=deps.hash_max_bytes,
+        trust_hash=deps.trust_download_hash,
+    )
+    app.status = outcome.status
+    if not outcome.persist:
+        session.commit()
+        return {
+            "outcome": "gated",
+            "message": "探测到版本，但门控拒绝写入版本记录",
+            "version": meta.version,
+            "reasons": outcome.reasons,
+        }
+
+    row = upsert_release(
+        session,
+        app.key,
+        candidate,
+        download_type=outcome.download_type,
+        size=outcome.size,
+        sha256=outcome.sha256,
+    )
+    row.published = outcome.publish
+    app.last_run_at = utcnow()
+    app.fail_streak = 0
+    session.commit()
+    result = {
+        "outcome": "published" if outcome.publish else "persisted",
+        "message": (
+            f"手动探测出版本 {meta.version}"
+            + ("，已发布" if outcome.publish else "，等待发布门控")
+        ),
+        "version": meta.version,
+        "status": app.status,
+        "published": outcome.publish,
+        "download_type": outcome.download_type,
+        "reasons": outcome.reasons,
+    }
+    if outcome.publish:
+        version = publish_catalog(
+            session, deps.signing_key, deps.key_id, deps.storage
+        )
+        result["catalog_version"] = version
+    return result
+
+
 def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
     structlog.contextvars.bind_contextvars(job_id=job.id, app_key=job.key)
     started = time.monotonic()
@@ -589,6 +701,16 @@ def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
                 "message": f"已把 {len(rows)} 个长期未更新的应用标记为过期",
                 "stale_marked": len(rows),
             }
+        elif job.type == "probe_release":
+            app = session.get(AppRow, job.key)
+            result = (
+                _probe_release(session, app, deps)
+                if app is not None
+                else {
+                    "outcome": "missing_app",
+                    "message": "目录里找不到这个应用",
+                }
+            )
         elif job.type == "publish":
             version = publish_catalog(session, deps.signing_key, deps.key_id, deps.storage)
             logger.info("catalog.published", catalog_version=version, app_key=job.key)
