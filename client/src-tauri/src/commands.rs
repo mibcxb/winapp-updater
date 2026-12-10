@@ -371,7 +371,7 @@ pub async fn load_app_filter(state: State<'_, AppState>) -> Result<AppFilter, St
         return Ok(cached.unwrap_or_else(bundled_app_filter));
     }
     let url = format!(
-        "{}/filter-list",
+        "{}/api/filter-list",
         settings.api_url.trim().trim_end_matches('/')
     );
     let client = match crate::net::build_client(&settings.proxy_url, Duration::from_secs(8)) {
