@@ -506,8 +506,8 @@
             <option value="brave">brave（仅备选）</option>
           </select>
           <p class="hint">
-            auto：LLM 的 DeepSeek Key 用于主搜索，Search API Key 填 Brave Key；
-            DeepSeek 无结果或请求失败时，自动用 Brave 再搜一次。
+            deepseek 和 auto 的主搜索都使用上面的 DeepSeek Key；这里只填 Brave Key。
+            auto 模式下 DeepSeek 无结果或请求失败时，会自动用 Brave 再搜一次。
           </p>
         </div>
         <div class="field">

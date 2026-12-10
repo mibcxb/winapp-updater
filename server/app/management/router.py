@@ -470,15 +470,18 @@ def build_management_router(get_session, get_settings) -> APIRouter:
             body.provider if body.provider is not None else effective.search_provider
         )
         if not body.api_key or body.api_key == UNCHANGED_SECRET:
-            api_key = effective.search_api_key
+            supplied_key = ""
         else:
-            api_key = body.api_key
+            supplied_key = body.api_key
+        api_key = supplied_key or effective.search_api_key
+        used_key = api_key
 
         try:
             if provider == "fake":
                 search = FakeSearch()
             elif provider == "deepseek":
-                search = DeepSeekSearch(api_key)
+                used_key = supplied_key or effective.llm_api_key
+                search = DeepSeekSearch(used_key)
             elif provider == "brave":
                 search = BraveSearch(api_key)
             elif provider == "auto":
@@ -499,8 +502,8 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         except Exception as exc:  # noqa: BLE001 - surface any provider failure
             ok, count = False, 0
             error = str(exc)
-            if api_key:
-                error = error.replace(api_key, "***")
+            if used_key:
+                error = error.replace(used_key, "***")
         return {"ok": ok, "count": count, "error": error}
 
     def _app_detail(session: Session, app: AppRow) -> dict:

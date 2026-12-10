@@ -70,7 +70,7 @@ def build_deps(settings: Settings) -> Deps:
         else:
             search = FallbackSearch(providers)
     elif settings.search_provider == "deepseek":
-        search = DeepSeekSearch(settings.search_api_key)
+        search = DeepSeekSearch(settings.llm_api_key)
     elif settings.search_provider == "brave":
         search = BraveSearch(settings.search_api_key)
     elif settings.search_provider == "fake":
