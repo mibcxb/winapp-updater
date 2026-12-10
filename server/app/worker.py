@@ -12,6 +12,7 @@ from pathlib import Path
 import structlog
 from nacl.signing import SigningKey
 
+from app.binary_meta import probe_installer
 from app.config import Settings
 from app.crawl import DomainRateLimiter, PlaywrightCrawler
 from app.db import make_engine, session_factory
@@ -95,6 +96,7 @@ def build_deps(settings: Settings) -> Deps:
         hash_check=hash_download if settings.compute_download_hash else None,
         hash_max_bytes=settings.download_hash_max_bytes,
         trust_download_hash=settings.trust_download_hash and settings.compute_download_hash,
+        binary_probe=probe_installer,
         evidence_dir=Path(settings.evidence_dir),
         quarantine_max_bytes=settings.quarantine_max_bytes,
         quarantine_timeout_s=settings.quarantine_timeout_s,

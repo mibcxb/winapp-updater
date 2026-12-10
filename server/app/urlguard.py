@@ -218,6 +218,81 @@ def head_check(
         client.close()
 
 
+@dataclass
+class DownloadedFile:
+    data: bytes
+    size: int
+    content_type: str
+    final_url: str
+
+
+def fetch_file(
+    url: str,
+    allowed_hosts: list[str],
+    max_bytes: int = DEFAULT_HASH_MAX_BYTES,
+    resolver=socket.getaddrinfo,
+    client_factory=httpx.Client,
+    allow_public_redirects: bool = False,
+) -> DownloadedFile:
+    """Download a file through the URL guard and return its bytes."""
+    current = url
+    permitted = list(allowed_hosts)
+    redirects = 0
+    client = client_factory()
+    try:
+        while True:
+            pinned, headers, extensions = pin_url(current, permitted, resolver)
+            headers = {**headers, "accept-encoding": "identity"}
+            with client.stream(
+                "GET",
+                pinned,
+                headers=headers,
+                extensions=extensions,
+                follow_redirects=False,
+                timeout=60,
+            ) as resp:
+                if resp.status_code in REDIRECT_STATUSES:
+                    if redirects >= MAX_REDIRECTS:
+                        raise UrlRejected("too many redirects")
+                    location = resp.headers.get("location")
+                    if not location:
+                        raise UrlRejected("redirect without location")
+                    try:
+                        next_url = str(httpx.URL(current).join(location))
+                    except httpx.InvalidURL as exc:
+                        raise UrlRejected(f"invalid redirect: {location}") from exc
+                    if allow_public_redirects:
+                        next_url = validate_public_url(next_url, resolver)
+                        next_host = urlsplit(next_url).hostname or ""
+                        if next_host and next_host not in permitted:
+                            permitted.append(next_host)
+                    else:
+                        next_url = validate_url(next_url, allowed_hosts, resolver)
+                    current = next_url
+                    redirects += 1
+                    continue
+                if resp.status_code != 200:
+                    raise UrlRejected(f"download status {resp.status_code}")
+                content_type = resp.headers.get("content-type", "").split(";")[0].strip()
+                buffer = bytearray()
+                for chunk in resp.iter_bytes():
+                    buffer.extend(chunk)
+                    if len(buffer) > max_bytes:
+                        raise UrlRejected("file too large to inspect")
+                if not buffer:
+                    raise UrlRejected("empty download")
+                return DownloadedFile(
+                    data=bytes(buffer),
+                    size=len(buffer),
+                    content_type=content_type,
+                    final_url=current,
+                )
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        raise UrlRejected(f"request failed: {exc}") from exc
+    finally:
+        client.close()
+
+
 def hash_download(
     url: str,
     allowed_hosts: list[str],

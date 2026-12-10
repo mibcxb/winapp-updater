@@ -20,6 +20,8 @@ dependencies = [
   "playwright>=1.48",
   "trafilatura>=1.12",
   "boto3>=1.35",
+  "pefile>=2023.2",
+  "olefile>=0.47",
 ]
 
 [project.optional-dependencies]

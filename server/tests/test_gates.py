@@ -88,6 +88,32 @@ def test_direct_download_records_head_size_and_hash():
     assert out.sha256 == "a" * 64
 
 
+def test_probed_hash_is_used_without_downloading_again():
+    calls = []
+
+    def digest(url, hosts, **kw):
+        calls.append(url)
+        return HashInfo(
+            sha256="b" * 64, size=1, content_type="application/octet-stream", final_url=url
+        )
+
+    out = evaluate(
+        cand(size=123, sha256="a" * 64),
+        "1.0",
+        ["demo.com"],
+        2,
+        2,
+        validate=ok_validate,
+        head=ok_head,
+        digest=digest,
+    )
+    assert out.download_type == "direct"
+    assert out.sha256 == "a" * 64
+    assert out.size == 123
+    assert not calls
+    assert "G4 hash from binary probe" in out.reasons
+
+
 def test_hash_failure_keeps_direct_download():
     def bad_digest(url, hosts, **kw):
         raise UrlRejected("hash boom")

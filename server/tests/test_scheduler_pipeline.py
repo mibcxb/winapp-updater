@@ -7,7 +7,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.crawl import FakeCrawler, Page, RobotsDisallowed
+from app.crawl import FakeCrawler, Link, Page, RobotsDisallowed
 from app.db import init_db
 from app.jobs import backoff_seconds, enqueue
 from app.llm import FakeLlm
@@ -17,7 +17,8 @@ from app.publish import LocalStorage
 from app.scheduler import compute_next_run, enqueue_expire, schedule_due
 from app.search import FakeSearch, SearchHit
 from app.sign import derive_test_key
-from app.urlguard import UrlRejected
+from app.urlguard import HeadInfo, UrlRejected
+from app.binary_meta import InstallerMeta
 from app.worker import JobRateLimiter, build_deps
 
 
@@ -306,3 +307,73 @@ def test_build_deps_auto_without_keys_keeps_worker_alive(monkeypatch, tmp_path):
     deps = build_deps(Settings.from_env())
 
     assert deps.search.search("query") == []
+
+
+def test_versionless_installer_probes_binary_version(session, tmp_path):
+    session.add(_app("demo/app", "https://demo.com/"))
+    session.add(
+        ReleaseRow(
+            key="demo/app",
+            version=None,
+            source_url="https://demo.com/",
+            consecutive_hits=1,
+            published=False,
+        )
+    )
+    session.commit()
+
+    home = Page(
+        url="https://demo.com/",
+        html="<html>Demo Download</html>",
+        text="Demo",
+        links=[Link(href="https://demo.com/download", text="Download")],
+    )
+    download = Page(
+        url="https://demo.com/download",
+        html="<html>Demo setup.exe</html>",
+        text="Demo",
+        links=[Link(href="https://demo.com/setup.exe", text="setup.exe")],
+    )
+    deps = _deps(
+        tmp_path,
+        crawler=FakeCrawler({home.url: home, download.url: download}),
+    )
+    deps.llm = FakeLlm(
+        [
+            {"download_page_url": "https://demo.com/download"},
+            {
+                "version": None,
+                "download_url": "https://demo.com/setup.exe",
+                "kind": None,
+                "confidence": 0.9,
+                "evidence_quote": "Demo",
+            },
+        ]
+    )
+    deps.head_check = lambda url, hosts, **kw: HeadInfo(
+        content_type="application/octet-stream",
+        content_length=321,
+        final_url=url,
+    )
+    deps.binary_probe = lambda url, hosts, max_bytes: InstallerMeta(
+        version="4.2.1",
+        product_name="Demo",
+        company="Demo Inc.",
+        kind="exe",
+        sha256="c" * 64,
+        size=321,
+        final_url=url,
+        content_type="application/octet-stream",
+        source="pe",
+    )
+    job_id = enqueue(session, "refresh_app", "demo/app")
+    handle_job(session, session.get(JobRow, job_id), deps)
+
+    session.expire_all()
+    release = session.query(ReleaseRow).order_by(ReleaseRow.id.desc()).first()
+    assert release.version == "4.2.1"
+    assert release.published is True
+    assert release.download["type"] == "direct"
+    assert release.download["sha256"] == "c" * 64
+    assert release.download["size"] == 321
+    assert session.get(AppRow, "demo/app").status == "active"

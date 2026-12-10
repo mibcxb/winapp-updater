@@ -101,6 +101,10 @@ def evaluate(
     if candidate.kind is None and download_type == "direct":
         reasons.append("G4 unknown file kind -> landing")
         download_type = "landing"
+    elif download_type == "direct" and candidate.sha256 and candidate.size:
+        sha256 = candidate.sha256
+        size = candidate.size
+        reasons.append("G4 hash from binary probe")
     elif download_type == "direct" and digest is not None:
         try:
             hashed = digest(

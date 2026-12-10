@@ -56,6 +56,7 @@ class Deps:
     quarantine_max_bytes: int = 2 * 1024 * 1024
     quarantine_timeout_s: float = 10.0
     trust_download_hash: bool = False
+    binary_probe: object | None = None
 
 
 def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> dict:
@@ -145,6 +146,40 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> dict
         if latest_any and latest_any.version == candidate.version
         else 1
     )
+    if candidate.kind is None and candidate.download_url:
+        suffix = urlsplit(candidate.download_url).path.lower()
+        if suffix.endswith(".exe"):
+            candidate.kind = "exe"
+        elif suffix.endswith(".msi"):
+            candidate.kind = "msi"
+    if (
+        candidate.version is None
+        and candidate.download_url
+        and hits >= deps.required_hits
+        and deps.binary_probe is not None
+    ):
+        try:
+            meta = deps.binary_probe(
+                candidate.download_url,
+                app.official_hosts or [],
+                max_bytes=deps.hash_max_bytes,
+            )
+        except Exception as exc:  # noqa: BLE001 - probing is best effort
+            logger.warning(
+                "binary.probe_failed", error=str(exc), app_key=app.key
+            )
+        else:
+            if meta.version:
+                candidate.version = meta.version
+                candidate.sha256 = meta.sha256
+                candidate.size = meta.size
+                candidate.kind = candidate.kind or meta.kind
+                logger.info(
+                    "binary.version_found",
+                    app_key=app.key,
+                    version=meta.version,
+                    source=meta.source,
+                )
     outcome = evaluate(
         candidate,
         previous_published.version if previous_published else None,
