@@ -30,7 +30,7 @@
     }
     .shell { width: min(820px, calc(100% - 40px)); margin: 0 auto; padding: 28px 0 48px; }
     .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; }
-    .mark { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(140deg, #34d399, #10b981 58%, #047857); color: #fff; font-weight: 700; }
+    .brand svg { width: 42px; height: 42px; border-radius: 12px; box-shadow: 0 10px 22px -12px rgba(16, 185, 129, 0.8); }
     .brand b { display: block; font-size: 14px; }
     .brand span { display: block; color: var(--muted); font-size: 10px; letter-spacing: 0.1em; }
     .card { margin-top: 30px; padding: 34px 32px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); }
@@ -56,8 +56,21 @@
 </head>
 <body>
   <div class="shell">
-    <a class="brand" href="/download/">
-      <span class="mark">W</span>
+    <a class="brand" href="/download/" aria-label="Winapp Updater">
+      <svg viewBox="0 0 512 512" aria-hidden="true">
+        <defs>
+          <linearGradient id="tile" x1="72" y1="48" x2="448" y2="472" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stop-color="#34D399"/><stop offset="0.55" stop-color="#10B981"/><stop offset="1" stop-color="#047857"/>
+          </linearGradient>
+          <linearGradient id="chev" x1="178" y1="184" x2="334" y2="330" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stop-color="#059669"/><stop offset="1" stop-color="#0F766E"/>
+          </linearGradient>
+        </defs>
+        <rect x="24" y="24" width="464" height="464" rx="116" fill="url(#tile)"/>
+        <path d="M256 92 396 148V252c0 86-60 152-140 180-80-28-140-94-140-180V148Z" fill="#fff"/>
+        <path d="m178 262 78-78 78 78" fill="none" stroke="url(#chev)" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="m178 330 78-78 78 78" fill="none" stroke="url(#chev)" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
       <span><b>Winapp Updater</b><span>LANGUAGE PACKS</span></span>
     </a>
 
