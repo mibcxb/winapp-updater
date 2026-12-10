@@ -7,15 +7,17 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.db import init_db
-from app.jobs import backoff_seconds, claim, complete, enqueue, fail
+from app.jobs import MAX_ATTEMPTS, backoff_seconds, claim, complete, enqueue, fail
 from app.models import JobRow
 
 
-def test_backoff_caps_at_seven_days():
-    assert backoff_seconds(0) == 86400
-    assert backoff_seconds(1) == 172800
-    assert backoff_seconds(2) == 345600
-    assert backoff_seconds(10) == 604800
+def test_backoff_uses_fast_initial_retries():
+    assert backoff_seconds(0) == 300
+    assert backoff_seconds(1) == 1800
+    assert backoff_seconds(2) == 7200
+    assert backoff_seconds(3) == 21600
+    assert backoff_seconds(4) == 86400
+    assert backoff_seconds(10) == 86400
 
 
 def test_enqueue_is_idempotent_for_active_jobs():
@@ -57,7 +59,7 @@ def test_fail_requeues_with_backoff():
     with Session(engine) as s:
         job_id = enqueue(s, "extract_release", "vendor/app")
         delay = fail(s, job_id, "boom" * 1000)
-        assert delay == 86400
+        assert delay == 300
 
         s.expire_all()
         job = s.get(JobRow, job_id)
@@ -68,7 +70,7 @@ def test_fail_requeues_with_backoff():
         run_after = job.run_after
         if run_after.tzinfo is None:
             run_after = run_after.replace(tzinfo=UTC)
-        assert run_after > datetime.now(UTC) + timedelta(hours=23)
+        assert run_after > datetime.now(UTC) + timedelta(minutes=4)
         assert claim(s, "worker-1") is None
 
 
@@ -94,7 +96,7 @@ def test_claim_fail_backoff_tracks_fail_streak():
         job_id = enqueue(s, "extract_release", "vendor/streak")
 
         assert claim(s, "worker-1") is not None
-        assert fail(s, job_id, "boom") == 86400
+        assert fail(s, job_id, "boom") == 300
         s.expire_all()
         assert s.get(JobRow, job_id).attempts == 1
 
@@ -103,7 +105,7 @@ def test_claim_fail_backoff_tracks_fail_streak():
         s.commit()
 
         assert claim(s, "worker-2") is not None
-        assert fail(s, job_id, "boom again") == 172800
+        assert fail(s, job_id, "boom again") == 1800
         s.expire_all()
         assert s.get(JobRow, job_id).attempts == 2
 
@@ -131,11 +133,26 @@ def test_fail_marks_job_failed_after_five_attempts():
 
         s.expire_all()
         job = s.get(JobRow, job_id)
-        assert delays == [86400, 172800, 345600, 604800, 604800]
+        assert delays == [300, 1800, 7200, 21600, 86400]
         assert job.attempts == 5
         assert job.status == "failed"
         assert job.locked_by is None
         assert job.locked_at is None
+
+
+def test_fail_marks_download_start_errors_as_failed_immediately():
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    init_db(engine)
+    with Session(engine) as s:
+        job_id = enqueue(s, "extract_release", "vendor/download")
+        assert claim(s, "worker-1") is not None
+
+        fail(s, job_id, "Page.goto: Download is starting")
+
+        s.expire_all()
+        job = s.get(JobRow, job_id)
+        assert job.attempts == MAX_ATTEMPTS
+        assert job.status == "failed"
 
 
 def test_enqueue_rejects_duplicate_active_job(monkeypatch):

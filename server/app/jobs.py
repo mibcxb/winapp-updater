@@ -12,8 +12,13 @@ ACTIVE = ("queued", "running")
 MAX_ATTEMPTS = 5
 
 
+RETRY_DELAYS = (300, 1800, 7200, 21600, 86400)
+NON_RETRYABLE_MARKERS = ("Download is starting",)
+
+
 def backoff_seconds(fail_streak: int) -> int:
-    return min(86400 * (2 ** max(fail_streak, 0)), 604800)
+    index = min(max(fail_streak, 0), len(RETRY_DELAYS) - 1)
+    return RETRY_DELAYS[index]
 
 
 def enqueue(
@@ -94,6 +99,8 @@ def fail(session: Session, job_id: int, error: str) -> int:
     job.error = error[:2000]
     job.locked_by = None
     job.locked_at = None
+    if any(marker in error for marker in NON_RETRYABLE_MARKERS):
+        job.attempts = max(job.attempts, MAX_ATTEMPTS)
     job.run_after = datetime.now(UTC) + timedelta(seconds=backoff_seconds(job.attempts - 1))
     job.status = "failed" if job.attempts >= MAX_ATTEMPTS else "queued"
     session.commit()
