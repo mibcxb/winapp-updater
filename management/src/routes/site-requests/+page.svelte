@@ -124,6 +124,10 @@
     return Object.keys(result ?? {}).length === 0;
   }
 
+  function isAutoApproved(item: SiteRequest): boolean {
+    return item.result?.auto_approved === true;
+  }
+
   function formatDate(value: string): string {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return value;
@@ -202,12 +206,25 @@
               >
                 {item.display_name}
               </button>
+              {#if isAutoApproved(item)}
+                <span class="auto-tag">GitHub 自动</span>
+              {/if}
             </td>
             <td data-label="发行商">{display(item.publisher)}</td>
             <td data-label="版本">{display(item.version)}</td>
             <td data-label="状态"><StatusBadge status={item.status} /></td>
             <td data-label="提交时间">{formatDate(item.created_at)}</td>
             <td class="toggle-cell" data-label="">
+              {#if canApprove(item)}
+                <button
+                  class="approve-inline"
+                  type="button"
+                  onclick={() => void decide(item, "approve")}
+                  disabled={acting !== null}
+                >
+                  {acting === `approve:${item.request_id}` ? "批准中…" : "批准"}
+                </button>
+              {/if}
               <button type="button" onclick={() => toggle(item.request_id)}>
                 {expanded === item.request_id ? "收起" : "详情"}
               </button>
@@ -413,8 +430,38 @@
     text-decoration: underline;
   }
 
+  .auto-tag {
+    margin-left: 6px;
+    padding: 1px 7px;
+    border: 1px solid #b7e1c8;
+    border-radius: 999px;
+    background: var(--success-soft);
+    color: var(--success);
+    font-size: 10.5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
   .toggle-cell {
     text-align: right;
+    white-space: nowrap;
+  }
+
+  .toggle-cell button + button {
+    margin-left: 6px;
+  }
+
+  .toggle-cell .approve-inline {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+
+  .toggle-cell .approve-inline:hover:not(:disabled) {
+    border-color: var(--accent-strong);
+    background: var(--accent-strong);
+    color: #fff;
   }
 
   .toggle-cell button {

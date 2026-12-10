@@ -305,6 +305,34 @@ def _parse_site_request(session: Session, job_id: int, request_id: str, deps: De
         }
         row.status = "parsed"
         logger.info("site_request.parsed", request_id=request_id)
+
+        from app.site_requests import approve_request, should_auto_approve
+
+        if should_auto_approve(row, row.result):
+            row.result = {**row.result, "auto_approved": True}
+            try:
+                approve_request(
+                    session,
+                    request_id,
+                    note="github auto-approve",
+                    actor="system",
+                )
+                logger.info("site_request.auto_approved", request_id=request_id)
+            except Exception as exc:  # noqa: BLE001 - keep the parsed result
+                session.rollback()
+                row = session.get(SiteRequestRow, request_id)
+                if row is not None:
+                    row.status = "parsed"
+                    row.result = {
+                        **(row.result or {}),
+                        "auto_approve_error": str(exc)[:300],
+                    }
+                    session.commit()
+                logger.warning(
+                    "site_request.auto_approve_failed",
+                    request_id=request_id,
+                    error=str(exc),
+                )
     except Exception as exc:  # noqa: BLE001
         row.status = "failed"
         row.error = str(exc)[:2000]

@@ -45,6 +45,78 @@ def _unique_app_key(
     return fallback, session.get(AppRow, fallback)
 
 
+GITHUB_HOST = "github.com"
+GITHUB_REDIRECT_HOSTS = (
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+)
+
+
+def github_repo_name(url: str | None) -> str | None:
+    if not isinstance(url, str):
+        return None
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower().removeprefix("www.")
+    if host != GITHUB_HOST:
+        return None
+    segments = [segment for segment in parts.path.split("/") if segment]
+    if len(segments) < 2:
+        return None
+    repo = segments[1].removesuffix(".git")
+    return repo or None
+
+
+def github_hosts_for(root: str) -> list[str]:
+    if root == GITHUB_HOST:
+        return [GITHUB_HOST, *GITHUB_REDIRECT_HOSTS]
+    return [root]
+
+
+def _github_asset(url: object, kind: object) -> bool:
+    if not isinstance(url, str):
+        return False
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    host = (parts.hostname or "").lower()
+    path = parts.path.lower()
+    is_asset = (
+        (host.removeprefix("www.") == GITHUB_HOST and "/releases/download/" in path)
+        or host.endswith("githubusercontent.com")
+    )
+    if not is_asset:
+        return False
+    return (
+        str(kind or "").lower() in {"exe", "msi"}
+        or path.endswith(".exe")
+        or path.endswith(".msi")
+    )
+
+
+def should_auto_approve(row: SiteRequestRow, result: dict) -> bool:
+    """Only auto-approve GitHub-hosted apps with a release installer asset."""
+    source_url = result.get("source_url") or row.url
+    repo = github_repo_name(source_url)
+    if repo is None:
+        return False
+    if not _github_asset(result.get("download_url"), result.get("kind")):
+        return False
+    repo_key = _name_key(repo)
+    if len(repo_key) < 3:
+        return False
+    for value in (row.display_name, row.product_name):
+        name_key = _name_key(value)
+        if len(name_key) >= 3 and (
+            repo_key in name_key or name_key in repo_key
+        ):
+            return True
+    return False
+
+
 def _app_host(app: AppRow) -> str:
     if not isinstance(app.official_site, str):
         return ""
@@ -126,7 +198,7 @@ def approve_request(
             product_names=[row.product_name or row.display_name],
             exe_names=[row.exe_name] if row.exe_name else [],
             official_site=source_url,
-            official_hosts=[root],
+            official_hosts=github_hosts_for(root),
             download_page=source_url,
             status="landing",
             tier="normal",
@@ -137,7 +209,9 @@ def approve_request(
     else:
         if not app.official_site:
             app.official_site = source_url
-        app.official_hosts = sorted({*(app.official_hosts or []), root})
+        app.official_hosts = sorted(
+            {*(app.official_hosts or []), *github_hosts_for(root)}
+        )
         if not app.download_page:
             app.download_page = source_url
         app.status = "landing"
