@@ -1,0 +1,20 @@
+{
+  "path_prefixes": [
+    "c:\\windows\\",
+    "c:\\program files\\windowsapps\\",
+    "c:\\program files (x86)\\microsoft\\edge\\application\\",
+    "c:\\program files\\microsoft\\edge\\application\\",
+    "c:\\program files\\internet explorer\\"
+  ],
+  "exe_names": [
+    "explorer.exe",
+    "notepad.exe",
+    "calc.exe",
+    "mspaint.exe",
+    "msedge.exe",
+    "iexplore.exe",
+    "systemsettings.exe",
+    "applicationframehost.exe"
+  ],
+  "name_patterns": ["Windows *"]
+}

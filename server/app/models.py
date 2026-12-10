@@ -194,6 +194,18 @@ class RuntimeSettingsRow(Base):
     updated_by: Mapped[str] = mapped_column(String(100), default="management")
 
 
+class FilterListRow(Base):
+    __tablename__ = "filter_lists"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    version: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+    updated_by: Mapped[str] = mapped_column(String(100), default="management")
+
+
 class AnalysisRow(Base):
     __tablename__ = "analysis_runs"
     id: Mapped[str] = mapped_column(String(32), primary_key=True)

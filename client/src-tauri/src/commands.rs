@@ -346,6 +346,55 @@ pub fn load_language_packs(state: State<'_, AppState>) -> Vec<LanguagePack> {
     load_language_packs_from(&state.data_dir.join("lang"))
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AppFilter {
+    #[serde(default)]
+    pub path_prefixes: Vec<String>,
+    #[serde(default)]
+    pub exe_names: Vec<String>,
+    #[serde(default)]
+    pub name_patterns: Vec<String>,
+}
+
+fn bundled_app_filter() -> AppFilter {
+    serde_json::from_str(include_str!("../default_filter.json")).unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn load_app_filter(state: State<'_, AppState>) -> Result<AppFilter, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    let cache_path = state.data_dir.join("filter.json");
+    let cached = fs::read_to_string(&cache_path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<AppFilter>(&text).ok());
+    if settings.api_url.trim().is_empty() {
+        return Ok(cached.unwrap_or_else(bundled_app_filter));
+    }
+    let url = format!(
+        "{}/filter-list",
+        settings.api_url.trim().trim_end_matches('/')
+    );
+    let client = match crate::net::build_client(&settings.proxy_url, Duration::from_secs(8)) {
+        Ok(client) => client,
+        Err(_) => return Ok(cached.unwrap_or_else(bundled_app_filter)),
+    };
+    match client.get(url).send().await {
+        Ok(response) if response.status().is_success() => {
+            match response.json::<AppFilter>().await {
+                Ok(filter) => {
+                    let _ = fs::write(
+                        &cache_path,
+                        serde_json::to_vec_pretty(&filter).unwrap_or_default(),
+                    );
+                    Ok(filter)
+                }
+                Err(_) => Ok(cached.unwrap_or_else(bundled_app_filter)),
+            }
+        }
+        _ => Ok(cached.unwrap_or_else(bundled_app_filter)),
+    }
+}
+
 #[cfg(test)]
 mod language_pack_tests {
     use super::parse_language_pack;

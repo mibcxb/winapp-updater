@@ -87,6 +87,13 @@
       label: "系统",
       items: [
         {
+          label: "过滤名单",
+          href: `${base}/filter`,
+          paths: [
+            "M4 5h16l-6 7v5l-4 2v-7L4 5Z",
+          ],
+        },
+        {
           label: "维护",
           href: `${base}/maintenance`,
           paths: [

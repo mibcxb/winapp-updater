@@ -25,6 +25,7 @@ _TABLES_OWNED_BY_LATER_MIGRATIONS = {
     "keyword_searches",
     "keyword_research_runs",
     "keyword_research",
+    "filter_lists",
 }
 
 

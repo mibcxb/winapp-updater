@@ -16,6 +16,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api import _validate_override_patch
+from app.app_filter import FilterListError, load_filter, save_filter
 from app.evidence import purge_evidence
 from app.jobs import enqueue
 from app.llm import OpenAiCompatibleClient
@@ -374,6 +375,33 @@ def build_management_router(get_session, get_settings) -> APIRouter:
             "settings": masked_settings(session, env),
             "version": get_runtime_version(session),
         }
+
+    @router.get("/filter-list")
+    def get_management_filter_list(
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[dict, Depends(require_session)],
+    ) -> dict:
+        return load_filter(session)
+
+    @router.put("/filter-list")
+    def put_management_filter_list(
+        body: dict,
+        session: Annotated[Session, Depends(session_dep)],
+        _: Annotated[str, Depends(require_csrf)],
+    ) -> dict:
+        try:
+            row = save_filter(session, body, updated_by="management")
+        except FilterListError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        session.add(
+            AuditRow(
+                actor="management",
+                action="filter_list.update",
+                detail={"version": row.version},
+            )
+        )
+        session.commit()
+        return {"version": row.version}
 
     @router.put("/settings")
     def settings_put(

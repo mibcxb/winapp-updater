@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.app_filter import load_filter, name_is_filtered
 from app.catalog_build import registrable_domain
 from app.jobs import enqueue
 from app.keyword_report import KeywordReportLimiter, client_ip, record_keyword
@@ -284,6 +285,8 @@ def build_router(get_session, get_settings) -> APIRouter:
         display_name = body.display_name.strip()
         if not display_name or len(display_name) > 300:
             raise HTTPException(400, "display_name is required")
+        if name_is_filtered(display_name, load_filter(session)):
+            raise HTTPException(400, "Windows built-in apps are not accepted")
         url = body.url.strip()
         if not url or len(url) > 500:
             raise HTTPException(400, "url is required")
@@ -348,6 +351,10 @@ def build_router(get_session, get_settings) -> APIRouter:
         session.commit()
         enqueue(session, "parse_site_request", f"site-request/{request_id}")
         return {"request_id": request_id, "status": "pending"}
+
+    @router.get("/filter-list")
+    def get_filter_list(session: Session = Depends(session_dep)):
+        return load_filter(session)
 
     @router.get("/site-requests/{request_id}")
     def get_site_request(request_id: str, session: Session = Depends(session_dep)):

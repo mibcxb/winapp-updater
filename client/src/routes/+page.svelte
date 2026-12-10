@@ -27,6 +27,17 @@
   type Progress = { received: number; total: number | null };
   type SpeedSample = { time: number; received: number };
   type View = "main" | "browse" | "settings" | "about";
+  type AppFilter = {
+    path_prefixes: string[];
+    exe_names: string[];
+    name_patterns: string[];
+  };
+
+  const emptyFilter: AppFilter = {
+    path_prefixes: [],
+    exe_names: [],
+    name_patterns: [],
+  };
 
   let report: UpdateReport | null = null;
   let busy = false;
@@ -65,6 +76,7 @@
   let draftSettings: Settings | null = null;
   let localeOptions: { code: string; name: string }[] = [];
   let localeUnsub: (() => void) | null = null;
+  let appFilter: AppFilter = emptyFilter;
   let appInfo: { name: string; version: string } | null = null;
   let catalogStatus: {
     generated_at: string | null;
@@ -251,10 +263,70 @@
     }));
 
     await loadCatalogStatus();
+    try {
+      appFilter = await invoke<AppFilter>("load_app_filter");
+    } catch {
+      appFilter = emptyFilter;
+    }
     if (settings?.auto_check_on_start) {
       await refresh(false);
     }
   });
+
+  function globMatch(pattern: string, value: string): boolean {
+    const escaped = pattern
+      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+      .replace(/\*/g, ".*")
+      .replace(/\?/g, ".");
+    try {
+      return new RegExp(`^${escaped}$`, "i").test(value);
+    } catch {
+      return false;
+    }
+  }
+
+  function isBuiltinApp(name: string | null, path: string | null): boolean {
+    const normalizedPath = (path ?? "").replace(/\//g, "\\").toLowerCase();
+    if (
+      normalizedPath &&
+      appFilter.path_prefixes.some((prefix) =>
+        normalizedPath.startsWith(prefix.replace(/\//g, "\\").toLowerCase()),
+      )
+    ) {
+      return true;
+    }
+    const exe = normalizedPath.split("\\").pop() ?? "";
+    if (exe && appFilter.exe_names.some((item) => item.toLowerCase() === exe)) {
+      return true;
+    }
+    if (name && appFilter.name_patterns.some((pattern) => globMatch(pattern, name))) {
+      return true;
+    }
+    return false;
+  }
+
+  function filterReport(input: UpdateReport): UpdateReport {
+    let dropped = 0;
+    const keep = (
+      items: any[],
+      name: (item: any) => string | null,
+      path: (item: any) => string | null,
+    ): any[] =>
+      items.filter((item) => {
+        const filtered = isBuiltinApp(name(item), path(item));
+        if (filtered) dropped += 1;
+        return !filtered;
+      });
+    const next: UpdateReport = {
+      ...input,
+      updatable: keep(input.updatable, (i) => i.display_name || i.local_name, (i) => i.install_path),
+      up_to_date: keep(input.up_to_date, (i) => i.display_name || i.local_name, (i) => i.install_path),
+      skipped: keep(input.skipped, (i) => i.display_name || i.local_name, (i) => i.install_path),
+      unidentified: keep(input.unidentified, (i) => i.local.name, (i) => i.local.exe_path),
+    };
+    next.filtered = input.filtered + dropped;
+    return next;
+  }
 
   async function refresh(force = true) {
     const seq = ++refreshSeq;
@@ -267,7 +339,7 @@
         }),
       );
       if (seq !== refreshSeq) return;
-      report = next;
+      report = filterReport(next);
       await loadCatalogStatus();
       if (settings) {
         settings.last_check_at = new Date().toISOString();
