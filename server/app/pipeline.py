@@ -153,7 +153,7 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> dict
         elif suffix.endswith(".msi"):
             candidate.kind = "msi"
     if (
-        candidate.version is None
+        (candidate.version is None or candidate.kind is None)
         and candidate.download_url
         and hits >= deps.required_hits
         and deps.binary_probe is not None
@@ -169,17 +169,19 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> dict
                 "binary.probe_failed", error=str(exc), app_key=app.key
             )
         else:
-            if meta.version:
+            if meta.kind and candidate.kind is None:
+                candidate.kind = meta.kind
+            if meta.version and candidate.version is None:
                 candidate.version = meta.version
-                candidate.sha256 = meta.sha256
-                candidate.size = meta.size
-                candidate.kind = candidate.kind or meta.kind
                 logger.info(
                     "binary.version_found",
                     app_key=app.key,
                     version=meta.version,
                     source=meta.source,
                 )
+            if meta.kind:
+                candidate.sha256 = meta.sha256
+                candidate.size = meta.size
     outcome = evaluate(
         candidate,
         previous_published.version if previous_published else None,
