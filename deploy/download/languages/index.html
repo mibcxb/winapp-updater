@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>语言包 · Winapp Updater</title>
+  <meta name="description" content="下载 Winapp Updater 语言包模板，翻译后放入数据目录即可新增界面语言。" />
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f3f8f6;
+      --surface: #ffffff;
+      --border: #dfe9e4;
+      --text: #101828;
+      --muted: #667085;
+      --green: #10b981;
+      --green-deep: #047857;
+      --green-soft: #e7f8f1;
+      --shadow: 0 24px 60px -36px rgba(4, 120, 87, 0.3);
+      font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--text);
+      background:
+        radial-gradient(900px 520px at 8% -10%, rgba(16, 185, 129, 0.14), transparent 62%),
+        linear-gradient(180deg, #f8fcfa 0%, var(--bg) 100%);
+      min-height: 100vh;
+    }
+    .shell { width: min(820px, calc(100% - 40px)); margin: 0 auto; padding: 28px 0 48px; }
+    .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; }
+    .mark { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(140deg, #34d399, #10b981 58%, #047857); color: #fff; font-weight: 700; }
+    .brand b { display: block; font-size: 14px; }
+    .brand span { display: block; color: var(--muted); font-size: 10px; letter-spacing: 0.1em; }
+    .card { margin-top: 30px; padding: 34px 32px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); }
+    h1 { margin: 0; font-size: clamp(26px, 4vw, 36px); letter-spacing: -0.03em; }
+    .lead { margin: 12px 0 0; color: var(--muted); font-size: 13px; line-height: 1.8; }
+    h2 { margin: 28px 0 10px; font-size: 15px; }
+    p, li { color: var(--muted); font-size: 13px; line-height: 1.8; }
+    code { padding: 1px 5px; border-radius: 5px; background: #f2f6f4; font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; }
+    .downloads { display: grid; gap: 10px; margin-top: 16px; }
+    .download-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 13px 16px; border: 1px solid var(--border); border-radius: 12px; background: #fbfdfc; }
+    .download-row strong { color: var(--text); font-size: 13px; }
+    .download-row span { color: var(--muted); font-size: 11.5px; }
+    .btn { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 9px; background: linear-gradient(135deg, #34d399, #10b981 58%, #047857); color: #fff; font-size: 12.5px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+    .warn { margin-top: 18px; padding: 12px 15px; border: 1px solid #f0d9a8; border-radius: 10px; background: #fdf6e6; color: #7a4d08; font-size: 12px; line-height: 1.7; }
+    ol { margin: 8px 0 0; padding-left: 20px; }
+    .foot { margin-top: 22px; color: var(--muted); font-size: 11px; }
+    .foot a { color: var(--green-deep); }
+    @media (max-width: 560px) {
+      .card { padding: 24px 20px; }
+      .download-row { align-items: flex-start; flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <a class="brand" href="/download/">
+      <span class="mark">W</span>
+      <span><b>Winapp Updater</b><span>LANGUAGE PACKS</span></span>
+    </a>
+
+    <main class="card">
+      <h1>语言包</h1>
+      <p class="lead">
+        客户端内置简体中文、繁體中文和 English。你可以下载模板，翻译后放入数据目录，
+        下次启动即可在设置里选择新语言。
+      </p>
+
+      <h2>下载模板</h2>
+      <div class="downloads">
+        <div class="download-row">
+          <div><strong>简体中文</strong><br /><span>zh-CN.json · 可作为原文对照</span></div>
+          <a class="btn" href="/download/languages/zh-CN.json" download>下载</a>
+        </div>
+        <div class="download-row">
+          <div><strong>繁體中文</strong><br /><span>zh-TW.json</span></div>
+          <a class="btn" href="/download/languages/zh-TW.json" download>下載</a>
+        </div>
+        <div class="download-row">
+          <div><strong>English</strong><br /><span>en.json</span></div>
+          <a class="btn" href="/download/languages/en.json" download>Download</a>
+        </div>
+      </div>
+
+      <h2>使用方法</h2>
+      <ol>
+        <li>下载任意模板，把文件名改成目标语言代码，例如 <code>fr.json</code>。</li>
+        <li>修改 <code>code</code>、<code>name</code> 和 <code>base</code>；<code>translations</code> 里只改值，不要改中文键名。</li>
+        <li>安装版放到 <code>%LOCALAPPDATA%\winapp-updater\lang\</code>。</li>
+        <li>便携版放到程序旁边的 <code>data\lang\</code>。</li>
+        <li>重启客户端，在设置 → 界面语言里选择。</li>
+      </ol>
+
+      <div class="warn">
+        从右到左书写的语言（如阿拉伯语、希伯来语）可以加载，但当前界面没有做 RTL 布局镜像，
+        显示可能错位或不完整。
+      </div>
+
+      <h2>校验规则</h2>
+      <p>
+        客户端只接受 JSON，最大 256 KB、最多 2000 条翻译；单条译文不超过 2000 字符。
+        文件不会执行脚本，也不会加载 HTML。解析失败的语言包会被跳过，不影响启动。
+      </p>
+
+      <p class="foot"><a href="/download/">← 返回下载页</a></p>
+    </main>
+  </div>
+</body>
+</html>

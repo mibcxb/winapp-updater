@@ -13,6 +13,7 @@ export interface Settings {
   api_url: string;
   allow_hash_redirects: boolean;
   submit_search_keywords: boolean;
+  locale: string;
 }
 
 export interface LocalApp {

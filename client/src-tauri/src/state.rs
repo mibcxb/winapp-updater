@@ -24,6 +24,8 @@ pub struct Settings {
     pub allow_hash_redirects: bool,
     #[serde(default)]
     pub submit_search_keywords: bool,
+    #[serde(default)]
+    pub locale: String,
 }
 
 fn default_api_url() -> String {
@@ -57,6 +59,7 @@ impl Default for Settings {
             api_url: default_api_url(),
             allow_hash_redirects: true,
             submit_search_keywords: false,
+            locale: String::new(),
         }
     }
 }

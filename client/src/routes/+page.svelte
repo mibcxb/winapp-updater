@@ -1,9 +1,21 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
+  import { get } from "svelte/store";
   import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { pinyin } from "pinyin-pro";
   import AppIcon from "$lib/components/AppIcon.svelte";
+  import {
+    availableLocales,
+    detectLocale,
+    i18n,
+    locale,
+    registerPacks,
+    setLocale,
+    t,
+    type LocalePack,
+  } from "$lib/i18n";
   import type {
     CatalogEntry,
     Settings,
@@ -41,6 +53,8 @@
   onDestroy(() => {
     for (const unlisten of unlisteners) unlisten();
     unlisteners = [];
+    localeUnsub?.();
+    localeUnsub = null;
   });
   let view: View = "main";
   let notice = "";
@@ -49,6 +63,8 @@
   let submitting = false;
   let settings: Settings | null = null;
   let draftSettings: Settings | null = null;
+  let localeOptions: { code: string; name: string }[] = [];
+  let localeUnsub: (() => void) | null = null;
   let appInfo: { name: string; version: string } | null = null;
   let catalogStatus: {
     generated_at: string | null;
@@ -112,9 +128,21 @@
   async function loadSettings() {
     try {
       settings = await invoke<Settings>("get_settings");
+      await loadLanguagePacks();
+      setLocale(settings.locale || detectLocale());
     } catch (e) {
       error = errorText(e);
     }
+  }
+
+  async function loadLanguagePacks() {
+    try {
+      const packs = await invoke<LocalePack[]>("load_language_packs");
+      registerPacks(packs);
+    } catch {
+      registerPacks([]);
+    }
+    localeOptions = availableLocales();
   }
 
   async function loadCatalogStatus() {
@@ -127,6 +155,9 @@
 
   onMount(async () => {
     await loadSettings();
+    localeUnsub = locale.subscribe(() => {
+      void getCurrentWindow().setTitle(t("应用更新检查"));
+    });
     try {
       appInfo = await invoke<{ name: string; version: string }>("app_info");
     } catch (e) {
@@ -409,6 +440,7 @@
 
   function backToMain() {
     draftSettings = null;
+    setLocale(settings?.locale || detectLocale());
     view = "main";
   }
 
@@ -417,6 +449,7 @@
     try {
       await invoke("save_settings", { settings: draftSettings });
       settings = draftSettings;
+      setLocale(settings.locale || detectLocale());
       draftSettings = null;
       view = "main";
       await refresh(true);
@@ -524,7 +557,7 @@
     if (!value) return "—";
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return value;
-    return date.toLocaleString("zh-CN", {
+    return date.toLocaleString(get(locale), {
       month: "2-digit",
       day: "2-digit",
       hour: "2-digit",
@@ -596,7 +629,7 @@
   }}
 />
 
-<main aria-busy={busy}>
+<main aria-busy={busy} use:i18n>
   <header class="topbar">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">
@@ -1272,6 +1305,26 @@
           <p>网络、目录和检查行为。修改后点击“保存并检查”。</p>
         </header>
         <div class="settings-grid">
+          <section class="settings-group">
+            <h3>语言</h3>
+            <label class="field">
+              <span>界面语言</span>
+              <select
+                bind:value={draftSettings.locale}
+                onchange={() => setLocale(draftSettings?.locale || detectLocale())}
+              >
+                <option value="">跟随系统</option>
+                {#each localeOptions as option (option.code)}
+                  <option value={option.code}>{option.name}</option>
+                {/each}
+              </select>
+            </label>
+            <p class="hint">
+              自定义语言包可放入数据目录下的 <code>lang</code> 文件夹；下次启动自动加载。
+              从右到左书写的语言可能显示不完整。
+            </p>
+          </section>
+
           <section class="settings-group">
             <h3>网络</h3>
             <label class="field">

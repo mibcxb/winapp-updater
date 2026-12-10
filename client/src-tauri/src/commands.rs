@@ -1,4 +1,5 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -243,6 +244,145 @@ pub struct SiteSubmissionResult {
 #[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> Settings {
     state.settings.lock().unwrap().clone()
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LanguagePack {
+    pub code: String,
+    pub name: String,
+    pub base: String,
+    pub translations: BTreeMap<String, String>,
+}
+
+fn valid_locale_code(code: &str) -> bool {
+    let len = code.len();
+    (2..=32).contains(&len)
+        && code
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-')
+        && !code.starts_with('-')
+        && !code.ends_with('-')
+}
+
+fn parse_language_pack(text: &str) -> Option<LanguagePack> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    let object = value.as_object()?;
+    if object.get("schema_version")?.as_u64()? != 1 {
+        return None;
+    }
+    let code = object.get("code")?.as_str()?.to_string();
+    if !valid_locale_code(&code) {
+        return None;
+    }
+    let name = object.get("name")?.as_str()?.trim().to_string();
+    if name.is_empty() || name.chars().count() > 120 {
+        return None;
+    }
+    let base = object
+        .get("base")
+        .and_then(|value| value.as_str())
+        .unwrap_or("en")
+        .to_string();
+    if !base.is_empty() && !valid_locale_code(&base) {
+        return None;
+    }
+    let translations = object.get("translations")?.as_object()?;
+    if translations.len() > 2000 {
+        return None;
+    }
+    let mut map = BTreeMap::new();
+    for (key, value) in translations {
+        if key.is_empty()
+            || key.chars().count() > 200
+            || matches!(key.as_str(), "__proto__" | "constructor" | "prototype")
+        {
+            return None;
+        }
+        let text = value.as_str()?;
+        if text.chars().count() > 2000 || text.contains('\u{0}') {
+            return None;
+        }
+        map.insert(key.clone(), text.to_string());
+    }
+    Some(LanguagePack {
+        code,
+        name,
+        base,
+        translations: map,
+    })
+}
+
+fn load_language_packs_from(dir: &Path) -> Vec<LanguagePack> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut packs = Vec::new();
+    let mut seen = HashSet::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+            continue;
+        }
+        if fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0) > 256 * 1024 {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Some(pack) = parse_language_pack(&text) else {
+            continue;
+        };
+        if !seen.insert(pack.code.clone()) {
+            continue;
+        }
+        packs.push(pack);
+    }
+    packs.sort_by(|a, b| a.code.cmp(&b.code));
+    packs
+}
+
+#[tauri::command]
+pub fn load_language_packs(state: State<'_, AppState>) -> Vec<LanguagePack> {
+    load_language_packs_from(&state.data_dir.join("lang"))
+}
+
+#[cfg(test)]
+mod language_pack_tests {
+    use super::parse_language_pack;
+
+    #[test]
+    fn accepts_valid_pack() {
+        let pack = parse_language_pack(
+            r#"{"schema_version":1,"code":"fr","name":"Français","base":"en","translations":{"设置":"Paramètres"}}"#,
+        )
+        .expect("valid pack");
+        assert_eq!(pack.code, "fr");
+        assert_eq!(pack.translations.get("设置").unwrap(), "Paramètres");
+    }
+
+    #[test]
+    fn rejects_bad_locale_code() {
+        assert!(parse_language_pack(
+            r#"{"schema_version":1,"code":"../evil","name":"Bad","translations":{}}"#
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn rejects_prototype_keys() {
+        assert!(parse_language_pack(
+            r#"{"schema_version":1,"code":"fr","name":"Bad","translations":{"__proto__":"x"}}"#
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn rejects_wrong_schema() {
+        assert!(parse_language_pack(
+            r#"{"schema_version":2,"code":"fr","name":"Bad","translations":{}}"#
+        )
+        .is_none());
+    }
 }
 
 #[tauri::command]

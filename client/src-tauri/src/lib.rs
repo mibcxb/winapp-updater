@@ -35,6 +35,7 @@ pub fn run() {
             greet,
             app_info,
             commands::get_settings,
+            commands::load_language_packs,
             commands::save_settings,
             commands::scan_apps,
             commands::check_updates,
