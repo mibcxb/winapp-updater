@@ -110,12 +110,14 @@ jobs:
             gh release upload "$tag" --clobber \
               "client/src-tauri/target/release/bundle/nsis/winapp-updater_${version}_x64-setup.exe" \
               "client/src-tauri/target/release/bundle/portable/winapp-updater_${version}_x64-portable.zip" \
-              "client/src-tauri/target/release/bundle/SHA256SUMS.txt"
+              "client/src-tauri/target/release/bundle/SHA256SUMS.txt" \
+              "THIRD-PARTY-NOTICES.txt"
           else
             gh release create "$tag" --title "Winapp Updater ${version}" --generate-notes \
               "client/src-tauri/target/release/bundle/nsis/winapp-updater_${version}_x64-setup.exe" \
               "client/src-tauri/target/release/bundle/portable/winapp-updater_${version}_x64-portable.zip" \
-              "client/src-tauri/target/release/bundle/SHA256SUMS.txt"
+              "client/src-tauri/target/release/bundle/SHA256SUMS.txt" \
+              "THIRD-PARTY-NOTICES.txt"
           fi
 
   server:
