@@ -11,6 +11,7 @@ fi
 
 mkdir -p build/public
 install -m 0644 deploy/home/index.html build/public/index.html
+install -m 0644 deploy/home/robots.txt build/public/robots.txt
 
 COMPOSE=(docker compose --env-file deploy/.env -f deploy/docker-compose.yml)
 if [ "${1:-}" = "--tls" ]; then

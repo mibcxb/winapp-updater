@@ -404,6 +404,7 @@ Expected: catalog 200, `healthz` 200, management page 200 (HTML), unauthenticate
 - Server: `<server-ip>`; 1Panel panel `<1panel-url>`.
 - Deployment directory: `/opt/winapp-updater`; Compose file `deploy/docker-compose.yml`, environment file `deploy/.env`.
 - Root homepage: `deploy/home/index.html`; `deploy/remote_deploy.sh` copies it to `build/public/index.html`; visit `https://apps.mibcxb.org/`.
+- Crawler protection: `deploy/home/robots.txt` is copied to `build/public/robots.txt`; `deploy/openresty/crawler.conf` must be placed in 1Panel's `/www/sites/apps/proxy/` and OpenResty reloaded.
 - Container ports are bound to the local machine only: API `127.0.0.1:8000`, static catalog `127.0.0.1:8080`.
 - Public entry (1Panel OpenResty, `apps.mibcxb.org` site):
   - Catalog: `https://apps.mibcxb.org/current/index.json`
