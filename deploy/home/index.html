@@ -149,11 +149,10 @@
           </div>
           <div>
             <dl>
-              <div><dt><span class="zh">目录</span><span class="en">Catalog</span></dt><dd>/current/</dd></div>
-              <div><dt><span class="zh">接口</span><span class="en">API</span></dt><dd>/winapp-api/</dd></div>
+              <div><dt><span class="zh">平台</span><span class="en">Platform</span></dt><dd>Windows 10 / 11 x64</dd></div>
               <div><dt><span class="zh">许可</span><span class="en">License</span></dt><dd>MIT / Apache-2.0</dd></div>
             </dl>
-            <p class="side-foot" id="catalog-status"><span class="zh">正在读取目录…</span><span class="en">Reading catalog…</span></p>
+            <p class="side-foot"><span class="zh">签名目录由客户端自动校验，页面不直接展示目录和接口地址。</span><span class="en">The signed catalog is verified by the client; directory and API addresses are not shown here.</span></p>
           </div>
         </aside>
       </section>
@@ -164,11 +163,11 @@
           <h3><span class="zh">下载</span><span class="en">Download</span></h3>
           <p><span class="zh">NSIS 安装包、免安装 ZIP、SHA-256 和第三方声明。</span><span class="en">NSIS installer, portable ZIP, SHA-256 and third-party notices.</span></p>
         </a>
-        <a class="card" href="/current/index.json">
-          <span class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h10"/></svg></span>
-          <h3><span class="zh">应用目录</span><span class="en">Catalog</span></h3>
-          <p><span class="zh">客户端使用的签名目录索引，包含应用版本和官方下载信息。</span><span class="en">Signed catalog index used by the client, with app versions and official download details.</span></p>
-        </a>
+        <div class="card">
+          <span class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3 4 7v6c0 5 3.5 7.5 8 8 4.5-.5 8-3 8-8V7Z"/><path d="m9 12 2 2 4-4"/></svg></span>
+          <h3><span class="zh">签名校验</span><span class="en">Signed verification</span></h3>
+          <p><span class="zh">客户端只接受签名目录，并在下载后校验大小、SHA-256 和数字签名。</span><span class="en">The client only accepts a signed catalog and verifies size, SHA-256 and digital signatures after download.</span></p>
+        </div>
         <a class="card" href="https://github.com/mibcxb/winapp-updater" target="_blank" rel="noreferrer">
           <span class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m8 9-4 3 4 3"/><path d="m16 9 4 3-4 3"/><path d="m14 5-4 14"/></svg></span>
           <h3><span class="zh">源代码</span><span class="en">Source code</span></h3>
@@ -197,26 +196,6 @@
         document.documentElement.lang = "en";
         document.title = "Winapp Updater · Windows app update checker";
       }
-      var status = document.getElementById("catalog-status");
-      fetch("/current/index.json", { cache: "no-store" })
-        .then(function (response) { return response.ok ? response.json() : null; })
-        .then(function (data) {
-          if (!data || !status) { return; }
-          var apps = data && data.stats ? data.stats.apps : null;
-          var generated = data && data.generated_at ? new Date(data.generated_at) : null;
-          var label = chinese ? "目录：" : "Catalog: ";
-          var parts = [];
-          if (typeof apps === "number") { parts.push((chinese ? "应用 " : "apps ") + apps); }
-          if (generated && !isNaN(generated.getTime())) {
-            parts.push(generated.toLocaleString(chinese ? "zh-CN" : "en", { dateStyle: "medium", timeStyle: "short" }));
-          }
-          if (parts.length) { status.textContent = label + parts.join(" · "); }
-        })
-        .catch(function () {
-          if (status) {
-            status.textContent = chinese ? "目录状态暂时不可用" : "Catalog status unavailable";
-          }
-        });
     })();
   </script>
 </body>
