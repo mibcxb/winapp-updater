@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Winapp Updater · Windows 应用更新检查器</title>
+  <meta name="description" content="Winapp Updater 是 Windows 应用更新检查器：扫描本机应用，按签名目录检查版本，从官方来源下载并校验。" />
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f3f8f6;
+      --surface: #ffffff;
+      --border: #dfe9e4;
+      --text: #101828;
+      --muted: #667085;
+      --green: #10b981;
+      --green-deep: #047857;
+      --green-soft: #e7f8f1;
+      --shadow: 0 24px 60px -36px rgba(4, 120, 87, 0.3);
+      font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--text);
+      background:
+        radial-gradient(900px 520px at 8% -10%, rgba(16, 185, 129, 0.14), transparent 62%),
+        radial-gradient(700px 420px at 96% 0%, rgba(4, 120, 87, 0.08), transparent 58%),
+        linear-gradient(180deg, #f8fcfa 0%, var(--bg) 100%);
+      min-height: 100vh;
+    }
+    .shell { width: min(1040px, calc(100% - 48px)); margin: 0 auto; padding: 28px 0 44px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+    .brand { display: flex; align-items: center; gap: 11px; color: var(--text); text-decoration: none; }
+    .brand svg { width: 42px; height: 42px; border-radius: 12px; box-shadow: 0 10px 22px -12px rgba(16, 185, 129, 0.8); }
+    .brand b { display: block; font-size: 15px; letter-spacing: -0.01em; }
+    .brand span { display: block; margin-top: 1px; color: var(--muted); font-size: 11px; letter-spacing: 0.08em; }
+    .status-pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border: 1px solid #f0d9a8; border-radius: 999px; background: #fdf6e6; color: #7a4d08; font-size: 11px; font-weight: 650; white-space: nowrap; }
+    .status-pill i { width: 6px; height: 6px; border-radius: 50%; background: #d97706; box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.12); }
+    .hero { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(280px, 0.75fr); gap: 22px; align-items: stretch; margin-top: 46px; }
+    .hero-main { padding: 44px 42px; border: 1px solid var(--border); border-radius: 24px; background: var(--surface); box-shadow: var(--shadow); }
+    .badge { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border: 1px solid #bfe8d8; border-radius: 999px; background: var(--green-soft); color: var(--green-deep); font-size: 11px; font-weight: 700; letter-spacing: 0.02em; }
+    .badge i { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(16,185,129,0.14); }
+    h1 { margin: 20px 0 0; font-size: clamp(30px, 3.8vw, 46px); line-height: 1.14; letter-spacing: -0.03em; font-weight: 720; }
+    .lead { max-width: 560px; margin: 18px 0 0; color: var(--muted); font-size: 14px; line-height: 1.8; }
+    .cta { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
+    .button-primary { display: inline-flex; align-items: center; gap: 9px; padding: 13px 20px; border-radius: 11px; background: linear-gradient(135deg, #34d399, #10b981 58%, #047857); box-shadow: 0 16px 30px -18px rgba(4,120,87,0.9); color: #fff; font-size: 14px; font-weight: 700; text-decoration: none; }
+    .button-primary:hover { filter: brightness(1.04); }
+    .button-primary svg { width: 17px; height: 17px; }
+    .button-secondary { display: inline-flex; align-items: center; gap: 8px; padding: 12px 17px; border: 1px solid var(--border); border-radius: 11px; background: #fff; color: var(--text); font-size: 13px; font-weight: 650; text-decoration: none; }
+    .button-secondary:hover { border-color: #b8d8cb; }
+    .button-secondary svg { width: 16px; height: 16px; color: var(--green-deep); }
+    .meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 26px 0 0; padding: 0; list-style: none; }
+    .meta li { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid var(--border); border-radius: 999px; background: #fbfdfc; color: var(--text); font-size: 11px; }
+    .meta svg { width: 13px; height: 13px; color: var(--green-deep); }
+    .side { display: flex; flex-direction: column; justify-content: space-between; padding: 28px 26px; border: 1px solid #1d2c29; border-radius: 24px; background: #0d1514; color: #e8f5ef; box-shadow: var(--shadow); }
+    .side h2 { margin: 0; color: #8aa39a; font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+    .side-title { margin: 14px 0 0; font-size: 25px; font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; }
+    .side p { margin: 12px 0 0; color: #9db8ac; font-size: 12px; line-height: 1.7; }
+    .side dl { display: grid; gap: 11px; margin: 24px 0 0; }
+    .side dl div { display: flex; justify-content: space-between; gap: 14px; padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.08); font-size: 12px; }
+    .side dt { color: #7f9b8e; white-space: nowrap; }
+    .side dd { margin: 0; color: #d8ebe2; text-align: right; font-family: "Cascadia Code", Consolas, monospace; font-size: 11px; }
+    .side-foot { margin: 22px 0 0; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.08); color: #6f8c7f; font-size: 11px; line-height: 1.65; }
+    .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 22px; }
+    .card { padding: 22px; border: 1px solid var(--border); border-radius: 16px; background: rgba(255,255,255,0.78); color: inherit; text-decoration: none; transition: border-color 0.15s ease, transform 0.15s ease; }
+    .card:hover { border-color: #b8d8cb; transform: translateY(-1px); }
+    .card-icon { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 10px; background: var(--green-soft); color: var(--green-deep); }
+    .card-icon svg { width: 18px; height: 18px; }
+    .card h3 { margin: 14px 0 5px; font-size: 14px; }
+    .card p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
+    .notice { display: flex; gap: 10px; margin-top: 22px; padding: 14px 16px; border: 1px solid #f0d9a8; border-radius: 12px; background: #fdf6e6; color: #7a4d08; font-size: 12px; line-height: 1.65; }
+    .notice strong { flex: 0 0 auto; padding: 1px 8px; border-radius: 999px; background: #f5e2b8; color: #7a4d08; font-size: 11px; height: fit-content; }
+    footer { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 30px; padding-top: 18px; border-top: 1px solid var(--border); color: #8aa39a; font-size: 11px; }
+    footer a { color: #5c7a6d; text-decoration: none; }
+    html[lang="en"] .zh { display: none; }
+    html:not([lang="en"]) .en { display: none; }
+    @media (max-width: 860px) {
+      .hero { grid-template-columns: 1fr; margin-top: 30px; }
+      .cards { grid-template-columns: 1fr; }
+      .hero-main { padding: 34px 24px; }
+    }
+    @media (max-width: 560px) {
+      .shell { width: min(100% - 28px, 1040px); padding-top: 18px; }
+      header { align-items: flex-start; }
+      .status-pill { display: none; }
+      .hero-main { border-radius: 18px; }
+      h1 { font-size: 34px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <a class="brand" href="/" aria-label="Winapp Updater">
+        <svg viewBox="0 0 512 512" aria-hidden="true">
+          <defs>
+            <linearGradient id="tile" x1="72" y1="48" x2="448" y2="472" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stop-color="#34D399"/><stop offset="0.55" stop-color="#10B981"/><stop offset="1" stop-color="#047857"/>
+            </linearGradient>
+            <linearGradient id="chev" x1="178" y1="184" x2="334" y2="330" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stop-color="#059669"/><stop offset="1" stop-color="#0F766E"/>
+            </linearGradient>
+          </defs>
+          <rect x="24" y="24" width="464" height="464" rx="116" fill="url(#tile)"/>
+          <path d="M256 92 396 148V252c0 86-60 152-140 180-80-28-140-94-140-180V148Z" fill="#fff"/>
+          <path d="m178 262 78-78 78 78" fill="none" stroke="url(#chev)" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="m178 330 78-78 78 78" fill="none" stroke="url(#chev)" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span><b>Winapp Updater</b><span>WINDOWS APP UPDATES</span></span>
+      </a>
+      <span class="status-pill"><i></i><span class="zh">开发中</span><span class="en">In development</span></span>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-main">
+          <span class="badge"><i></i><span class="zh">个人自用工具</span><span class="en">Personal tool</span></span>
+          <h1>
+            <span class="zh">Windows 应用更新检查器</span>
+            <span class="en">Windows app update checker</span>
+          </h1>
+          <p class="lead">
+            <span class="zh">扫描本机已安装的第三方应用，按服务端签名目录检查版本，从官方来源下载并校验大小、SHA-256 和数字签名。</span>
+            <span class="en">Scans installed third-party apps, checks versions against the signed server catalog, then downloads from official sources and verifies size, SHA-256 and digital signatures.</span>
+          </p>
+          <div class="cta">
+            <a class="button-primary" href="/download/">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+              <span class="zh">下载客户端</span><span class="en">Download client</span>
+            </a>
+            <a class="button-secondary" href="https://github.com/mibcxb/winapp-updater" target="_blank" rel="noreferrer">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .7a11.3 11.3 0 0 0-3.6 22c.6.1.8-.2.8-.6v-2.1c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.3 1.2a11.4 11.4 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.9 1.2 3.2 0 4.6-2.7 5.6-5.3 5.9.4.4.8 1.1.8 2.2v3.3c0 .4.2.7.8.6A11.3 11.3 0 0 0 12 .7Z"/></svg>
+              <span>GitHub</span>
+            </a>
+          </div>
+          <ul class="meta">
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v18"/><path d="M3 12h18"/></svg><span class="zh">Windows 10 / 11 x64</span><span class="en">Windows 10 / 11 x64</span></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg><span class="zh">目录签名校验</span><span class="en">Signed catalog</span></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3 4 7v6c0 5 3.5 7.5 8 8 4.5-.5 8-3 8-8V7Z"/></svg><span class="zh">官方来源下载</span><span class="en">Official sources</span></li>
+          </ul>
+        </div>
+
+        <aside class="side">
+          <div>
+            <h2><span class="zh">当前版本</span><span class="en">Current release</span></h2>
+            <p class="side-title">1.0.0</p>
+            <p><span class="zh">安装包和免安装版均在下载页提供。当前仍是开发中版本。</span><span class="en">Installer and portable builds are available on the download page. This is still a development release.</span></p>
+          </div>
+          <div>
+            <dl>
+              <div><dt><span class="zh">目录</span><span class="en">Catalog</span></dt><dd>/current/</dd></div>
+              <div><dt><span class="zh">接口</span><span class="en">API</span></dt><dd>/winapp-api/</dd></div>
+              <div><dt><span class="zh">许可</span><span class="en">License</span></dt><dd>MIT / Apache-2.0</dd></div>
+            </dl>
+            <p class="side-foot" id="catalog-status"><span class="zh">正在读取目录…</span><span class="en">Reading catalog…</span></p>
+          </div>
+        </aside>
+      </section>
+
+      <section class="cards" aria-label="Resources">
+        <a class="card" href="/download/">
+          <span class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></span>
+          <h3><span class="zh">下载</span><span class="en">Download</span></h3>
+          <p><span class="zh">NSIS 安装包、免安装 ZIP、SHA-256 和第三方声明。</span><span class="en">NSIS installer, portable ZIP, SHA-256 and third-party notices.</span></p>
+        </a>
+        <a class="card" href="/current/index.json">
+          <span class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h10"/></svg></span>
+          <h3><span class="zh">应用目录</span><span class="en">Catalog</span></h3>
+          <p><span class="zh">客户端使用的签名目录索引，包含应用版本和官方下载信息。</span><span class="en">Signed catalog index used by the client, with app versions and official download details.</span></p>
+        </a>
+        <a class="card" href="https://github.com/mibcxb/winapp-updater" target="_blank" rel="noreferrer">
+          <span class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m8 9-4 3 4 3"/><path d="m16 9 4 3-4 3"/><path d="m14 5-4 14"/></svg></span>
+          <h3><span class="zh">源代码</span><span class="en">Source code</span></h3>
+          <p><span class="zh">服务端、客户端和管理台代码，采用 MIT 或 Apache-2.0 双许可。</span><span class="en">Server, client and management console, dual-licensed under MIT or Apache-2.0.</span></p>
+        </a>
+      </section>
+
+      <div class="notice">
+        <strong><span class="zh">提示</span><span class="en">Note</span></strong>
+        <span class="zh">本项目主要供个人使用，仍在开发中，不提供任何明示或暗示的保证。使用前请先核对下载页提供的 SHA-256。</span>
+        <span class="en">This project is mainly for personal use and is still in development, with no warranty express or implied. Verify the SHA-256 on the download page before use.</span>
+      </div>
+    </main>
+
+    <footer>
+      <span>Winapp Updater 1.0.0 · <span class="zh">个人自用工具</span><span class="en">Personal tool</span></span>
+      <span><a href="/download/"><span class="zh">下载</span><span class="en">Download</span></a> · <a href="/download/THIRD-PARTY-NOTICES.txt"><span class="zh">第三方声明</span><span class="en">Third-party notices</span></a></span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      var language = (navigator.language || "en").toLowerCase();
+      var chinese = language.indexOf("zh-cn") === 0 || language === "zh" || language.indexOf("zh-hans") === 0;
+      if (!chinese) {
+        document.documentElement.lang = "en";
+        document.title = "Winapp Updater · Windows app update checker";
+      }
+      var status = document.getElementById("catalog-status");
+      fetch("/current/index.json", { cache: "no-store" })
+        .then(function (response) { return response.ok ? response.json() : null; })
+        .then(function (data) {
+          if (!data || !status) { return; }
+          var apps = data && data.stats ? data.stats.apps : null;
+          var generated = data && data.generated_at ? new Date(data.generated_at) : null;
+          var label = chinese ? "目录：" : "Catalog: ";
+          var parts = [];
+          if (typeof apps === "number") { parts.push((chinese ? "应用 " : "apps ") + apps); }
+          if (generated && !isNaN(generated.getTime())) {
+            parts.push(generated.toLocaleString(chinese ? "zh-CN" : "en", { dateStyle: "medium", timeStyle: "short" }));
+          }
+          if (parts.length) { status.textContent = label + parts.join(" · "); }
+        })
+        .catch(function () {
+          if (status) {
+            status.textContent = chinese ? "目录状态暂时不可用" : "Catalog status unavailable";
+          }
+        });
+    })();
+  </script>
+</body>
+</html>

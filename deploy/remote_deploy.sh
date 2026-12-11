@@ -9,6 +9,9 @@ if [ ! -f deploy/.env ]; then
     exit 1
 fi
 
+mkdir -p build/public
+install -m 0644 deploy/home/index.html build/public/index.html
+
 COMPOSE=(docker compose --env-file deploy/.env -f deploy/docker-compose.yml)
 if [ "${1:-}" = "--tls" ]; then
     COMPOSE+=(-f deploy/docker-compose.tls.yml)
