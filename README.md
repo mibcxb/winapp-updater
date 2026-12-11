@@ -8,6 +8,7 @@ Windows 应用更新检查器：扫描本机已安装的第三方应用，通过
 
 ### 文档
 
+- 文档索引：[`docs/README.md`](docs/README.md)
 - 详细设计：[`docs/详细设计说明书.md`](docs/详细设计说明书.md)
 - 设计决策记录：[`docs/superpowers/specs/2026-11-18-winapp-updater-design.md`](docs/superpowers/specs/2026-11-18-winapp-updater-design.md)
 - 代理与官网提交补充设计：[`docs/superpowers/specs/2026-11-20-proxy-and-site-submissions-design.md`](docs/superpowers/specs/2026-11-20-proxy-and-site-submissions-design.md)
@@ -15,6 +16,7 @@ Windows 应用更新检查器：扫描本机已安装的第三方应用，通过
 - 运维：[`docs/运维手册.md`](docs/运维手册.md)
 - 验收：[`docs/验收清单.md`](docs/验收清单.md) · [`docs/验收记录.md`](docs/验收记录.md)
 - 代码签名与自签名：[`docs/代码签名.md`](docs/代码签名.md)
+- 英文文档索引：[`docs/en/README.md`](docs/en/README.md)
 - 实现计划：
   - [Plan 1 基础与契约](docs/superpowers/plans/2026-11-18-01-foundation.md)
   - [Plan 2 服务端流水线](docs/superpowers/plans/2026-11-18-02-server-pipeline.md)
@@ -60,16 +62,17 @@ Windows app update checker: scans installed third-party apps, compares versions 
 
 ### Documentation
 
-The detailed documentation is currently written in Chinese.
+The detailed manuals and design documents are available in Chinese and English. Historical design records and implementation plans are currently in Chinese.
 
-- Detailed design: [`docs/详细设计说明书.md`](docs/详细设计说明书.md)
-- Design decision records: [`docs/superpowers/specs/2026-11-18-winapp-updater-design.md`](docs/superpowers/specs/2026-11-18-winapp-updater-design.md)
-- Proxy and official-site submission design addendum: [`docs/superpowers/specs/2026-11-20-proxy-and-site-submissions-design.md`](docs/superpowers/specs/2026-11-20-proxy-and-site-submissions-design.md)
-- Release: [`docs/发布手册.md`](docs/发布手册.md) · [`docs/发布检查表.md`](docs/发布检查表.md)
-- Operations: [`docs/运维手册.md`](docs/运维手册.md)
-- Acceptance: [`docs/验收清单.md`](docs/验收清单.md) · [`docs/验收记录.md`](docs/验收记录.md)
-- Code signing and self-signing: [`docs/代码签名.md`](docs/代码签名.md)
-- Implementation plans:
+- Documentation index: [`docs/en/README.md`](docs/en/README.md)
+- Detailed design: [`docs/en/detailed-design.md`](docs/en/detailed-design.md) · [中文](docs/详细设计说明书.md)
+- Design decision records (Chinese): [`docs/superpowers/specs/2026-11-18-winapp-updater-design.md`](docs/superpowers/specs/2026-11-18-winapp-updater-design.md)
+- Proxy and official-site submission design addendum (Chinese): [`docs/superpowers/specs/2026-11-20-proxy-and-site-submissions-design.md`](docs/superpowers/specs/2026-11-20-proxy-and-site-submissions-design.md)
+- Release: [`docs/en/release-manual.md`](docs/en/release-manual.md) · [`docs/en/release-checklist.md`](docs/en/release-checklist.md)
+- Operations: [`docs/en/operations-manual.md`](docs/en/operations-manual.md)
+- Acceptance: [`docs/en/acceptance-checklist.md`](docs/en/acceptance-checklist.md) · [`docs/en/acceptance-record.md`](docs/en/acceptance-record.md)
+- Code signing and self-signing: [`docs/en/code-signing.md`](docs/en/code-signing.md)
+- Implementation plans (Chinese):
   - [Plan 1 Foundation and contracts](docs/superpowers/plans/2026-11-18-01-foundation.md)
   - [Plan 2 Server pipeline](docs/superpowers/plans/2026-11-18-02-server-pipeline.md)
   - [Plan 3 Windows client](docs/superpowers/plans/2026-11-18-03-client-desktop.md)
