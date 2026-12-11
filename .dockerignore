@@ -1,5 +1,7 @@
 .git
+.github
 .superpowers
+.codegraph
 build
 client/node_modules
 client/src-tauri/target
@@ -8,3 +10,24 @@ management/.svelte-kit
 management/build
 server/.venv
 **/__pycache__
+
+# Secrets and signing material must never enter a build context.
+.dev-keys
+keys
+deploy/.env
+deploy/.env.*
+deploy/certs
+backups
+downloads
+evidence
+client/src-tauri/keys.prod.json
+*.pem
+*.key
+*.pfx
+*.p12
+*.cer
+*.crt
+*.jks
+*.keystore
+*.snk
+server/dev.db

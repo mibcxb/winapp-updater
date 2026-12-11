@@ -39,12 +39,20 @@ backups/
 deploy/certs/
 *.part
 
-# --- signing keys (never commit) ---
+# --- signing keys and certificates (never commit) ---
 keys/
 .dev-keys/
 *.pem
 *.key
+*.pfx
+*.p12
+*.cer
+*.crt
+*.jks
+*.keystore
+*.snk
 client/src-tauri/keys.prod.json
+deploy/certs/
 
 # --- superpowers SDD workspace ---
 .superpowers/

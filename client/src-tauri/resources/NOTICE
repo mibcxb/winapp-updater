@@ -2,9 +2,10 @@ winapp-updater
 Copyright (c) 2026 winapp-updater contributors
 
 This product is licensed under the MIT License or the Apache License,
-Version 2.0, at your option.
+Version 2.0, at your option. The full texts are in LICENSE-MIT and
+LICENSE-APACHE.
 
-This product includes third-party software. See THIRD-PARTY-NOTICES.txt for
-the list of components and their licenses. Full license texts are included
-with the corresponding source distributions and are reproduced in
-THIRD-PARTY-NOTICES.txt where applicable.
+This product includes third-party software. The component inventory and the
+full license texts of those components are in THIRD-PARTY-NOTICES.txt and in
+the LICENSES directory distributed with the application. Where a component
+ships its own NOTICE or license file, that file takes precedence.

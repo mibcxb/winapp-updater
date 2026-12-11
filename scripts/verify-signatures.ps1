@@ -1,5 +1,7 @@
 param(
-    [string[]]$Path = @()
+    [string[]]$Path = @(),
+    [string]$Thumbprint = "",
+    [switch]$AllowMissingTimestamp
 )
 
 $ErrorActionPreference = "Stop"
@@ -16,6 +18,7 @@ if ($Path.Count -eq 0) {
     )
 }
 
+$expectedThumbprint = ($Thumbprint -replace "\s", "").ToUpperInvariant()
 $failed = $false
 $tempDirs = @()
 
@@ -40,6 +43,23 @@ function Test-OneSignature {
 
     if ($signature.Status -ne "Valid") {
         $script:failed = $true
+    }
+
+    if (-not $signature.TimeStamperCertificate -and -not $AllowMissingTimestamp) {
+        Write-Host "  ERROR: no timestamp countersignature"
+        $script:failed = $true
+    }
+
+    if ($expectedThumbprint) {
+        $actual = if ($signature.SignerCertificate) {
+            ($signature.SignerCertificate.Thumbprint -replace "\s", "").ToUpperInvariant()
+        } else {
+            ""
+        }
+        if ($actual -ne $expectedThumbprint) {
+            Write-Host "  ERROR: signer thumbprint does not match the expected certificate"
+            $script:failed = $true
+        }
     }
 }
 
@@ -82,4 +102,4 @@ if ($failed) {
 }
 
 Write-Host ""
-Write-Host "All signatures are valid."
+Write-Host "All signatures are valid and timestamped."

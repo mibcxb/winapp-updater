@@ -2,6 +2,10 @@ name: release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   client:
@@ -25,17 +29,97 @@ jobs:
         env:
           CATALOG_KEYRING_JSON: ${{ secrets.CATALOG_KEYRING_JSON }}
         run: |
+          if [ -z "$CATALOG_KEYRING_JSON" ]; then
+            echo "CATALOG_KEYRING_JSON is not configured" >&2
+            exit 1
+          fi
           mkdir -p src-tauri
           printf '%s' "$CATALOG_KEYRING_JSON" > src-tauri/keys.prod.json
-      - run: npm run tauri build
+      - name: Import code-signing certificate
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_CERT_PFX_BASE64) {
+            throw "WINDOWS_CERT_PFX_BASE64 is not configured. Refusing to publish an unsigned release."
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
+          try {
+            $secure = ConvertTo-SecureString $env:WINDOWS_CERT_PASSWORD -AsPlainText -Force
+            $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $secure
+          } finally {
+            Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+          }
+          if (-not $cert.HasPrivateKey) {
+            throw "Imported certificate has no private key."
+          }
+          "WINDOWS_CERT_THUMBPRINT=$($cert.Thumbprint)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Build signed installer and portable package
+        shell: pwsh
+        working-directory: .
         env:
           WINAPP_CATALOG_URL: ${{ vars.CATALOG_URL }}
+        run: ./scripts/build-signed.ps1 -Thumbprint $env:WINDOWS_CERT_THUMBPRINT
+      - name: Verify signatures and timestamps
+        shell: pwsh
+        working-directory: .
+        run: ./scripts/verify-signatures.ps1 -Thumbprint $env:WINDOWS_CERT_THUMBPRINT
+      - name: Generate SHA256SUMS
+        shell: pwsh
+        working-directory: .
+        run: |
+          $version = (Get-Content client/package.json -Raw | ConvertFrom-Json).version
+          $files = @(
+            "client/src-tauri/target/release/bundle/nsis/winapp-updater_${version}_x64-setup.exe",
+            "client/src-tauri/target/release/bundle/portable/winapp-updater_${version}_x64-portable.zip",
+            "client/src-tauri/target/release/client.exe"
+          )
+          $out = "client/src-tauri/target/release/bundle/SHA256SUMS.txt"
+          $lines = foreach ($file in $files) {
+            if (-not (Test-Path -LiteralPath $file)) { throw "Missing artifact: $file" }
+            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $([IO.Path]::GetFileName($file))"
+          }
+          [IO.File]::WriteAllLines((Join-Path (Get-Location) $out), $lines, [Text.UTF8Encoding]::new($false))
       - uses: actions/upload-artifact@v4
         with:
-          name: winapp-updater-nsis
-          path: client/src-tauri/target/release/bundle/nsis/*.exe
+          name: winapp-updater-signed
+          path: |
+            client/src-tauri/target/release/bundle/nsis/*.exe
+            client/src-tauri/target/release/bundle/portable/*.zip
+            client/src-tauri/target/release/bundle/SHA256SUMS.txt
+            THIRD-PARTY-NOTICES.txt
+            LICENSE-MIT
+            LICENSE-APACHE
+            NOTICE
+            LICENSES/**
+      - name: Publish GitHub Release
+        shell: bash
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="$(node -p "require('./client/package.json').version")"
+          tag="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_REF_TYPE}" != "tag" ]]; then
+            tag="v${version}"
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" --clobber \
+              "client/src-tauri/target/release/bundle/nsis/winapp-updater_${version}_x64-setup.exe" \
+              "client/src-tauri/target/release/bundle/portable/winapp-updater_${version}_x64-portable.zip" \
+              "client/src-tauri/target/release/bundle/SHA256SUMS.txt"
+          else
+            gh release create "$tag" --title "Winapp Updater ${version}" --generate-notes \
+              "client/src-tauri/target/release/bundle/nsis/winapp-updater_${version}_x64-setup.exe" \
+              "client/src-tauri/target/release/bundle/portable/winapp-updater_${version}_x64-portable.zip" \
+              "client/src-tauri/target/release/bundle/SHA256SUMS.txt"
+          fi
 
   server:
+    needs: client
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -57,9 +141,19 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: server/Dockerfile
-          push: true
-          tags: ghcr.io/${{ github.repository }}/server:${{ github.ref_name }}
+      - name: Build API image
+        run: |
+          docker build --target api -f server/Dockerfile \
+            -t "ghcr.io/${{ github.repository }}/server:${GITHUB_REF_NAME}" .
+      - name: API image smoke test
+        run: |
+          docker run --rm --entrypoint python \
+            "ghcr.io/${{ github.repository }}/server:${GITHUB_REF_NAME}" \
+            -c "import app.main; print('api import ok')"
+      - name: Push API image
+        run: docker push "ghcr.io/${{ github.repository }}/server:${GITHUB_REF_NAME}"
+      - name: Build and push worker image
+        run: |
+          docker build --target worker -f server/Dockerfile \
+            -t "ghcr.io/${{ github.repository }}/server-worker:${GITHUB_REF_NAME}" .
+          docker push "ghcr.io/${{ github.repository }}/server-worker:${GITHUB_REF_NAME}"

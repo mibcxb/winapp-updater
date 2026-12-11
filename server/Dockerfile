@@ -18,6 +18,8 @@ COPY server/migrations ./migrations
 COPY shared/schema ./shared/schema
 COPY server/seeds ./seeds
 COPY server/overrides ./overrides
+COPY THIRD-PARTY-NOTICES.txt LICENSE-MIT LICENSE-APACHE NOTICE ./
+COPY LICENSES ./LICENSES
 ENV SCHEMA_DIR=/srv/shared/schema
 RUN pip install --no-cache-dir .
 

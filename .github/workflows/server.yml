@@ -65,8 +65,10 @@ jobs:
         run: docker compose -f deploy/docker-compose.yml config --quiet
         env:
           ADMIN_TOKEN: ci-token
-      - name: Build server image
-        run: docker build -f server/Dockerfile -t winapp-updater-server:ci .
+      - name: Build API image
+        run: docker build --target api -f server/Dockerfile -t winapp-updater-server:ci .
+      - name: Build worker image
+        run: docker build --target worker -f server/Dockerfile -t winapp-updater-worker:ci .
 
   integration:
     runs-on: ubuntu-latest

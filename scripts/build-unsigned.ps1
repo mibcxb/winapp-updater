@@ -38,6 +38,7 @@ Copy-Item (Join-Path $Root "THIRD-PARTY-NOTICES.txt") (Join-Path $stage "THIRD-P
 Copy-Item (Join-Path $Root "LICENSE-MIT") (Join-Path $stage "LICENSE-MIT") -Force
 Copy-Item (Join-Path $Root "LICENSE-APACHE") (Join-Path $stage "LICENSE-APACHE") -Force
 Copy-Item (Join-Path $Root "NOTICE") (Join-Path $stage "NOTICE") -Force
+Copy-Item (Join-Path $Root "LICENSES") (Join-Path $stage "LICENSES") -Recurse -Force
 
 $zipDir = Join-Path $Client "src-tauri\target\release\bundle\portable"
 New-Item -ItemType Directory -Force -Path $zipDir | Out-Null

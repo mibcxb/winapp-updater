@@ -41,4 +41,4 @@ M1–M3 已实现（服务端 AI 流水线 + Tauri 客户端闭环），M4 部�
 - [MIT License](LICENSE-MIT)
 - [Apache License 2.0](LICENSE-APACHE)
 
-第三方组件及其许可证见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)。
+第三方组件及其许可证见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)，完整许可证文本见 [`LICENSES/`](LICENSES/)。

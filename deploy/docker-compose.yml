@@ -4,11 +4,11 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: app
-      POSTGRES_PASSWORD: app
-      POSTGRES_DB: app
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app}
+      POSTGRES_DB: ${POSTGRES_DB:-app}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-app} -d ${POSTGRES_DB:-app}"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -22,7 +22,7 @@ services:
       target: api
     command: ["alembic", "-c", "alembic.ini", "upgrade", "head"]
     environment:
-      DATABASE_URL: postgresql+psycopg://app:app@db:5432/app
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@db:5432/${POSTGRES_DB:-app}
     depends_on:
       db:
         condition: service_healthy
@@ -46,7 +46,7 @@ services:
       retries: 3
       start_period: 10s
     environment:
-      DATABASE_URL: postgresql+psycopg://app:app@db:5432/app
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@db:5432/${POSTGRES_DB:-app}
       ADMIN_TOKEN: ${ADMIN_TOKEN:?ADMIN_TOKEN must be set}
       SIGNING_KEY_B64: ${SIGNING_KEY_B64:-}
       SIGNING_KEY_ID: ${SIGNING_KEY_ID:-dev}
@@ -111,7 +111,7 @@ services:
     restart: unless-stopped
     shm_size: "1gb"
     environment:
-      DATABASE_URL: postgresql+psycopg://app:app@db:5432/app
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@db:5432/${POSTGRES_DB:-app}
       STORAGE_ROOT: /data/public
       EVIDENCE_DIR: /data/evidence
       SIGNING_KEY_B64: ${SIGNING_KEY_B64:-}
@@ -160,7 +160,7 @@ services:
     command: ["python", "-m", "app.scheduler"]
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+psycopg://app:app@db:5432/app
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@db:5432/${POSTGRES_DB:-app}
       TZ: Asia/Shanghai
       KEYWORD_RESEARCH_ENABLED: ${KEYWORD_RESEARCH_ENABLED:-true}
       KEYWORD_RESEARCH_HOUR: ${KEYWORD_RESEARCH_HOUR:-3}

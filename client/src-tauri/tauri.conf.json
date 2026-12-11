@@ -30,7 +30,8 @@
       "resources/THIRD-PARTY-NOTICES.txt",
       "resources/LICENSE-MIT",
       "resources/LICENSE-APACHE",
-      "resources/NOTICE"
+      "resources/NOTICE",
+      "resources/LICENSES"
     ],
     "icon": [
       "icons/32x32.png",
