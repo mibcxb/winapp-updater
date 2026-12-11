@@ -53,9 +53,7 @@ def _seed(engine) -> int:
 
 @pytest.fixture()
 def client(monkeypatch, tmp_path):
-    monkeypatch.setenv(
-        "SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii")
-    )
+    monkeypatch.setenv("SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii"))
     monkeypatch.setenv("SIGNING_KEY_ID", "test-2026-11")
     monkeypatch.setenv("MANAGEMENT_UI_PASSWORD_HASH", hash_password("pw"))
     monkeypatch.setenv("SESSION_SECRET", "s" * 32)
@@ -68,10 +66,7 @@ def client(monkeypatch, tmp_path):
     init_db(engine)
     app = create_app(engine=engine, admin_token="secret", storage_root=str(tmp_path))
     test_client = TestClient(app)
-    assert (
-        test_client.post("/management/api/login", json={"password": "pw"}).status_code
-        == 200
-    )
+    assert test_client.post("/management/api/login", json={"password": "pw"}).status_code == 200
     csrf = test_client.get("/management/api/session").json()["csrf_token"]
     return test_client, engine, csrf
 
@@ -83,9 +78,7 @@ def test_lists_and_gets_pending_research(client):
     listing = test_client.get("/management/api/keyword-research")
     assert listing.status_code == 200
     assert listing.json()["items"][0]["id"] == research_id
-    assert listing.json()["items"][0]["candidates"][0]["official_site"] == (
-        "https://demo.example/"
-    )
+    assert listing.json()["items"][0]["candidates"][0]["official_site"] == ("https://demo.example/")
 
     detail = test_client.get(f"/management/api/keyword-research/{research_id}")
     assert detail.status_code == 200
@@ -112,9 +105,7 @@ def test_approve_creates_app_and_refresh_job(client, monkeypatch):
         assert app.official_hosts == ["demo.example"]
         assert session.get(KeywordResearchRow, research_id).status == "approved"
         assert (
-            session.scalar(
-                select(JobRow).where(JobRow.type == "refresh_app", JobRow.key == key)
-            )
+            session.scalar(select(JobRow).where(JobRow.type == "refresh_app", JobRow.key == key))
             is not None
         )
 
@@ -223,3 +214,97 @@ def test_requires_csrf_for_mutations(client):
         json={"note": "no"},
     )
     assert response.status_code == 403
+
+
+def test_keyword_research_detail_and_mutations_return_404(client):
+    test_client, _, csrf = client
+    missing = 999999
+    assert test_client.get(f"/management/api/keyword-research/{missing}").status_code == 404
+    assert (
+        test_client.post(
+            f"/management/api/keyword-research/{missing}/approve",
+            json={"candidate_index": 0},
+            headers={"X-CSRF-Token": csrf},
+        ).status_code
+        == 404
+    )
+    assert (
+        test_client.post(
+            f"/management/api/keyword-research/{missing}/reject",
+            json={"note": "no"},
+            headers={"X-CSRF-Token": csrf},
+        ).status_code
+        == 404
+    )
+
+
+def test_reject_non_pending_research_returns_409(client):
+    test_client, engine, csrf = client
+    research_id = _seed(engine)
+    with Session(engine) as session:
+        session.get(KeywordResearchRow, research_id).status = "approved"
+        session.commit()
+    response = test_client.post(
+        f"/management/api/keyword-research/{research_id}/reject",
+        json={"note": "no"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 409
+
+
+@pytest.mark.parametrize(
+    "candidates",
+    [
+        [None],
+        [{"name": "Demo"}],
+        [{"name": "Demo", "official_site": "http://demo.example/"}],
+    ],
+)
+def test_approve_rejects_invalid_candidates(client, candidates):
+    test_client, engine, csrf = client
+    research_id = _seed(engine)
+    with Session(engine) as session:
+        session.get(KeywordResearchRow, research_id).candidates = candidates
+        session.commit()
+    response = test_client.post(
+        f"/management/api/keyword-research/{research_id}/approve",
+        json={"candidate_index": 0},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 400
+
+
+def test_approve_reports_approval_http_error(client, monkeypatch):
+    test_client, engine, csrf = client
+    research_id = _seed(engine)
+
+    def reject(*args, **kwargs):
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=400, detail="host not allowed")
+
+    monkeypatch.setattr("app.management.router.approve_request", reject)
+    response = test_client.post(
+        f"/management/api/keyword-research/{research_id}/approve",
+        json={"candidate_index": 0},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "host not allowed"
+
+
+def test_approve_wraps_unexpected_approval_error(client, monkeypatch):
+    test_client, engine, csrf = client
+    research_id = _seed(engine)
+
+    def reject(*args, **kwargs):
+        raise RuntimeError("database exploded")
+
+    monkeypatch.setattr("app.management.router.approve_request", reject)
+    response = test_client.post(
+        f"/management/api/keyword-research/{research_id}/approve",
+        json={"candidate_index": 0},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 400
+    assert "approval failed" in response.json()["detail"]

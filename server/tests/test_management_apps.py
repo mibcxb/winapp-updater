@@ -38,9 +38,7 @@ def _make_client(monkeypatch, tmp_path) -> tuple[TestClient, object]:
     monkeypatch.setenv("MANAGEMENT_UI_PASSWORD_HASH", hash_password("pw"))
     monkeypatch.setenv("SESSION_SECRET", "s" * 32)
     monkeypatch.setenv("CONFIG_SECRET", "c" * 32)
-    monkeypatch.setenv(
-        "SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii")
-    )
+    monkeypatch.setenv("SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii"))
     monkeypatch.setenv("EVIDENCE_DIR", str(tmp_path / "evidence"))
     engine = _engine()
     app = create_app(engine=engine, admin_token="secret", storage_root=str(tmp_path))
@@ -99,9 +97,7 @@ def test_dashboard_returns_summary(managed, tmp_path):
         db.add_all(
             [
                 JobRow(type="refresh_app", key="a", status="queued"),
-                JobRow(
-                    type="refresh_app", key="b", status="running", locked_by="worker"
-                ),
+                JobRow(type="refresh_app", key="b", status="running", locked_by="worker"),
                 JobRow(type="refresh_app", key="c", status="failed"),
                 JobRow(type="refresh_app", key="d", status="done"),
             ]
@@ -372,9 +368,7 @@ def test_create_app_rejects_overlong_fields_with_400(managed, payload):
     client, _ = managed
     csrf = _login(client)
 
-    response = client.post(
-        APPS_URL, json=payload, headers={"X-CSRF-Token": csrf}
-    )
+    response = client.post(APPS_URL, json=payload, headers={"X-CSRF-Token": csrf})
     assert response.status_code == 400
 
 
@@ -434,9 +428,7 @@ def test_override_put_requires_note_and_delete_clears_it(managed):
     detail = client.get(f"{APPS_URL}/alpha").json()
     assert detail["override"] == {"patch": {"status": "stale"}, "note": "manual review"}
 
-    response = client.delete(
-        f"{APPS_URL}/alpha/override", headers={"X-CSRF-Token": csrf}
-    )
+    response = client.delete(f"{APPS_URL}/alpha/override", headers={"X-CSRF-Token": csrf})
     assert response.status_code == 200
     assert client.get(f"{APPS_URL}/alpha").json()["override"] is None
 
@@ -463,14 +455,10 @@ def test_refresh_and_hash_conflict_on_duplicate_enqueue(managed):
         )
         db.commit()
 
-    first = client.post(
-        f"{APPS_URL}/alpha/refresh", headers={"X-CSRF-Token": csrf}
-    )
+    first = client.post(f"{APPS_URL}/alpha/refresh", headers={"X-CSRF-Token": csrf})
     assert first.status_code == 200
     assert first.json()["job_id"] > 0
-    second = client.post(
-        f"{APPS_URL}/alpha/refresh", headers={"X-CSRF-Token": csrf}
-    )
+    second = client.post(f"{APPS_URL}/alpha/refresh", headers={"X-CSRF-Token": csrf})
     assert second.status_code == 409
 
     first = client.post(f"{APPS_URL}/alpha/hash", headers={"X-CSRF-Token": csrf})
@@ -491,9 +479,7 @@ def test_refresh_and_hash_return_404_for_missing_app(managed):
     assert (
         client.post(f"{APPS_URL}/nope/refresh", headers={"X-CSRF-Token": csrf})
     ).status_code == 404
-    assert (
-        client.post(f"{APPS_URL}/nope/hash", headers={"X-CSRF-Token": csrf})
-    ).status_code == 404
+    assert (client.post(f"{APPS_URL}/nope/hash", headers={"X-CSRF-Token": csrf})).status_code == 404
 
 
 def test_batch_refresh_counts_enqueued_jobs(managed):
@@ -535,3 +521,194 @@ def test_apps_list_rejects_invalid_pagination(managed):
     assert client.get(APPS_URL, params={"page": 0}).status_code == 422
     assert client.get(APPS_URL, params={"size": 0}).status_code == 422
     assert client.get(APPS_URL, params={"size": 201}).status_code == 422
+
+
+FILTER_URL = "/management/api/filter-list"
+
+
+def test_management_filter_list_roundtrip(managed):
+    client, engine = managed
+    csrf = _login(client)
+
+    response = client.get(FILTER_URL)
+    assert response.status_code == 200
+    assert response.json()["version"] == 0
+    assert "notepad.exe" in response.json()["exe_names"]
+
+    updated = client.put(
+        FILTER_URL,
+        json={
+            "path_prefixes": ["c:\\tools\\"],
+            "exe_names": ["custom.exe"],
+            "name_patterns": ["Custom *"],
+        },
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["version"] == 1
+    assert client.get(FILTER_URL).json()["exe_names"] == ["custom.exe"]
+
+    with Session(engine) as db:
+        audits = db.query(AuditRow).filter(AuditRow.action == "filter_list.update").all()
+    assert len(audits) == 1
+    assert audits[0].detail == {"version": 1}
+
+
+def test_management_filter_list_rejects_invalid_body(managed):
+    client, _ = managed
+    csrf = _login(client)
+    response = client.put(
+        FILTER_URL,
+        json={"unknown": []},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 400
+
+
+def test_probe_version_enqueues_and_conflicts(managed):
+    client, engine = managed
+    csrf = _login(client)
+    with Session(engine) as db:
+        db.add(_app("alpha"))
+        db.commit()
+
+    first = client.post(f"{APPS_URL}/alpha/probe", headers={"X-CSRF-Token": csrf})
+    assert first.status_code == 200
+    assert first.json()["job_id"] > 0
+    second = client.post(f"{APPS_URL}/alpha/probe", headers={"X-CSRF-Token": csrf})
+    assert second.status_code == 409
+    missing = client.post(f"{APPS_URL}/nope/probe", headers={"X-CSRF-Token": csrf})
+    assert missing.status_code == 404
+
+    with Session(engine) as db:
+        actions = [row.action for row in db.query(AuditRow).all()]
+    assert actions.count("app.probe") == 1
+
+
+def test_batch_status_and_tier_updates(managed):
+    client, engine = managed
+    csrf = _login(client)
+    with Session(engine) as db:
+        db.add_all([_app("alpha"), _app("beta")])
+        db.commit()
+
+    status = client.post(
+        f"{APPS_URL}/batch",
+        json={"keys": ["alpha", "beta", "missing"], "action": "status", "status": "stale"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert status.status_code == 200
+    assert status.json() == {"updated": 2}
+
+    tier = client.post(
+        f"{APPS_URL}/batch",
+        json={"keys": ["alpha", "missing"], "action": "tier", "tier": "priority"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert tier.status_code == 200
+    assert tier.json() == {"updated": 1}
+
+    with Session(engine) as db:
+        assert db.get(AppRow, "alpha").tier == "priority"
+        assert db.get(OverrideRow, "alpha").patch["status"] == "stale"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"keys": ["alpha"], "action": "status", "status": "bogus"},
+        {"keys": ["alpha"], "action": "tier", "tier": " "},
+        {"keys": ["alpha"], "action": "unknown"},
+    ],
+)
+def test_batch_rejects_invalid_actions(managed, body):
+    client, engine = managed
+    csrf = _login(client)
+    with Session(engine) as db:
+        db.add(_app("alpha"))
+        db.commit()
+    response = client.post(f"{APPS_URL}/batch", json=body, headers={"X-CSRF-Token": csrf})
+    assert response.status_code == 400
+
+
+def test_get_app_and_patch_missing_app_return_404(managed):
+    client, _ = managed
+    csrf = _login(client)
+    assert client.get(f"{APPS_URL}/nope").status_code == 404
+    assert (
+        client.patch(
+            f"{APPS_URL}/nope",
+            json={"tier": "priority"},
+            headers={"X-CSRF-Token": csrf},
+        ).status_code
+        == 404
+    )
+
+
+def test_patch_rejects_invalid_status(managed):
+    client, engine = managed
+    csrf = _login(client)
+    with Session(engine) as db:
+        db.add(_app("alpha"))
+        db.commit()
+    response = client.patch(
+        f"{APPS_URL}/alpha",
+        json={"status": "bogus"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 400
+
+
+def test_hash_rejects_missing_or_non_direct_release(managed):
+    client, engine = managed
+    csrf = _login(client)
+    with Session(engine) as db:
+        db.add(_app("alpha"))
+        db.commit()
+    assert client.post(f"{APPS_URL}/alpha/hash", headers={"X-CSRF-Token": csrf}).status_code == 409
+
+    with Session(engine) as db:
+        db.add(
+            ReleaseRow(
+                key="alpha",
+                version="1.0",
+                download={"type": "landing", "url": "https://alpha.example.com/"},
+                source_url="https://alpha.example.com/",
+                verified_at=utcnow(),
+                published=True,
+            )
+        )
+        db.commit()
+    assert client.post(f"{APPS_URL}/alpha/hash", headers={"X-CSRF-Token": csrf}).status_code == 409
+
+
+def test_dashboard_without_publish_reports_empty_state(managed):
+    client, _ = managed
+    _login(client)
+    body = client.get(DASHBOARD_URL).json()
+    assert body["apps_total"] == 0
+    assert body["last_publish"] is None
+    assert body["jobs"] == {"queued": 0, "running": 0, "failed": 0}
+    assert client.get("/management/api/publish/runs").json() == {"items": []}
+
+
+def test_mutation_rejects_wrong_csrf_token(managed):
+    client, engine = managed
+    _login(client)
+    with Session(engine) as db:
+        db.add(_app("alpha"))
+        db.commit()
+    response = client.post(f"{APPS_URL}/alpha/refresh", headers={"X-CSRF-Token": "wrong"})
+    assert response.status_code == 403
+    assert response.json()["detail"] == "invalid csrf token"
+
+
+def test_put_override_missing_app_returns_404(managed):
+    client, _ = managed
+    csrf = _login(client)
+    response = client.put(
+        f"{APPS_URL}/nope/override",
+        json={"patch": {"status": "stale"}, "note": "manual"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 404

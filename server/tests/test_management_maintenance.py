@@ -50,9 +50,7 @@ def _make_client(monkeypatch, tmp_path) -> tuple[TestClient, object]:
     monkeypatch.setenv("MANAGEMENT_UI_PASSWORD_HASH", hash_password("pw"))
     monkeypatch.setenv("SESSION_SECRET", "s" * 32)
     monkeypatch.setenv("CONFIG_SECRET", "c" * 32)
-    monkeypatch.setenv(
-        "SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii")
-    )
+    monkeypatch.setenv("SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii"))
     monkeypatch.setenv("EVIDENCE_DIR", str(tmp_path / "evidence"))
     engine = _engine()
     app = create_app(engine=engine, admin_token="secret", storage_root=str(tmp_path))
@@ -166,9 +164,7 @@ def test_purge_evidence_all_removes_rows_and_files(managed, tmp_path):
         db.commit()
 
     csrf = _login(client)
-    response = client.post(
-        PURGE_EVIDENCE_URL, json={"all": True}, headers=_headers(csrf)
-    )
+    response = client.post(PURGE_EVIDENCE_URL, json={"all": True}, headers=_headers(csrf))
     assert response.status_code == 200
     assert response.json() == {"removed": 2}
     assert not old_file.exists()
@@ -252,9 +248,7 @@ def test_purge_evidence_never_unlinks_outside_evidence_dir(managed, tmp_path):
         evidence_id = row.id
 
     csrf = _login(client)
-    response = client.post(
-        PURGE_EVIDENCE_URL, json={"all": True}, headers=_headers(csrf)
-    )
+    response = client.post(PURGE_EVIDENCE_URL, json={"all": True}, headers=_headers(csrf))
     assert response.status_code == 200
     assert response.json() == {"removed": 1}
     assert outside.exists()
@@ -304,18 +298,10 @@ def test_purge_jobs_removes_old_finished_only(managed, tmp_path):
     failed_file = _evidence_file(tmp_path, "failed.png")
     queued_file = _evidence_file(tmp_path, "queued.png")
     with Session(engine) as db:
-        done_job = JobRow(
-            type="refresh_app", key="done", status="done", created_at=old
-        )
-        failed_job = JobRow(
-            type="refresh_app", key="failed", status="failed", created_at=old
-        )
-        queued_job = JobRow(
-            type="refresh_app", key="queued", status="queued", created_at=old
-        )
-        running_job = JobRow(
-            type="refresh_app", key="running", status="running", created_at=old
-        )
+        done_job = JobRow(type="refresh_app", key="done", status="done", created_at=old)
+        failed_job = JobRow(type="refresh_app", key="failed", status="failed", created_at=old)
+        queued_job = JobRow(type="refresh_app", key="queued", status="queued", created_at=old)
+        running_job = JobRow(type="refresh_app", key="running", status="running", created_at=old)
         db.add_all([done_job, failed_job, queued_job, running_job])
         db.commit()
         db.add_all(
@@ -352,9 +338,7 @@ def test_purge_jobs_removes_old_finished_only(managed, tmp_path):
         db.commit()
 
     csrf = _login(client)
-    response = client.post(
-        PURGE_JOBS_URL, json={"older_than_days": 30}, headers=_headers(csrf)
-    )
+    response = client.post(PURGE_JOBS_URL, json={"older_than_days": 30}, headers=_headers(csrf))
     assert response.status_code == 200
     assert response.json() == {"removed": 2}
     assert not done_file.exists()
@@ -364,9 +348,7 @@ def test_purge_jobs_removes_old_finished_only(managed, tmp_path):
     with Session(engine) as db:
         remaining = {job.key for job in db.scalars(select(JobRow)).all()}
         assert remaining == {"queued", "running"}
-        assert [row.key for row in db.scalars(select(EvidenceRow)).all()] == [
-            "queued"
-        ]
+        assert [row.key for row in db.scalars(select(EvidenceRow)).all()] == ["queued"]
         audit = db.scalars(
             select(AuditRow).where(AuditRow.action == "maintenance.purge_jobs")
         ).one()
@@ -404,9 +386,7 @@ def test_purge_audit_removes_old_rows_and_writes_new_audit(managed):
         db.commit()
 
     csrf = _login(client)
-    response = client.post(
-        PURGE_AUDIT_URL, json={"older_than_days": 90}, headers=_headers(csrf)
-    )
+    response = client.post(PURGE_AUDIT_URL, json={"older_than_days": 90}, headers=_headers(csrf))
     assert response.status_code == 200
     assert response.json() == {"removed": 1}
 
@@ -448,9 +428,7 @@ def test_publish_returns_catalog_version_and_reuses_unchanged(managed, tmp_path)
         _published_release(db)
 
     csrf = _login(client)
-    first = client.post(
-        PUBLISH_URL, json={"note": "first"}, headers=_headers(csrf)
-    )
+    first = client.post(PUBLISH_URL, json={"note": "first"}, headers=_headers(csrf))
     assert first.status_code == 200
     version = first.json()["catalog_version"]
     assert VERSION_RE.match(version)
@@ -467,9 +445,7 @@ def test_publish_returns_catalog_version_and_reuses_unchanged(managed, tmp_path)
     assert {"catalog_version", "stats", "key_id", "created_at"} <= set(items[0])
 
     with Session(engine) as db:
-        audit = db.scalars(
-            select(AuditRow).where(AuditRow.action == "publish")
-        ).all()
+        audit = db.scalars(select(AuditRow).where(AuditRow.action == "publish")).all()
         assert len(audit) == 2
         assert audit[0].detail == {
             "version": version,
@@ -515,16 +491,15 @@ def test_audit_list_filters_and_limits(managed):
         2,
         1,
     ]
-    assert {"id", "actor", "action", "key", "detail", "created_at"} <= set(
-        body["items"][0]
-    )
+    assert {"id", "actor", "action", "key", "detail", "created_at"} <= set(body["items"][0])
 
-    assert [row["detail"]["n"] for row in client.get(
-        AUDIT_URL, params={"action": "publish"}
-    ).json()["items"]] == [3, 1]
-    assert [row["detail"]["n"] for row in client.get(
-        AUDIT_URL, params={"key": "alpha"}
-    ).json()["items"]] == [1]
+    assert [
+        row["detail"]["n"]
+        for row in client.get(AUDIT_URL, params={"action": "publish"}).json()["items"]
+    ] == [3, 1]
+    assert [
+        row["detail"]["n"] for row in client.get(AUDIT_URL, params={"key": "alpha"}).json()["items"]
+    ] == [1]
     limited = client.get(AUDIT_URL, params={"limit": 2}).json()["items"]
     assert limited[0]["action"] == "login"
     assert limited[1]["detail"]["n"] == 3
@@ -534,17 +509,12 @@ def test_audit_list_caps_at_200(managed):
     client, engine = managed
     with Session(engine) as db:
         db.add_all(
-            [
-                AuditRow(actor="management", action="noise", detail={"n": i})
-                for i in range(205)
-            ]
+            [AuditRow(actor="management", action="noise", detail={"n": i}) for i in range(205)]
         )
         db.commit()
 
     _login(client)
-    body = client.get(
-        AUDIT_URL, params={"action": "noise", "limit": 1000}
-    ).json()
+    body = client.get(AUDIT_URL, params={"action": "noise", "limit": 1000}).json()
     assert len(body["items"]) == 200
     assert body["items"][0]["detail"]["n"] == 204
 
@@ -554,21 +524,30 @@ def test_destructive_maintenance_requires_positive_retention(managed):
     csrf = _login(client)
 
     for days in (0, -1):
-        assert client.post(
-            PURGE_EVIDENCE_URL,
-            json={"older_than_days": days},
-            headers=_headers(csrf),
-        ).status_code == 400
-        assert client.post(
-            PURGE_JOBS_URL,
-            json={"older_than_days": days},
-            headers=_headers(csrf),
-        ).status_code == 400
-        assert client.post(
-            PURGE_AUDIT_URL,
-            json={"older_than_days": days},
-            headers=_headers(csrf),
-        ).status_code == 400
+        assert (
+            client.post(
+                PURGE_EVIDENCE_URL,
+                json={"older_than_days": days},
+                headers=_headers(csrf),
+            ).status_code
+            == 400
+        )
+        assert (
+            client.post(
+                PURGE_JOBS_URL,
+                json={"older_than_days": days},
+                headers=_headers(csrf),
+            ).status_code
+            == 400
+        )
+        assert (
+            client.post(
+                PURGE_AUDIT_URL,
+                json={"older_than_days": days},
+                headers=_headers(csrf),
+            ).status_code
+            == 400
+        )
 
     explicit_all = client.post(
         PURGE_EVIDENCE_URL,
@@ -595,16 +574,75 @@ def test_prune_releases_validates_keep(managed, tmp_path):
         storage.publish({"index.json": b"{}"}, f"v{i}")
 
     csrf = _login(client)
-    assert client.post(
-        PRUNE_RELEASES_URL, json={"keep": 0}, headers=_headers(csrf)
-    ).status_code == 400
-    assert client.post(
-        PRUNE_RELEASES_URL, json={"keep": 101}, headers=_headers(csrf)
-    ).status_code == 400
-
-    response = client.post(
-        PRUNE_RELEASES_URL, json={"keep": 2}, headers=_headers(csrf)
+    assert (
+        client.post(PRUNE_RELEASES_URL, json={"keep": 0}, headers=_headers(csrf)).status_code == 400
     )
+    assert (
+        client.post(PRUNE_RELEASES_URL, json={"keep": 101}, headers=_headers(csrf)).status_code
+        == 400
+    )
+
+    response = client.post(PRUNE_RELEASES_URL, json={"keep": 2}, headers=_headers(csrf))
     assert response.status_code == 200
     assert response.json() == {"removed": 2}
     assert (tmp_path / "current").exists()
+
+
+def _make_client_without_signing_key(monkeypatch, tmp_path, key: str | None):
+    monkeypatch.setenv("MANAGEMENT_UI_PASSWORD_HASH", hash_password("pw"))
+    monkeypatch.setenv("SESSION_SECRET", "s" * 32)
+    monkeypatch.setenv("CONFIG_SECRET", "c" * 32)
+    monkeypatch.setenv("EVIDENCE_DIR", str(tmp_path / "evidence"))
+    if key is None:
+        monkeypatch.delenv("SIGNING_KEY_B64", raising=False)
+    else:
+        monkeypatch.setenv("SIGNING_KEY_B64", key)
+    app = create_app(engine=_engine(), admin_token="secret", storage_root=str(tmp_path))
+    return TestClient(app)
+
+
+def test_publish_requires_signing_key(monkeypatch, tmp_path):
+    client = _make_client_without_signing_key(monkeypatch, tmp_path, None)
+    csrf = _login(client)
+    response = client.post(PUBLISH_URL, json={}, headers=_headers(csrf))
+    assert response.status_code == 400
+    assert "SIGNING_KEY_B64" in response.json()["detail"]
+
+
+def test_publish_rejects_invalid_signing_key(monkeypatch, tmp_path):
+    client = _make_client_without_signing_key(monkeypatch, tmp_path, "not-base64")
+    csrf = _login(client)
+    response = client.post(PUBLISH_URL, json={}, headers=_headers(csrf))
+    assert response.status_code == 400
+    assert response.json()["detail"] == "invalid SIGNING_KEY_B64"
+
+
+def test_purge_jobs_removes_relative_evidence_paths(managed, tmp_path):
+    client, engine = managed
+    old = utcnow() - timedelta(days=60)
+    evidence_dir = tmp_path / "evidence"
+    evidence_dir.mkdir(parents=True, exist_ok=True)
+    target = evidence_dir / "relative.png"
+    target.write_bytes(b"evidence")
+    with Session(engine) as db:
+        job = JobRow(type="refresh_app", key="relative", status="done", created_at=old)
+        db.add(job)
+        db.commit()
+        db.add(
+            EvidenceRow(
+                job_id=job.id,
+                key="relative",
+                kind="png",
+                url="https://demo.com/relative",
+                sha256="d" * 64,
+                path="relative.png",
+                created_at=old,
+            )
+        )
+        db.commit()
+
+    csrf = _login(client)
+    response = client.post(PURGE_JOBS_URL, json={"older_than_days": 30}, headers=_headers(csrf))
+    assert response.status_code == 200
+    assert response.json() == {"removed": 1}
+    assert not target.exists()

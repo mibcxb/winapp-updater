@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,7 +12,7 @@ from sqlalchemy.pool import StaticPool
 from app.main import create_app
 from app.management.auth import hash_password
 from app.models import AuditRow, RuntimeSettingsRow
-from app.search import DeepSeekSearch, SearchHit
+from app.search import BraveSearch, DeepSeekSearch, SearchHit
 
 LOGIN_URL = "/management/api/login"
 SESSION_URL = "/management/api/session"
@@ -37,12 +38,8 @@ def _make_client(monkeypatch, tmp_path, engine=None) -> TestClient:
     monkeypatch.setenv("LLM_API_KEY", LLM_API_KEY)
     monkeypatch.setenv("LLM_BASE_URL", "https://llm.example/v1")
     monkeypatch.setenv("LLM_MODEL", "env-model")
-    monkeypatch.setenv(
-        "SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii")
-    )
-    app = create_app(
-        engine=engine or _engine(), admin_token="secret", storage_root=str(tmp_path)
-    )
+    monkeypatch.setenv("SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii"))
+    app = create_app(engine=engine or _engine(), admin_token="secret", storage_root=str(tmp_path))
     return TestClient(app)
 
 
@@ -298,3 +295,141 @@ def test_test_search_fake_provider(client, monkeypatch):
 def test_test_search_requires_csrf(client):
     _login(client)
     assert client.post(TEST_SEARCH_URL, json={}).status_code == 403
+
+
+def test_test_search_brave_provider(client, monkeypatch):
+    csrf = _login(client)
+    calls: list[tuple] = []
+
+    def fake_search(self, query, limit=10):
+        calls.append((self.api_key, query, limit))
+        return [SearchHit(url="https://a.example/1")]
+
+    monkeypatch.setattr(BraveSearch, "search", fake_search)
+    response = client.post(
+        TEST_SEARCH_URL,
+        json={"provider": "brave", "api_key": "brave-key"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "count": 1, "error": None}
+    assert calls == [("brave-key", "winapp-updater", 3)]
+
+
+def test_test_search_auto_uses_deepseek_when_search_key_missing(client, monkeypatch):
+    csrf = _login(client)
+
+    def fake_deepseek(self, query, limit=10):
+        return [SearchHit(url="https://a.example/1"), SearchHit(url="https://a.example/2")]
+
+    def fail_brave(self, query, limit=10):
+        raise AssertionError("brave must not be used without a search key")
+
+    monkeypatch.setattr(DeepSeekSearch, "search", fake_deepseek)
+    monkeypatch.setattr(BraveSearch, "search", fail_brave)
+    response = client.post(
+        TEST_SEARCH_URL,
+        json={"provider": "auto"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "count": 2, "error": None}
+
+
+def test_test_search_auto_without_keys_reports_error(client, monkeypatch):
+    csrf = _login(client)
+    monkeypatch.setattr(
+        "app.management.router.load_effective_settings",
+        lambda session, env: SimpleNamespace(
+            search_provider="auto",
+            search_api_key="",
+            llm_api_key="",
+        ),
+    )
+    response = client.post(
+        TEST_SEARCH_URL,
+        json={"provider": "auto"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is False
+    assert "auto search requires" in body["error"]
+
+
+def test_test_search_unsupported_provider_reports_error(client):
+    csrf = _login(client)
+    response = client.post(
+        TEST_SEARCH_URL,
+        json={"provider": "bogus"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is False
+    assert "unsupported search provider" in body["error"]
+
+
+def test_test_search_unchanged_secret_uses_saved_key(client, monkeypatch):
+    csrf = _login(client)
+    calls: list[str] = []
+
+    def fake_search(self, query, limit=10):
+        calls.append(self.api_key)
+        return []
+
+    monkeypatch.setattr(DeepSeekSearch, "search", fake_search)
+    response = client.post(
+        TEST_SEARCH_URL,
+        json={"provider": "deepseek", "api_key": "__unchanged__"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 200
+    assert response.json()["ok"] is True
+    assert calls == [LLM_API_KEY]
+
+
+def test_test_search_redacts_used_key_from_error(client, monkeypatch):
+    csrf = _login(client)
+
+    def broken_search(self, query, limit=10):
+        raise RuntimeError(f"provider rejected {self.api_key}")
+
+    monkeypatch.setattr(DeepSeekSearch, "search", broken_search)
+    response = client.post(
+        TEST_SEARCH_URL,
+        json={"provider": "deepseek", "api_key": "super-secret-key"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is False
+    assert "super-secret-key" not in body["error"]
+    assert "***" in body["error"]
+
+
+def test_test_search_auto_uses_brave_when_only_search_key_exists(client, monkeypatch):
+    csrf = _login(client)
+    calls: list[str] = []
+
+    def fake_brave(self, query, limit=10):
+        calls.append(self.api_key)
+        return [SearchHit(url="https://a.example/1")]
+
+    monkeypatch.setattr(
+        "app.management.router.load_effective_settings",
+        lambda session, env: SimpleNamespace(
+            search_provider="auto",
+            search_api_key="brave-key",
+            llm_api_key="",
+        ),
+    )
+    monkeypatch.setattr(BraveSearch, "search", fake_brave)
+    response = client.post(
+        TEST_SEARCH_URL,
+        json={"provider": "auto"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "count": 1, "error": None}
+    assert calls == ["brave-key"]

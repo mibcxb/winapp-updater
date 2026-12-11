@@ -30,3 +30,20 @@ def test_healthz_reports_missing_storage(tmp_path):
     resp = client.get("/healthz")
     assert resp.status_code == 503
     assert resp.json()["detail"] == "storage unavailable"
+
+
+def test_healthz_reports_database_failure(monkeypatch, tmp_path):
+    engine = create_engine(
+        "sqlite+pysqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    client = TestClient(create_app(engine=engine, storage_root=str(tmp_path)))
+
+    def fail_connect():
+        raise RuntimeError("database is down")
+
+    monkeypatch.setattr(engine, "connect", fail_connect)
+    resp = client.get("/healthz")
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == "database unavailable"

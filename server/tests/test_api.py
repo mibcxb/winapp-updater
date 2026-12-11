@@ -379,9 +379,7 @@ def test_site_request_submit_deduplicates(client, monkeypatch):
     assert len(items) == 1
 
 
-def test_site_request_resubmit_after_approval_creates_new_request(
-    client_with_engine, monkeypatch
-):
+def test_site_request_resubmit_after_approval_creates_new_request(client_with_engine, monkeypatch):
     client, engine = client_with_engine
     monkeypatch.setattr("app.api.validate_url", lambda url, hosts: url)
     body = {"display_name": "New App", "url": "https://new.example/"}
@@ -400,9 +398,7 @@ def test_site_request_resubmit_after_approval_creates_new_request(
     assert second.json()["request_id"] != first_id
     assert second.json()["status"] == "pending"
 
-    items = client.get(
-        "/api/site-requests", headers={"X-Admin-Token": "secret"}
-    ).json()["items"]
+    items = client.get("/api/site-requests", headers={"X-Admin-Token": "secret"}).json()["items"]
     assert len(items) == 2
 
 
@@ -527,3 +523,274 @@ def test_invalid_signing_key_returns_400(monkeypatch, tmp_path):
     client = TestClient(app)
     resp = client.post("/api/publish", headers={"X-Admin-Token": "secret"})
     assert resp.status_code == 400
+
+
+def test_filter_list_returns_defaults(client):
+    resp = client.get("/api/filter-list")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["version"] == 0
+    assert "Windows *" in body["name_patterns"]
+    assert "notepad.exe" in body["exe_names"]
+
+
+def test_list_apps_filters_by_status_and_query(client):
+    headers = {"X-Admin-Token": "secret"}
+    unresolved = client.get("/api/apps?status=unresolved", headers=headers).json()
+    assert [item["key"] for item in unresolved["items"]] == ["demo/unresolved"]
+
+    by_name = client.get("/api/apps?q=New", headers=headers).json()
+    assert [item["key"] for item in by_name["items"]] == ["demo/unresolved"]
+
+    by_key = client.get("/api/apps?q=demo/app", headers=headers).json()
+    assert [item["key"] for item in by_key["items"]] == ["demo/app"]
+
+
+def test_get_app_returns_history_and_missing_returns_404(client_with_engine):
+    client, engine = client_with_engine
+    with Session(engine) as session:
+        session.add(
+            ReleaseRow(
+                key="demo/app",
+                version="2.0",
+                download={"type": "landing"},
+                source_url="https://demo.com/",
+                confidence=0.9,
+                consecutive_hits=2,
+                published=True,
+            )
+        )
+        session.commit()
+
+    headers = {"X-Admin-Token": "secret"}
+    detail = client.get("/api/apps/demo/app", headers=headers)
+    assert detail.status_code == 200
+    assert detail.json()["history"][0]["version"] == "2.0"
+    assert client.get("/api/apps/demo/missing", headers=headers).status_code == 404
+
+
+def test_refresh_missing_app_and_duplicate_job_return_errors(client):
+    headers = {"X-Admin-Token": "secret"}
+    assert client.post("/api/apps/demo/missing/refresh", headers=headers).status_code == 404
+    assert client.post("/api/apps/demo/app/refresh", headers=headers).status_code == 200
+    assert client.post("/api/apps/demo/app/refresh", headers=headers).status_code == 409
+
+
+def test_hash_missing_app_and_non_direct_release_return_errors(client_with_engine):
+    client, engine = client_with_engine
+    headers = {"X-Admin-Token": "secret"}
+    assert client.post("/api/apps/demo/missing/hash", headers=headers).status_code == 404
+
+    with Session(engine) as session:
+        session.add(
+            ReleaseRow(
+                key="demo/app",
+                version="2.0",
+                download={"type": "landing", "url": "https://demo.com/"},
+                source_url="https://demo.com/",
+                confidence=0.9,
+                consecutive_hits=2,
+                published=True,
+            )
+        )
+        session.commit()
+
+    assert client.post("/api/apps/demo/app/hash", headers=headers).status_code == 409
+
+
+def test_hash_rejects_release_that_already_has_hash(client_with_engine):
+    client, engine = client_with_engine
+    with Session(engine) as session:
+        session.add(
+            ReleaseRow(
+                key="demo/app",
+                version="2.0",
+                download={
+                    "type": "direct",
+                    "url": "https://demo.com/a.exe",
+                    "sha256": "a" * 64,
+                },
+                source_url="https://demo.com/",
+                confidence=0.9,
+                consecutive_hits=2,
+                published=True,
+            )
+        )
+        session.commit()
+    resp = client.post("/api/apps/demo/app/hash", headers={"X-Admin-Token": "secret"})
+    assert resp.status_code == 409
+
+
+def test_override_missing_app_returns_404(client):
+    resp = client.put(
+        "/api/apps/demo/missing/override",
+        headers={"X-Admin-Token": "secret"},
+        json={"patch": {"status": "landing"}, "note": "manual"},
+    )
+    assert resp.status_code == 404
+
+
+def test_jobs_list_filters_by_status(client):
+    headers = {"X-Admin-Token": "secret"}
+    client.post("/api/apps/demo/app/refresh", headers=headers)
+    resp = client.get("/api/jobs?status=queued", headers=headers)
+    assert resp.status_code == 200
+    assert resp.json()["items"]
+    assert all(item["status"] == "queued" for item in resp.json()["items"])
+
+
+def test_publish_runs_endpoint_lists_completed_publish(client):
+    headers = {"X-Admin-Token": "secret"}
+    published = client.post("/api/publish", headers=headers)
+    assert published.status_code == 200
+    runs = client.get("/api/publish/runs", headers=headers)
+    assert runs.status_code == 200
+    assert runs.json()["items"][0]["catalog_version"] == published.json()["catalog_version"]
+
+
+def test_publish_without_signing_key_returns_400(monkeypatch, tmp_path):
+    monkeypatch.delenv("SIGNING_KEY_B64", raising=False)
+    app = create_app(engine=_demo_engine(), admin_token="secret", storage_root=str(tmp_path))
+    resp = TestClient(app).post("/api/publish", headers={"X-Admin-Token": "secret"})
+    assert resp.status_code == 400
+    assert "SIGNING_KEY_B64" in resp.json()["detail"]
+
+
+def test_site_request_get_missing_and_parsed_summary(client_with_engine):
+    client, engine = client_with_engine
+    assert client.get("/api/site-requests/" + "f" * 32).status_code == 404
+
+    request_id = "a" * 32
+    with Session(engine) as session:
+        session.add(
+            SiteRequestRow(
+                id=request_id,
+                display_name="New App",
+                url="https://new.example/",
+                status="parsed",
+                submitter_hash="b" * 32,
+                result={
+                    "version": "2.0",
+                    "source_url": "https://new.example/",
+                    "download_url": "https://new.example/app.exe",
+                    "confidence": 0.9,
+                },
+            )
+        )
+        session.commit()
+
+    resp = client.get(f"/api/site-requests/{request_id}")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "parsed"
+    assert body["result"]["version"] == "2.0"
+    assert body["result"]["confidence"] == 0.9
+
+
+def test_list_site_requests_filters_by_status(client_with_engine):
+    client, engine = client_with_engine
+    with Session(engine) as session:
+        session.add_all(
+            [
+                SiteRequestRow(
+                    id="a" * 32,
+                    display_name="Pending App",
+                    url="https://pending.example/",
+                    status="pending",
+                    submitter_hash="b" * 32,
+                ),
+                SiteRequestRow(
+                    id="c" * 32,
+                    display_name="Approved App",
+                    url="https://approved.example/",
+                    status="approved",
+                    submitter_hash="d" * 32,
+                ),
+            ]
+        )
+        session.commit()
+
+    resp = client.get(
+        "/api/site-requests?status=approved",
+        headers={"X-Admin-Token": "secret"},
+    )
+    assert resp.status_code == 200
+    assert [item["request_id"] for item in resp.json()["items"]] == ["c" * 32]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"display_name": "", "url": "https://new.example/"},
+        {"display_name": "Windows Terminal", "url": "https://new.example/"},
+        {"display_name": "New App", "url": ""},
+        {"display_name": "New App", "url": "https://new.example/" + "a" * 500},
+        {"display_name": "A" * 301, "url": "https://new.example/"},
+    ],
+)
+def test_submit_site_request_rejects_invalid_fields(client, body):
+    resp = client.post("/api/site-requests", json=body)
+    assert resp.status_code == 400
+
+
+def test_approve_and_reject_missing_site_requests_return_404(client):
+    headers = {"X-Admin-Token": "secret"}
+    missing = "e" * 32
+    assert (
+        client.post(f"/api/site-requests/{missing}/approve", headers=headers, json={}).status_code
+        == 404
+    )
+    assert (
+        client.post(f"/api/site-requests/{missing}/reject", headers=headers, json={}).status_code
+        == 404
+    )
+
+
+def test_submit_rejects_malformed_url(client):
+    response = client.post(
+        "/api/site-requests",
+        json={"display_name": "New App", "url": "https://[::1"},
+    )
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"allowed_hosts": [""]},
+        {"allowed_hosts": ["   "]},
+        {"allowed_hosts": ["localhost"]},
+        {"official_site": ""},
+        {"official_site": "https://[::1"},
+        {"download_page": "https://[::1"},
+        {"download": {"url": "https://[::1"}},
+    ],
+)
+def test_override_rejects_malformed_values(client, patch):
+    response = client.put(
+        "/api/apps/demo/unresolved/override",
+        headers={"X-Admin-Token": "secret"},
+        json={"patch": patch, "note": "manual"},
+    )
+    assert response.status_code == 400
+
+
+def test_hash_duplicate_job_returns_409(client_with_engine):
+    client, engine = client_with_engine
+    with Session(engine) as session:
+        session.add(
+            ReleaseRow(
+                key="demo/app",
+                version="2.0",
+                download={"type": "direct", "url": "https://demo.com/a.exe"},
+                source_url="https://demo.com/",
+                confidence=0.9,
+                consecutive_hits=2,
+                published=True,
+            )
+        )
+        session.commit()
+
+    headers = {"X-Admin-Token": "secret"}
+    assert client.post("/api/apps/demo/app/hash", headers=headers).status_code == 200
+    assert client.post("/api/apps/demo/app/hash", headers=headers).status_code == 409

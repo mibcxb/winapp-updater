@@ -31,9 +31,7 @@ def _make_client(monkeypatch, tmp_path) -> tuple[TestClient, object]:
     monkeypatch.setenv("MANAGEMENT_UI_PASSWORD_HASH", hash_password("pw"))
     monkeypatch.setenv("SESSION_SECRET", "s" * 32)
     monkeypatch.setenv("CONFIG_SECRET", "c" * 32)
-    monkeypatch.setenv(
-        "SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii")
-    )
+    monkeypatch.setenv("SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii"))
     monkeypatch.setenv("EVIDENCE_DIR", str(tmp_path / "evidence"))
     engine = _engine()
     app = create_app(engine=engine, admin_token="secret", storage_root=str(tmp_path))
@@ -96,10 +94,7 @@ def test_jobs_list_filters_and_caps(managed):
                 _job(key="alpha", type="hash_release", status="done"),
             ]
         )
-        db.add_all(
-            _job(key=f"cap-{index}", type="cleanup", status="done")
-            for index in range(205)
-        )
+        db.add_all(_job(key=f"cap-{index}", type="cleanup", status="done") for index in range(205))
         db.commit()
 
     _login(client)
@@ -124,9 +119,7 @@ def test_jobs_list_filters_and_caps(managed):
     }
 
     failed = client.get(JOBS_URL, params={"status": "failed"}).json()["items"]
-    assert [(row["key"], row["error"], row["attempts"]) for row in failed] == [
-        ("beta", "boom", 3)
-    ]
+    assert [(row["key"], row["error"], row["attempts"]) for row in failed] == [("beta", "boom", 3)]
 
     by_type = client.get(JOBS_URL, params={"type": "refresh_app"}).json()["items"]
     assert {row["key"] for row in by_type} == {"alpha", "beta"}
@@ -405,9 +398,7 @@ def test_site_requests_list_and_filter(managed):
     assert [row["request_id"] for row in parsed] == ["a" * 32]
     assert parsed[0]["version"] == "2.0"
 
-    approved = client.get(
-        SITE_REQUESTS_URL, params={"status": "approved"}
-    ).json()["items"]
+    approved = client.get(SITE_REQUESTS_URL, params={"status": "approved"}).json()["items"]
     assert [row["request_id"] for row in approved] == ["b" * 32]
     assert approved[0]["note"] == "ok"
 
@@ -448,12 +439,7 @@ def test_approve_requires_parsed_and_creates_landing_app(managed, monkeypatch):
         request = db.get(SiteRequestRow, "a" * 32)
         assert request.status == "approved"
         assert request.note == "looks official"
-        assert (
-            db.query(JobRow)
-            .filter(JobRow.type == "refresh_app", JobRow.key == key)
-            .count()
-            == 1
-        )
+        assert db.query(JobRow).filter(JobRow.type == "refresh_app", JobRow.key == key).count() == 1
 
     pending = client.post(
         f"{SITE_REQUESTS_URL}/{'p' * 32}/approve",
@@ -517,9 +503,7 @@ def test_approve_reuses_existing_app_by_official_host(managed, monkeypatch):
         assert app.exe_names == ["7zFM.exe"]
         assert db.get(SiteRequestRow, "h" * 32).status == "approved"
         assert (
-            db.query(JobRow)
-            .filter(JobRow.type == "refresh_app", JobRow.key == "7zip/7zip")
-            .count()
+            db.query(JobRow).filter(JobRow.type == "refresh_app", JobRow.key == "7zip/7zip").count()
             == 1
         )
 
@@ -574,9 +558,7 @@ def test_approve_same_host_different_product_stays_separate(managed, monkeypatch
     )
     assert missing.status_code == 404
 
-    without_csrf = client.post(
-        f"{SITE_REQUESTS_URL}/{'p' * 32}/approve", json={"note": "no"}
-    )
+    without_csrf = client.post(f"{SITE_REQUESTS_URL}/{'p' * 32}/approve", json={"note": "no"})
     assert without_csrf.status_code == 403
 
 
@@ -614,11 +596,7 @@ def test_management_site_request_audits_use_management_actor(managed, monkeypatc
         audit_actors = {
             (row.action, row.actor)
             for row in db.query(AuditRow)
-            .filter(
-                AuditRow.action.in_(
-                    ("site_request.approve", "site_request.reject")
-                )
-            )
+            .filter(AuditRow.action.in_(("site_request.approve", "site_request.reject")))
             .all()
         }
     assert ("site_request.approve", "management") in audit_actors
@@ -664,3 +642,33 @@ def test_reject_rejects_finalized_requests(managed):
         f"{SITE_REQUESTS_URL}/{'d' * 32}/reject", json={"note": "late"}
     )
     assert unauthenticated.status_code == 401
+
+
+def test_job_detail_for_maintenance_job_has_no_app(managed):
+    client, engine = managed
+    with Session(engine) as db:
+        job = _job(key="__maintenance__", type="cleanup", status="done")
+        job.payload = {"finished_at": "2026-12-11T00:00:00Z", "duration_ms": 12.0}
+        db.add(job)
+        db.commit()
+        job_id = job.id
+
+    _login(client)
+    items = client.get(JOBS_URL).json()["items"]
+    assert [item["app_name"] for item in items] == [None]
+
+    body = client.get(f"{JOBS_URL}/{job_id}").json()
+    assert body["app"] is None
+    assert body["release"] is None
+    assert body["app_name"] is None
+    assert body["finished_at"] == "2026-12-11T00:00:00Z"
+
+
+def test_failed_job_without_error_uses_status_summary(managed):
+    client, engine = managed
+    with Session(engine) as db:
+        db.add(_job(key="alpha", status="failed", error=None))
+        db.commit()
+    _login(client)
+    row = client.get(JOBS_URL).json()["items"][0]
+    assert row["summary"] == "\u6267\u884c\u5931\u8d25"
