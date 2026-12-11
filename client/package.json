@@ -13,7 +13,7 @@
     "tauri": "tauri",
     "build:signed": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/build-signed.ps1"
   },
-  "license": "MIT",
+  "license": "MIT OR Apache-2.0",
   "dependencies": {
     "@tauri-apps/api": "^2",
     "pinyin-pro": "^3.29.5"

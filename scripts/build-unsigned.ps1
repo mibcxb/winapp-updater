@@ -34,6 +34,10 @@ New-Item -ItemType Directory -Path $stage | Out-Null
 Copy-Item $appPath (Join-Path $stage "winapp-updater.exe") -Force
 New-Item -ItemType File -Path (Join-Path $stage "portable.flag") | Out-Null
 Copy-Item (Join-Path $Root "scripts\portable-README.txt") (Join-Path $stage "README.txt") -Force
+Copy-Item (Join-Path $Root "THIRD-PARTY-NOTICES.txt") (Join-Path $stage "THIRD-PARTY-NOTICES.txt") -Force
+Copy-Item (Join-Path $Root "LICENSE-MIT") (Join-Path $stage "LICENSE-MIT") -Force
+Copy-Item (Join-Path $Root "LICENSE-APACHE") (Join-Path $stage "LICENSE-APACHE") -Force
+Copy-Item (Join-Path $Root "NOTICE") (Join-Path $stage "NOTICE") -Force
 
 $zipDir = Join-Path $Client "src-tauri\target\release\bundle\portable"
 New-Item -ItemType Directory -Force -Path $zipDir | Out-Null

@@ -7,3 +7,4 @@ Winapp Updater · 免安装版
 4. 需要 Windows 10 / 11 x64 和 WebView2 Runtime（系统一般已自带）。
 5. 当前为开发中版本，服务端暂未启用；仅供开发测试，不提供保证。
 6. 如果 Windows 提示“未知发布者”，请先核对发布页提供的 SHA-256。
+7. 许可证和第三方组件声明见 LICENSE-MIT、LICENSE-APACHE、NOTICE 和 THIRD-PARTY-NOTICES.txt。

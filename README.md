@@ -33,3 +33,12 @@ scripts/  密钥生成、假站点、本地发布工具
 ## 状态
 
 M1–M3 已实现（服务端 AI 流水线 + Tauri 客户端闭环），M4 部分硬化已完成。服务端与客户端测试见 `server/tests` 与 `client/src-tauri/tests`；剩余验收项见 `docs/验收清单.md`。
+
+## 许可证
+
+本项目采用 **MIT OR Apache-2.0** 双许可，你可以任选其一：
+
+- [MIT License](LICENSE-MIT)
+- [Apache License 2.0](LICENSE-APACHE)
+
+第三方组件及其许可证见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)。
