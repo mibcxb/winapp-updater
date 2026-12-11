@@ -11,6 +11,7 @@ from app.models import AppRow, OverrideRow, PublishRunRow, ReleaseRow
 from app.publish import LocalStorage, entry_from_rows, publish_catalog
 from app.releases import upsert_release
 from app.sign import derive_test_key, verify_document
+from app.site_pages import render_apps_page
 
 
 def make_session():
@@ -357,3 +358,100 @@ def test_upsert_release_honors_explicit_download_type():
     )
     rel2 = upsert_release(session, "demo/app", c2)
     assert rel2.download["type"] == "direct"
+
+
+def test_render_apps_page_only_active_and_escapes():
+    page = render_apps_page(
+        [
+            {
+                "status": "active",
+                "display_name": "A <script>",
+                "key": "a/b",
+                "match": {"publisher_names": ["P & Q"]},
+                "latest": {"version": "1.0"},
+                "official_site": "https://example.com/?a=1&b=2",
+            },
+            {
+                "status": "landing",
+                "display_name": "Landing App",
+                "key": "landing/app",
+                "match": {"publisher_names": ["Landing Inc."]},
+                "latest": {"version": "2.0"},
+                "official_site": "https://landing.example/",
+            },
+        ],
+        datetime(2026, 12, 11, 8, 0, tzinfo=UTC),
+    )
+    assert "A &lt;script&gt;" in page
+    assert "P &amp; Q" in page
+    assert "https://example.com/?a=1&amp;b=2" in page
+    assert "Landing App" not in page
+
+
+def test_publish_writes_active_apps_page(tmp_path):
+    session = make_session()
+    seed_app(session)
+    session.add(
+        AppRow(
+            key="demo/landing",
+            display_name="Landing App",
+            aliases=[],
+            publisher_names=["Landing Inc."],
+            product_names=["Landing App"],
+            exe_names=[],
+            official_site="https://landing.example/",
+            official_hosts=["landing.example"],
+            download_page="https://landing.example/",
+            status="landing",
+            tier="normal",
+            fail_streak=0,
+        )
+    )
+    session.commit()
+    storage = LocalStorage(tmp_path, keep=5)
+    publish_catalog(
+        session,
+        derive_test_key(),
+        "test-2026-11",
+        storage,
+        now=datetime(2026, 12, 11, 8, 0, tzinfo=UTC),
+    )
+
+    page = (tmp_path / "apps" / "index.html").read_text(encoding="utf-8")
+    assert "Demo" in page
+    assert "demo/app" in page
+    assert "Demo Inc." in page
+    assert "2.0" in page
+    assert "Landing App" not in page
+    assert "1</strong>" in page
+
+
+def test_publish_writes_empty_apps_page(tmp_path):
+    session = make_session()
+    session.add(
+        AppRow(
+            key="demo/landing",
+            display_name="Landing App",
+            aliases=[],
+            publisher_names=["Landing Inc."],
+            product_names=["Landing App"],
+            exe_names=[],
+            official_site="https://landing.example/",
+            official_hosts=["landing.example"],
+            download_page="https://landing.example/",
+            status="landing",
+            tier="normal",
+            fail_streak=0,
+        )
+    )
+    session.commit()
+    publish_catalog(
+        session,
+        derive_test_key(),
+        "test-2026-11",
+        LocalStorage(tmp_path, keep=5),
+        now=datetime(2026, 12, 11, 8, 0, tzinfo=UTC),
+    )
+    page = (tmp_path / "apps" / "index.html").read_text(encoding="utf-8")
+    assert "No apps with active status yet." in page
+    assert "0</strong>" in page

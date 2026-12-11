@@ -15,6 +15,7 @@ from app.catalog_build import build_catalog_files, entry_is_valid
 from app.models import AppRow, OverrideRow, PublishRunRow, ReleaseRow
 from app.releases import entry_from_rows
 from app.sign import canonical_bytes
+from app.site_pages import write_apps_page
 
 logger = structlog.get_logger("publish")
 
@@ -106,6 +107,13 @@ class LocalStorage:
         self.prune(self.keep)
 
 
+def _refresh_apps_page(storage: LocalStorage, entries: list[dict], generated_at: datetime) -> None:
+    try:
+        write_apps_page(Path(storage.root), entries, generated_at)
+    except OSError:
+        logger.warning("site.apps_page_failed", exc_info=True)
+
+
 def publish_catalog(
     session: Session,
     signing_key,
@@ -157,10 +165,12 @@ def publish_catalog(
         and current_index.exists()
     ):
         logger.info("catalog.unchanged", catalog_version=last_run.catalog_version)
+        _refresh_apps_page(storage, entries, now)
         return last_run.catalog_version
 
     files = build_catalog_files(entries, signing_key, key_id, now)
     storage.publish(files, version)
+    _refresh_apps_page(storage, entries, now)
     session.add(
         PublishRunRow(
             catalog_version=version,
