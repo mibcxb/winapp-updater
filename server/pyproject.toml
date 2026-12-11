@@ -1,6 +1,7 @@
 [project]
 name = "winapp-updater-server"
 version = "1.0.0"
+license = "MIT OR Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.115",
