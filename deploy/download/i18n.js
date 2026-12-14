@@ -21,14 +21,14 @@
       "The server is not enabled yet and the project is still in development. Current builds are for development testing only; do not use them in production or important environments.",
     "Winapp Updater 是个人维护的工具。如果它节省了你的时间，可以通过下面的方式支持服务器和后续开发。":
       "Winapp Updater is maintained by an individual. If it saves you time, you can support the server and future development below.",
-    "捐赠完全自愿，不影响功能和使用。二维码图片准备后会替换到本页；GitHub Sponsors 暂未开放。":
-      "Donations are entirely voluntary and do not affect features or usage. QR codes will be added to this page when available; GitHub Sponsors is not open yet.",
+    "捐赠完全自愿，不影响功能和使用。爱发电和 PayPal 链接准备后会补充到本页。":
+      "Donations are entirely voluntary and do not affect features or usage. Afdian and PayPal links will be added to this page when available.",
     "Winapp Updater 1.0.0 下载。项目仍在开发中，服务端暂未启用，目前还不适合正常使用。":
       "Download Winapp Updater 1.0.0. The project is still in development and the server is not enabled yet, so it is not ready for normal use.",
     "下载 Winapp Updater 语言包模板，翻译后放入数据目录即可新增界面语言。":
       "Download a Winapp Updater language pack template, translate it and place it in the data folder to add a new interface language.",
-    "通过微信、支付宝或 PayPal 支持 Winapp Updater 的后续维护。":
-      "Support ongoing Winapp Updater maintenance via WeChat, Alipay or PayPal.",
+    "通过爱发电或 PayPal 支持 Winapp Updater 的后续维护。":
+      "Support ongoing Winapp Updater maintenance via Afdian or PayPal.",
     "Winapp Updater 1.0.0 · 个人自用工具": "Winapp Updater 1.0.0 · Personal tool",
     "下载后校验大小和 SHA-256；目录要求时校验数字签名。":
       "Verifies size and SHA-256 after download, plus digital signatures when required by the catalog.",
@@ -54,6 +54,10 @@
     "适合境外用户，链接即将补充。": "For international users; link coming soon.",
     "里只改值，不要改中文键名。": "change only the values, not the Chinese keys.",
     "PayPal 链接待补充": "PayPal link coming soon",
+    "爱发电链接待补充": "Afdian link coming soon",
+    "适合大陆用户，支持微信、支付宝。": "For mainland China users; supports WeChat Pay and Alipay.",
+    "适合海外用户。": "For supporters outside mainland China.",
+    "爱发电": "Afdian",
     "便携版放到程序旁边的": "For the portable build, place it in",
     "下载免安装 ZIP": "Download portable ZIP",
     "应用更新检查工具。": "app update checker.",
