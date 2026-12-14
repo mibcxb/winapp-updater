@@ -1,7 +1,8 @@
 param(
     [string[]]$Path = @(),
     [string]$Thumbprint = "",
-    [switch]$AllowMissingTimestamp
+    [switch]$AllowMissingTimestamp,
+    [switch]$AllowSelfSigned
 )
 
 $ErrorActionPreference = "Stop"
@@ -12,7 +13,6 @@ $version = (Get-Content (Join-Path $Client "package.json") -Raw | ConvertFrom-Js
 
 if ($Path.Count -eq 0) {
     $Path = @(
-        (Join-Path $Client "src-tauri\target\release\client.exe"),
         (Join-Path $Client "src-tauri\target\release\bundle\nsis\winapp-updater_${version}_x64-setup.exe"),
         (Join-Path $Client "src-tauri\target\release\bundle\portable\winapp-updater_${version}_x64-portable.zip")
     )
@@ -41,8 +41,19 @@ function Test-OneSignature {
     Write-Host "  thumbprint:$thumbprint"
     Write-Host "  timestamp: $timestamp"
 
-    if ($signature.Status -ne "Valid") {
+    if ($AllowSelfSigned -and -not $expectedThumbprint) {
+        Write-Host "  ERROR: -Thumbprint is required with -AllowSelfSigned"
         $script:failed = $true
+    }
+
+    $statusOk = $signature.Status -eq "Valid"
+    if ($AllowSelfSigned -and $signature.Status -in @("UnknownError", "UntrustedRoot")) {
+        $statusOk = $true
+    }
+    if (-not $statusOk) {
+        $script:failed = $true
+    } elseif ($signature.Status -ne "Valid") {
+        Write-Host "  WARNING: certificate is not trusted on this machine (status: $($signature.Status))"
     }
 
     if (-not $signature.TimeStamperCertificate -and -not $AllowMissingTimestamp) {

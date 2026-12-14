@@ -1,6 +1,7 @@
 param(
     [string]$Thumbprint = "",
-    [string]$TimestampUrl = "https://timestamp.digicert.com"
+    [string]$TimestampUrl = "http://timestamp.digicert.com",
+    [switch]$AllowSelfSigned
 )
 
 $ErrorActionPreference = "Stop"
@@ -37,14 +38,37 @@ function Resolve-SigningCertificate {
 }
 
 function Assert-AuthenticodeValid {
-    param([string]$FilePath)
+    param([string]$FilePath, [string]$ExpectedThumbprint)
 
     if (-not (Test-Path -LiteralPath $FilePath)) {
         throw "Missing file: $FilePath"
     }
     $signature = Get-AuthenticodeSignature -LiteralPath $FilePath
+    $statusOk = $signature.Status -eq "Valid"
+    if ($AllowSelfSigned -and $signature.Status -in @("UnknownError", "UntrustedRoot")) {
+        $statusOk = $true
+    }
+    if (-not $statusOk) {
+        $hint = if ($AllowSelfSigned) {
+            ""
+        } else {
+            " For a self-signed certificate, trust the certificate on this machine or pass -AllowSelfSigned."
+        }
+        throw "Invalid signature on $FilePath (status: $($signature.Status)).$hint"
+    }
+    if ($ExpectedThumbprint) {
+        $actual = if ($signature.SignerCertificate) {
+            ($signature.SignerCertificate.Thumbprint -replace "\s", "").ToUpperInvariant()
+        } else {
+            ""
+        }
+        $expected = ($ExpectedThumbprint -replace "\s", "").ToUpperInvariant()
+        if ($actual -ne $expected) {
+            throw "Signer thumbprint mismatch on $FilePath (expected $expected, got $actual)."
+        }
+    }
     if ($signature.Status -ne "Valid") {
-        throw "Invalid signature on $FilePath (status: $($signature.Status))."
+        Write-Warning "Signature on $FilePath is present but the certificate is not trusted on this machine (status: $($signature.Status))."
     }
     $subject = if ($signature.SignerCertificate) { $signature.SignerCertificate.Subject } else { "unknown" }
     Write-Host "Signed: $FilePath"
@@ -97,14 +121,19 @@ $version = (Get-Content (Join-Path $Client "package.json") -Raw | ConvertFrom-Js
 $appPath = Join-Path $Client "src-tauri\target\release\client.exe"
 $setupPath = Join-Path $Client "src-tauri\target\release\bundle\nsis\winapp-updater_${version}_x64-setup.exe"
 
-Assert-AuthenticodeValid -FilePath $appPath
-Assert-AuthenticodeValid -FilePath $setupPath
+Assert-AuthenticodeValid -FilePath $setupPath -ExpectedThumbprint $cert.Thumbprint
 
 $portableName = "winapp-updater_${version}_x64-portable"
 $stage = Join-Path $env:TEMP $portableName
 Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path $stage | Out-Null
 Copy-Item $appPath (Join-Path $stage "winapp-updater.exe") -Force
+$portableExe = Join-Path $stage "winapp-updater.exe"
+$portableSignature = Set-AuthenticodeSignature -FilePath $portableExe -Certificate $cert -HashAlgorithm SHA256 -TimestampServer $TimestampUrl
+if ($portableSignature.Status -notin @("Valid", "UnknownError", "UntrustedRoot")) {
+    throw "Failed to sign portable executable (status: $($portableSignature.Status))."
+}
+Assert-AuthenticodeValid -FilePath $portableExe -ExpectedThumbprint $cert.Thumbprint
 New-Item -ItemType File -Path (Join-Path $stage "portable.flag") | Out-Null
 Copy-Item (Join-Path $Root "scripts\portable-README.txt") (Join-Path $stage "README.txt") -Force
 Copy-Item (Join-Path $Root "THIRD-PARTY-NOTICES.txt") (Join-Path $stage "THIRD-PARTY-NOTICES.txt") -Force
@@ -121,7 +150,7 @@ Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zipPath -Compres
 
 Write-Host ""
 Write-Host "Signed artifacts:"
-foreach ($path in @($appPath, $setupPath, $zipPath)) {
+foreach ($path in @($setupPath, $portableExe, $zipPath)) {
     $item = Get-Item $path
     $hash = (Get-FileHash $path -Algorithm SHA256).Hash
     Write-Host "  $($item.FullName)"

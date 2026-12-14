@@ -126,13 +126,15 @@ powershell -ExecutionPolicy Bypass -File scripts\build-signed.ps1 `
   -TimestampUrl "https://YOUR_CA_TIMESTAMP_URL"
 ```
 
+> DigiCert's Authenticode timestamp URL is `http://timestamp.digicert.com`. If `signtool` reports `Invalid Timestamp URL`, use the RFC 3161 address from your CA's documentation; do not force HTTPS.
+
 The script will:
 
 1. Find the certificate in `Cert:\CurrentUser\My` and confirm that it has a private key and has not expired.
 2. Generate a temporary Tauri signing configuration using SHA-256 and an RFC 3161 timestamp.
 3. Build the NSIS installer.
-4. Verify that the Authenticode signatures of `client.exe` and the installer are `Valid`.
-5. Generate a portable ZIP that uses the same signed `winapp-updater.exe`.
+4. Verify the installer signature; for a self-signed certificate, `-AllowSelfSigned` relaxes the certificate-chain trust check.
+5. Build the portable ZIP, then sign and verify the `winapp-updater.exe` inside it separately.
 
 > The ZIP file itself cannot be Authenticode-signed; what is signed is the EXE inside the ZIP.
 
@@ -145,9 +147,10 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-signatures.ps1 `
 
 The script checks:
 
-- `client.exe`
 - `winapp-updater_<version>_x64-setup.exe`
 - `winapp-updater.exe` inside the portable ZIP
+
+`client.exe` is an intermediate build artifact and is not verified as a release file.
 
 In addition to the signature status having to be `Valid`, the script also requires by default:
 
@@ -224,6 +227,8 @@ $cert.Thumbprint
 
 ### 6.2 Build and Verify
 
+If the certificate is already trusted by the current user under "Trusted Root Certification Authorities" and "Trusted Publishers", build directly:
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-signed.ps1 `
   -Thumbprint $cert.Thumbprint
@@ -231,6 +236,27 @@ powershell -ExecutionPolicy Bypass -File scripts\build-signed.ps1 `
 powershell -ExecutionPolicy Bypass -File scripts\verify-signatures.ps1 `
   -Thumbprint $cert.Thumbprint
 ```
+
+If the certificate is not yet trusted on this machine, the signature status will be `UnknownError`. In that case add `-AllowSelfSigned`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-signed.ps1 `
+  -Thumbprint $cert.Thumbprint -AllowSelfSigned
+
+powershell -ExecutionPolicy Bypass -File scripts\verify-signatures.ps1 `
+  -Thumbprint $cert.Thumbprint -AllowSelfSigned
+```
+
+`-AllowSelfSigned` only relaxes the "untrusted certificate chain" check. Missing signatures, hash mismatches and signer thumbprint mismatches still fail.
+
+To trust the certificate for the current Windows user only:
+
+```powershell
+certutil -user -addstore -f Root .\winapp-updater-selfsigned.cer
+certutil -user -addstore -f TrustedPublisher .\winapp-updater-selfsigned.cer
+```
+
+This affects only the current Windows user and does not make other computers trust the certificate.
 
 ### 6.3 Distribute the Self-Signed Certificate
 
