@@ -213,7 +213,7 @@ Run the following in Windows PowerShell:
 ```powershell
 $cert = New-SelfSignedCertificate `
   -Type CodeSigningCert `
-  -Subject "CN=Winapp Updater Local Build" `
+  -Subject "CN=Your Publisher Name, O=Your Organization" `
   -CertStoreLocation Cert:\CurrentUser\My `
   -KeyExportPolicy Exportable `
   -NotAfter (Get-Date).AddYears(3)
@@ -222,6 +222,8 @@ $cert.Thumbprint
 ```
 
 `$cert.Thumbprint` is the thumbprint to use later during the build.
+
+> If you plan to publish multiple applications, use a publisher or site name instead of an application name. For example: `CN=mibcxb.org, O=mibcxb, OU=Code Signing`. The certificate subject only affects the display name; it does not replace platform trust.
 
 > If `New-SelfSignedCertificate` cannot be found in PowerShell 7, run it in Windows PowerShell 5.1 instead.
 
