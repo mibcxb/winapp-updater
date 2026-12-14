@@ -56,6 +56,12 @@ M1–M3 已实现（服务端 AI 流水线 + Tauri 客户端闭环），M4 部�
 
 第三方组件及其许可证见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)，完整许可证文本见 [`LICENSES/`](LICENSES/)。
 
+### 支持项目
+
+如果这个工具帮到了你，可以自愿通过微信、支付宝或 PayPal 支持维护。捐赠不会解锁功能，也不影响使用。
+
+<https://apps.mibcxb.org/download/donate/>
+
 ## English
 
 Windows app update checker: scans installed third-party apps, compares versions against an official app catalog maintained by the server-side AI pipeline, downloads installers from official sources, and verifies them before installation.
@@ -110,3 +116,9 @@ This project is dual-licensed under **MIT OR Apache-2.0**. You may choose either
 - [Apache License 2.0](LICENSE-APACHE)
 
 Third-party components and their licenses are listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt); full license texts are in [`LICENSES/`](LICENSES/).
+
+### Support
+
+If this tool saves you time, you can voluntarily support maintenance via WeChat Pay, Alipay or PayPal. Donations do not unlock features or affect usage.
+
+<https://apps.mibcxb.org/download/donate/>

@@ -1583,20 +1583,8 @@
         <strong>安全策略</strong>
         <p>只从目录声明的官方域名下载；校验 size、SHA-256 和 Authenticode 签名；用户提交的官网由服务端隔离解析，管理员审核通过后才会进入目录。</p>
       </div>
-      <div class="donate-card">
-        <div>
-          <strong>支持项目</strong>
-          <p>如果这个工具帮到了你，可以通过微信、支付宝或 PayPal 支持后续维护。</p>
-        </div>
-        <button
-          class="btn btn-secondary"
-          type="button"
-          onclick={() => openSite("https://apps.mibcxb.org/download/donate/")}
-        >
-          支持项目
-        </button>
-      </div>
       <footer class="page-foot">
+        <button class="btn btn-secondary" onclick={() => openSite("https://apps.mibcxb.org/")}>打开部署站点</button>
         <button class="btn btn-secondary" onclick={openLogDir}>打开日志目录</button>
         <button class="btn btn-ghost" onclick={() => (view = "main")}>返回</button>
       </footer>
@@ -2926,34 +2914,6 @@
     line-height: 1.65;
   }
 
-  .donate-card {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 18px;
-    margin: 0 28px 22px;
-    padding: 16px 18px;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: var(--surface);
-  }
-
-  .donate-card strong {
-    display: block;
-    margin-bottom: 4px;
-  }
-
-  .donate-card p {
-    margin: 0;
-    color: var(--muted);
-    font-size: 12.5px;
-    line-height: 1.6;
-  }
-
-  .donate-card .btn {
-    flex: 0 0 auto;
-  }
-
   .modal {
     display: flex;
     flex-direction: column;
@@ -3514,13 +3474,6 @@
 
     .browse-toolbar .btn {
       width: 100%;
-    }
-
-    .donate-card {
-      flex-direction: column;
-      align-items: flex-start;
-      margin-left: 16px;
-      margin-right: 16px;
     }
   }
 </style>
