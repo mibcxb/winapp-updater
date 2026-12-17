@@ -29,6 +29,7 @@ Windows 应用更新检查器：扫描本机已安装的第三方应用，通过
 
 ### 服务地址
 
+- 应用主页：<https://apps.mibcxb.org/WinappUpdater/>
 - 目录：<https://apps.mibcxb.org/current/index.json>
 - 客户端 API：<https://apps.mibcxb.org/winapp-api>
 - 管理台：<https://apps.mibcxb.org/management/>（部署/验证见[运维手册](docs/运维手册.md#9-管理台management)）
@@ -60,7 +61,7 @@ M1–M3 已实现（服务端 AI 流水线 + Tauri 客户端闭环），M4 部�
 
 如果这个工具帮到了你，可以自愿通过微信、支付宝或 PayPal 支持维护。捐赠不会解锁功能，也不影响使用。
 
-<https://apps.mibcxb.org/download/donate/>
+<https://apps.mibcxb.org/donate/>
 
 ## English
 
@@ -90,6 +91,7 @@ Open-source users can sign their own builds with a self-signed code-signing cert
 
 ### Service endpoints
 
+- App homepage: <https://apps.mibcxb.org/WinappUpdater/>
 - Catalog: <https://apps.mibcxb.org/current/index.json>
 - Client API: <https://apps.mibcxb.org/winapp-api>
 - Management console: <https://apps.mibcxb.org/management/> (deployment and verification: see the [operations manual](docs/运维手册.md#9-管理台management))
@@ -121,4 +123,4 @@ Third-party components and their licenses are listed in [THIRD-PARTY-NOTICES.txt
 
 If this tool saves you time, you can voluntarily support maintenance via WeChat Pay, Alipay or PayPal. Donations do not unlock features or affect usage.
 
-<https://apps.mibcxb.org/download/donate/>
+<https://apps.mibcxb.org/donate/>

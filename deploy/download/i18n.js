@@ -44,6 +44,9 @@
     "下载任意模板，把文件名改成目标语言代码，例如":
       "Download any template and rename it to the target language code, for example",
     "支持项目 · Winapp Updater": "Support · Winapp Updater",
+    "支持项目 · apps.mibcxb.org": "Support · apps.mibcxb.org",
+    "这些工具由个人维护。如果它们节省了你的时间，可以通过下面的方式支持服务器和后续开发。":
+      "These tools are maintained by an individual. If they save you time, you can support the server and future development below.",
     "zh-CN.json · 可作为原文对照": "zh-CN.json · reference source",
     "语言包 / Language packs": "Language packs",
     "语言包 · Winapp Updater": "Language packs · Winapp Updater",
@@ -75,6 +78,9 @@
     "免安装版": "Portable build",
     "发布日期": "Release date",
     "哈希校验": "Hash verification",
+    "支持项目 / Support": "Support",
+    "第三方声明 / Third-party notices": "Third-party notices",
+    "← 返回首页": "← Back to home",
     "支持项目": "Support the project",
     "文件大小": "File size",
     "文件校验": "File verification",

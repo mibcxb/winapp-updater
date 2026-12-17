@@ -1584,7 +1584,7 @@
         <p>只从目录声明的官方域名下载；校验 size、SHA-256 和 Authenticode 签名；用户提交的官网由服务端隔离解析，管理员审核通过后才会进入目录。</p>
       </div>
       <footer class="page-foot">
-        <button class="btn btn-secondary" onclick={() => openSite("https://apps.mibcxb.org/")}>打开部署站点</button>
+        <button class="btn btn-secondary" onclick={() => openSite("https://apps.mibcxb.org/WinappUpdater/")}>打开部署站点</button>
         <button class="btn btn-secondary" onclick={openLogDir}>打开日志目录</button>
         <button class="btn btn-ghost" onclick={() => (view = "main")}>返回</button>
       </footer>
