@@ -39,9 +39,6 @@ backups/
 deploy/certs/
 *.part
 
-# --- server-only support page ---
-deploy/download/donate/
-
 # --- signing keys and certificates (never commit) ---
 keys/
 .dev-keys/

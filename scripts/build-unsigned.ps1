@@ -46,35 +46,6 @@ $zipPath = Join-Path $zipDir "${portableName}.zip"
 Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
 Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zipPath -CompressionLevel Optimal -Force
 
-function Format-Size([long]$Bytes) {
-    if ($Bytes -ge 1MB) { return ("{0:N1} MB" -f ($Bytes / 1MB)) }
-    if ($Bytes -ge 1KB) { return ("{0:N0} KB" -f ($Bytes / 1KB)) }
-    return "$Bytes B"
-}
-
-$setupItem = Get-Item $setupPath
-$zipItem = Get-Item $zipPath
-$setupHash = (Get-FileHash $setupPath -Algorithm SHA256).Hash
-$zipHash = (Get-FileHash $zipPath -Algorithm SHA256).Hash
-$buildDate = Get-Date -Format "yyyy-MM-dd"
-
-$template = [IO.File]::ReadAllText((Join-Path $Root "deploy\download\index.html"), [Text.Encoding]::UTF8)
-$html = $template.
-    Replace("__SIZE__", (Format-Size $setupItem.Length)).
-    Replace("__BUILD_DATE__", $buildDate).
-    Replace("__SHA256__", $setupHash).
-    Replace("__PORTABLE_SIZE__", (Format-Size $zipItem.Length)).
-    Replace("__PORTABLE_SHA256__", $zipHash)
-
-if ($html -notmatch 'href="languages/"') {
-    $html = $html.Replace(
-        '<span>按现状提供，请自行判断是否使用</span>',
-        '<span><a href="languages/">语言包 / Language packs</a> · 按现状提供，请自行判断是否使用</span>'
-    )
-}
-$generated = Join-Path $Root "deploy\download\index.generated.html"
-[IO.File]::WriteAllText($generated, $html, [Text.UTF8Encoding]::new($false))
-
 Write-Host ""
 Write-Host "Unsigned artifacts:"
 foreach ($path in @($appPath, $setupPath, $zipPath)) {
@@ -85,4 +56,4 @@ foreach ($path in @($appPath, $setupPath, $zipPath)) {
     Write-Host "    sha256: $hash"
 }
 Write-Host ""
-Write-Host "Download page: $generated"
+Write-Host "Next: upload these files with scripts\deploy-download.ps1 and update the download page in the apps.mibcxb.org project."

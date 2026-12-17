@@ -29,7 +29,11 @@ Windows 应用更新检查器：扫描本机已安装的第三方应用，通过
 
 ### 服务地址
 
+- 站点首页：<https://apps.mibcxb.org/>
 - 应用主页：<https://apps.mibcxb.org/WinappUpdater/>
+- 下载页：<https://apps.mibcxb.org/download/>
+- 已收录应用：<https://apps.mibcxb.org/apps/>
+- 支持项目：<https://apps.mibcxb.org/donate/>
 - 目录：<https://apps.mibcxb.org/current/index.json>
 - 客户端 API：<https://apps.mibcxb.org/winapp-api>
 - 管理台：<https://apps.mibcxb.org/management/>（部署/验证见[运维手册](docs/运维手册.md#9-管理台management)）
@@ -91,7 +95,11 @@ Open-source users can sign their own builds with a self-signed code-signing cert
 
 ### Service endpoints
 
+- Site homepage: <https://apps.mibcxb.org/>
 - App homepage: <https://apps.mibcxb.org/WinappUpdater/>
+- Download page: <https://apps.mibcxb.org/download/>
+- Cataloged apps: <https://apps.mibcxb.org/apps/>
+- Support: <https://apps.mibcxb.org/donate/>
 - Catalog: <https://apps.mibcxb.org/current/index.json>
 - Client API: <https://apps.mibcxb.org/winapp-api>
 - Management console: <https://apps.mibcxb.org/management/> (deployment and verification: see the [operations manual](docs/运维手册.md#9-管理台management))

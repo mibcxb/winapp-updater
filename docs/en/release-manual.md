@@ -359,6 +359,26 @@ Confirm:
 - The installer and the EXE inside the ZIP are both `Valid` and timestamped.
 - The API image's start command is `uvicorn`, not the worker.
 
+### 4.5 Deploy Download Files and Pages
+
+Download files are uploaded by this repository's script; pages are maintained in the `apps.mibcxb.org` project:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\deploy-download.ps1 `
+  -SetupPath client\src-tauri\target\release\bundle\nsis\winapp-updater_1.0.0_x64-setup.exe `
+  -PortablePath client\src-tauri\target\release\bundle\portable\winapp-updater_1.0.0_x64-portable.zip
+```
+
+The script uploads only the installer, portable ZIP, `THIRD-PARTY-NOTICES.txt`, `LICENSE-*`, `NOTICE` and `LICENSES/`; it never overwrites `index.html`. It prints the new byte sizes and SHA-256 values; copy those into `download/index.html` in the `apps.mibcxb.org` project.
+
+Current live page paths:
+
+- Site homepage: `https://apps.mibcxb.org/`
+- Winapp Updater: `https://apps.mibcxb.org/WinappUpdater/`
+- Download: `https://apps.mibcxb.org/download/`
+- Cataloged apps: `https://apps.mibcxb.org/apps/`
+- Support: `https://apps.mibcxb.org/donate/`
+
 ---
 
 ## 5. 24 Hours After Release
