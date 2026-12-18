@@ -157,5 +157,5 @@ jobs:
       - name: Build and push worker image
         run: |
           docker build --target worker -f server/Dockerfile \
-            -t "ghcr.io/${{ github.repository_owner }}/winapp-updater-server-worker:${GITHUB_REF_NAME}" .
-          docker push "ghcr.io/${{ github.repository_owner }}/winapp-updater-server-worker:${GITHUB_REF_NAME}"
+            -t "ghcr.io/${{ github.repository_owner }}/winapp-updater-server:${GITHUB_REF_NAME}-worker" .
+          docker push "ghcr.io/${{ github.repository_owner }}/winapp-updater-server:${GITHUB_REF_NAME}-worker"

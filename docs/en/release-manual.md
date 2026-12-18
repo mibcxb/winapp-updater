@@ -350,7 +350,7 @@ The release workflow will:
 4. Use `vars.CATALOG_URL` to call `build-signed.ps1` to build the signed installer and the portable ZIP.
 5. Call `verify-signatures.ps1` to enforce verification of the certificate, timestamp, and signature status.
 6. Generate `SHA256SUMS.txt` and attach the installer, ZIP, and checksums to the GitHub Release.
-7. Run the server's `pytest` and `ruff`, then build and push the API image `ghcr.io/<owner>/winapp-updater-server:v1.0.0` and the worker image `ghcr.io/<owner>/winapp-updater-server-worker:v1.0.0`.
+7. Run the server's `pytest` and `ruff`, then build and push the API image `ghcr.io/<owner>/winapp-updater-server:v1.0.0` and the worker image `ghcr.io/<owner>/winapp-updater-server:v1.0.0-worker`.
 
 Confirm:
 
