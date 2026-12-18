@@ -56,4 +56,4 @@ foreach ($path in @($appPath, $setupPath, $zipPath)) {
     Write-Host "    sha256: $hash"
 }
 Write-Host ""
-Write-Host "Next: upload these files with scripts\deploy-download.ps1 and update the download page in the apps.mibcxb.org project."
+Write-Host "Next: upload these files with scripts\deploy-download.ps1 (it also updates download/release.json and WinappUpdater/index.html in the apps.mibcxb.org project), then publish pages with that repo's scripts\deploy-pages.ps1."

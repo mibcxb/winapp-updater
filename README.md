@@ -31,7 +31,7 @@ Windows 应用更新检查器：扫描本机已安装的第三方应用，通过
 
 - 站点首页：<https://apps.mibcxb.org/>
 - 应用主页：<https://apps.mibcxb.org/WinappUpdater/>
-- 下载页：<https://apps.mibcxb.org/download/>
+- 下载区：<https://apps.mibcxb.org/WinappUpdater/#download>（旧链接 `/download/` 会自动跳转）
 - 已收录应用：<https://apps.mibcxb.org/apps/>
 - 支持项目：<https://apps.mibcxb.org/donate/>
 - 目录：<https://apps.mibcxb.org/current/index.json>
@@ -97,7 +97,7 @@ Open-source users can sign their own builds with a self-signed code-signing cert
 
 - Site homepage: <https://apps.mibcxb.org/>
 - App homepage: <https://apps.mibcxb.org/WinappUpdater/>
-- Download page: <https://apps.mibcxb.org/download/>
+- Download section: <https://apps.mibcxb.org/WinappUpdater/#download> (old `/download/` redirects there)
 - Cataloged apps: <https://apps.mibcxb.org/apps/>
 - Support: <https://apps.mibcxb.org/donate/>
 - Catalog: <https://apps.mibcxb.org/current/index.json>
