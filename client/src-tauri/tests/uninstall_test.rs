@@ -67,7 +67,10 @@ fn keeps_quoted_msi_arguments_together() {
 
 #[test]
 fn canonicalizes_and_rejects_path_traversal() {
-    let base = std::env::temp_dir().join("winapp-canonical-test");
+    let temp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+    let temp_text = temp.to_string_lossy();
+    let temp_text = temp_text.strip_prefix(r"\\?\").unwrap_or(&temp_text);
+    let base = PathBuf::from(temp_text).join("winapp-canonical-test");
     let app = base.join("App");
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&app).unwrap();
