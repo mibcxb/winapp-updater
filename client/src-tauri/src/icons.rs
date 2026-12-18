@@ -435,7 +435,7 @@ pub fn extract_exe_png(exe: &Path) -> Option<Vec<u8>> {
     };
     let width = bitmap.bmWidth as usize;
     let height = bitmap.bmHeight as usize;
-    let has_alpha = color.chunks_exact(4).any(|pixel| pixel[3] != 0);
+    let has_alpha = color.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0);
     let mask = if !has_alpha && !icon.mask.is_null() {
         dib_bits(screen, icon.mask, bitmap.bmWidth, bitmap.bmHeight, 1)
     } else {
