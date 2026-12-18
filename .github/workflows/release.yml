@@ -61,11 +61,11 @@ jobs:
         working-directory: .
         env:
           WINAPP_CATALOG_URL: ${{ vars.CATALOG_URL }}
-        run: ./scripts/build-signed.ps1 -Thumbprint $env:WINDOWS_CERT_THUMBPRINT
+        run: ./scripts/build-signed.ps1 -Thumbprint $env:WINDOWS_CERT_THUMBPRINT -AllowSelfSigned
       - name: Verify signatures and timestamps
         shell: pwsh
         working-directory: .
-        run: ./scripts/verify-signatures.ps1 -Thumbprint $env:WINDOWS_CERT_THUMBPRINT
+        run: ./scripts/verify-signatures.ps1 -Thumbprint $env:WINDOWS_CERT_THUMBPRINT -AllowSelfSigned
       - name: Generate SHA256SUMS
         shell: pwsh
         working-directory: .

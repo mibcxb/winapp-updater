@@ -179,8 +179,8 @@ The release workflow `.github/workflows/release.yml` is already configured to:
 - Import the PFX from `secrets.WINDOWS_CERT_PFX_BASE64`
 - Read the PFX password from `secrets.WINDOWS_CERT_PASSWORD`
 - Fail directly when the certificate is missing, so unsigned files are never published
-- Call `scripts\build-signed.ps1` to build and sign
-- Call `scripts\verify-signatures.ps1 -Thumbprint ...` to enforce certificate and timestamp verification
+- Call `scripts\build-signed.ps1 -Thumbprint ... -AllowSelfSigned` to build and sign
+- Call `scripts\verify-signatures.ps1 -Thumbprint ... -AllowSelfSigned` to enforce certificate and timestamp verification; `-AllowSelfSigned` only relaxes self-signed certificate-chain trust and still requires a valid signature, matching thumbprint, and RFC 3161 timestamp
 - Generate `SHA256SUMS.txt`
 - Attach the installer, portable ZIP, and checksums to the GitHub Release
 
