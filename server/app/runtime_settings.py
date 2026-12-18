@@ -101,9 +101,7 @@ def _coerce_value(name: str, expected: type, value: Any) -> Any:
     raise RuntimeSettingsError(f"{name} has an unsupported type")
 
 
-def _validate_range(
-    name: str, value: Any, *, minimum: float, maximum: float | None = None
-) -> None:
+def _validate_range(name: str, value: Any, *, minimum: float, maximum: float | None = None) -> None:
     if value < minimum:
         raise RuntimeSettingsError(f"{name} must be >= {minimum}")
     if maximum is not None and value > maximum:
@@ -115,9 +113,7 @@ def _validate_value(name: str, value: Any) -> None:
         _validate_range(name, value, minimum=1)
     elif name == "search_provider":
         if value not in _SEARCH_PROVIDERS:
-            raise RuntimeSettingsError(
-                "search_provider must be one of fake, deepseek, brave, auto"
-            )
+            raise RuntimeSettingsError("search_provider must be one of fake, deepseek, brave, auto")
     elif name == "discovery_threshold":
         _validate_range(name, value, minimum=0, maximum=1)
     elif name == "llm_timeout_s":
@@ -255,12 +251,7 @@ def save_runtime_settings(
         coerced = _coerce_value(name, expected, value)
         if name not in SECRET_FIELDS:
             _validate_value(name, coerced)
-        if (
-            name in SECRET_FIELDS
-            and coerced
-            and coerced != _UNCHANGED
-            and not env.config_secret
-        ):
+        if name in SECRET_FIELDS and coerced and coerced != _UNCHANGED and not env.config_secret:
             raise RuntimeSettingsError("CONFIG_SECRET is required to save secrets")
         cleaned[name] = coerced
 

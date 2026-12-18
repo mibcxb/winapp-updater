@@ -99,9 +99,7 @@ def list_analyses(
     stmt = select(AnalysisRow)
     if status is not None:
         stmt = stmt.where(AnalysisRow.status == status)
-    stmt = stmt.order_by(
-        AnalysisRow.created_at.desc(), AnalysisRow.id.desc()
-    ).limit(limit)
+    stmt = stmt.order_by(AnalysisRow.created_at.desc(), AnalysisRow.id.desc()).limit(limit)
     return list(session.scalars(stmt))
 
 
@@ -263,18 +261,14 @@ def adopt_analysis(
         app.last_run_at = utcnow()
 
         if override is None and allowed_host is not None:
-            override = OverrideRow(
-                key=app.key, patch={}, note="", updated_by="management"
-            )
+            override = OverrideRow(key=app.key, patch={}, note="", updated_by="management")
             session.add(override)
 
         override_after: dict | None = None
         if override is not None:
             patch = dict(override.patch or {})
             patch["download_page"] = candidate.source_url
-            allowed_hosts = set(patch.get("allowed_hosts") or []) | set(
-                app.official_hosts or []
-            )
+            allowed_hosts = set(patch.get("allowed_hosts") or []) | set(app.official_hosts or [])
             if allowed_host is not None:
                 allowed_hosts.add(allowed_host)
             patch["allowed_hosts"] = sorted(allowed_hosts)

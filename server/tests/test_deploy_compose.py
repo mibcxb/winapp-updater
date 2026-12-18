@@ -42,8 +42,7 @@ def test_compose_is_valid_and_wires_init_and_runtime_services():
         "../build/public:/srv/build/public" in volume for volume in services["api"]["volumes"]
     )
     assert any(
-        "../build/evidence:/data/evidence" in volume
-        for volume in services["api"]["volumes"]
+        "../build/evidence:/data/evidence" in volume for volume in services["api"]["volumes"]
     )
 
     for key in ("MANAGEMENT_UI_PASSWORD_HASH", "SESSION_SECRET", "CONFIG_SECRET"):

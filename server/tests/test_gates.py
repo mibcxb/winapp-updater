@@ -156,9 +156,7 @@ def test_landing_download_is_not_hashed():
 
 
 def test_msdos_program_is_treated_as_direct_download():
-    out = evaluate(
-        cand(), "1.0", ["demo.com"], 2, 2, validate=ok_validate, head=msdos_head
-    )
+    out = evaluate(cand(), "1.0", ["demo.com"], 2, 2, validate=ok_validate, head=msdos_head)
     assert out.publish is True
     assert out.download_type == "direct"
     assert out.status == "active"

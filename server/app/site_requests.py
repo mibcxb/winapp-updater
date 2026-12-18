@@ -32,9 +32,7 @@ def _unique_app_key(
         return base, None
     if app.official_site == source_url and app.display_name == row.display_name:
         return base, app
-    digest = hashlib.sha256(
-        f"{row.display_name}|{source_url}".encode()
-    ).hexdigest()[:8]
+    digest = hashlib.sha256(f"{row.display_name}|{source_url}".encode()).hexdigest()[:8]
     candidate = f"{base}-{digest}"[:200]
     app = session.get(AppRow, candidate)
     if app is None:
@@ -85,16 +83,11 @@ def _github_asset(url: object, kind: object) -> bool:
     host = (parts.hostname or "").lower()
     path = parts.path.lower()
     is_asset = (
-        (host.removeprefix("www.") == GITHUB_HOST and "/releases/download/" in path)
-        or host.endswith("githubusercontent.com")
-    )
+        host.removeprefix("www.") == GITHUB_HOST and "/releases/download/" in path
+    ) or host.endswith("githubusercontent.com")
     if not is_asset:
         return False
-    return (
-        str(kind or "").lower() in {"exe", "msi"}
-        or path.endswith(".exe")
-        or path.endswith(".msi")
-    )
+    return str(kind or "").lower() in {"exe", "msi"} or path.endswith((".exe", ".msi"))
 
 
 def should_auto_approve(row: SiteRequestRow, result: dict) -> bool:
@@ -110,9 +103,7 @@ def should_auto_approve(row: SiteRequestRow, result: dict) -> bool:
         return False
     for value in (row.display_name, row.product_name):
         name_key = _name_key(value)
-        if len(name_key) >= 3 and (
-            repo_key in name_key or name_key in repo_key
-        ):
+        if len(name_key) >= 3 and (repo_key in name_key or name_key in repo_key):
             return True
     return False
 
@@ -165,9 +156,7 @@ def _find_app_by_host(
     return matches[0]
 
 
-def approve_request(
-    session: Session, request_id: str, note: str, actor: str = "api"
-) -> dict:
+def approve_request(session: Session, request_id: str, note: str, actor: str = "api") -> dict:
     """Approve a parsed site request and enqueue the first refresh job.
 
     Shared by the public admin API and the management console so both paths
@@ -209,9 +198,7 @@ def approve_request(
     else:
         if not app.official_site:
             app.official_site = source_url
-        app.official_hosts = sorted(
-            {*(app.official_hosts or []), *github_hosts_for(root)}
-        )
+        app.official_hosts = sorted({*(app.official_hosts or []), *github_hosts_for(root)})
         if not app.download_page:
             app.download_page = source_url
         app.status = "landing"
@@ -239,9 +226,7 @@ def approve_request(
     return {"ok": True, "request_id": request_id, "key": key}
 
 
-def reject_request(
-    session: Session, request_id: str, note: str, actor: str = "api"
-) -> dict:
+def reject_request(session: Session, request_id: str, note: str, actor: str = "api") -> dict:
     """Reject a site request that has not been finalized yet."""
     row = session.get(SiteRequestRow, request_id)
     if row is None:

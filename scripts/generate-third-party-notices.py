@@ -64,9 +64,7 @@ def normalize_license(value: str) -> str:
 
 def license_ids(value: str) -> set[str]:
     normalized = normalize_license(value)
-    return {
-        token for token in _SPDX_TOKEN.findall(normalized) if token in LICENSE_TEXTS
-    }
+    return {token for token in _SPDX_TOKEN.findall(normalized) if token in LICENSE_TEXTS}
 
 
 def rust_packages() -> list[tuple[str, str, str, str]]:
@@ -204,9 +202,7 @@ def add_section(
     lines.append("")
     counts = Counter(item[2] for item in rows)
     lines.append("License summary:")
-    for license_value, count in sorted(
-        counts.items(), key=lambda item: (-item[1], item[0])
-    ):
+    for license_value, count in sorted(counts.items(), key=lambda item: (-item[1], item[0])):
         lines.append(f"  {count:4d}  {license_value}")
     lines.append("")
 
@@ -215,13 +211,9 @@ def add_license_texts(lines: list[str]) -> None:
     lines.append("Full license texts")
     lines.append("==================")
     lines.append("")
-    lines.append(
-        "The following license texts apply to the third-party components listed"
-    )
+    lines.append("The following license texts apply to the third-party components listed")
     lines.append("above. Copyright notices are retained by the respective authors; the")
-    lines.append(
-        "package names, versions and source URLs above identify each component."
-    )
+    lines.append("package names, versions and source URLs above identify each component.")
     lines.append("")
     for license_id in LICENSE_TEXTS:
         path = LICENSE_DIR / f"{license_id}.txt"

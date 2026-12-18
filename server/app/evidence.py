@@ -113,9 +113,7 @@ def purge_evidence(
             try:
                 resolved.unlink(missing_ok=True)
             except OSError as exc:
-                logger.warning(
-                    "evidence.delete_failed", path=str(resolved), error=str(exc)
-                )
+                logger.warning("evidence.delete_failed", path=str(resolved), error=str(exc))
         session.delete(row)
     session.commit()
     return len(rows)

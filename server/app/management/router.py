@@ -247,9 +247,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
             )
         )
         session.commit()
-        token = sign_session(
-            {"sub": "management", "csrf": new_csrf()}, settings.session_secret
-        )
+        token = sign_session({"sub": "management", "csrf": new_csrf()}, settings.session_secret)
         response.set_cookie(
             COOKIE_NAME,
             token,
@@ -419,9 +417,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
             )
         )
         try:
-            row = save_runtime_settings(
-                session, patch, updated_by="management", env=env
-            )
+            row = save_runtime_settings(session, patch, updated_by="management", env=env)
         except RuntimeSettingsError as exc:
             session.rollback()
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -437,9 +433,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         effective = load_effective_settings(session, env)
         base_url = body.base_url if body.base_url is not None else effective.llm_base_url
         model = body.model if body.model is not None else effective.llm_model
-        timeout_s = (
-            body.timeout_s if body.timeout_s is not None else effective.llm_timeout_s
-        )
+        timeout_s = body.timeout_s if body.timeout_s is not None else effective.llm_timeout_s
         if not body.api_key or body.api_key == UNCHANGED_SECRET:
             api_key = effective.llm_api_key
         else:
@@ -466,9 +460,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
     ) -> dict:
         env = get_settings()
         effective = load_effective_settings(session, env)
-        provider = (
-            body.provider if body.provider is not None else effective.search_provider
-        )
+        provider = body.provider if body.provider is not None else effective.search_provider
         if not body.api_key or body.api_key == UNCHANGED_SECRET:
             supplied_key = ""
         else:
@@ -491,9 +483,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
                 if api_key:
                     providers.append(BraveSearch(api_key))
                 if not providers:
-                    raise ValueError(
-                        "auto search requires LLM API key or Search API key"
-                    )
+                    raise ValueError("auto search requires LLM API key or Search API key")
                 search = FallbackSearch(providers)
             else:
                 raise ValueError(f"unsupported search provider: {provider}")
@@ -530,9 +520,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
             "last_run_at": app.last_run_at,
             "updated_at": app.updated_at,
             "override": (
-                {"patch": override.patch, "note": override.note}
-                if override is not None
-                else None
+                {"patch": override.patch, "note": override.note} if override is not None else None
             ),
             "history": [
                 {
@@ -552,26 +540,19 @@ def build_management_router(get_session, get_settings) -> APIRouter:
     ) -> dict:
         env = get_settings()
         status_counts = dict(
-            session.execute(
-                select(AppRow.status, func.count()).group_by(AppRow.status)
-            ).all()
+            session.execute(select(AppRow.status, func.count()).group_by(AppRow.status)).all()
         )
         job_counts = dict(
-            session.execute(
-                select(JobRow.status, func.count()).group_by(JobRow.status)
-            ).all()
+            session.execute(select(JobRow.status, func.count()).group_by(JobRow.status)).all()
         )
         last_publish = session.scalar(
             select(PublishRunRow).order_by(PublishRunRow.id.desc()).limit(1)
         )
         return {
             "apps_total": sum(status_counts.values()),
-            "by_status": {
-                status: status_counts.get(status, 0) for status in APP_STATUSES
-            },
+            "by_status": {status: status_counts.get(status, 0) for status in APP_STATUSES},
             "jobs": {
-                status: job_counts.get(status, 0)
-                for status in ("queued", "running", "failed")
+                status: job_counts.get(status, 0) for status in ("queued", "running", "failed")
             },
             "last_publish": (
                 {
@@ -600,9 +581,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
             stmt = stmt.where(AppRow.status == status)
         if q:
             like = f"%{q}%"
-            stmt = stmt.where(
-                or_(AppRow.display_name.ilike(like), AppRow.key.ilike(like))
-            )
+            stmt = stmt.where(or_(AppRow.display_name.ilike(like), AppRow.key.ilike(like)))
         total = session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
         rows = session.scalars(
             stmt.order_by(AppRow.key).offset((page - 1) * size).limit(size)
@@ -668,9 +647,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         if session.get(AppRow, key) is None:
             raise HTTPException(status_code=404, detail="not found")
         try:
-            app = update_app_fields(
-                session, key, status=body.status, tier=body.tier
-            )
+            app = update_app_fields(session, key, status=body.status, tier=body.tier)
         except AppValidationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return _app_detail(session, app)
@@ -686,11 +663,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         job_id = enqueue(session, "refresh_app", key)
         if job_id is None:
             raise HTTPException(status_code=409, detail="job already queued")
-        session.add(
-            AuditRow(
-                actor="management", action="app.refresh", key=key, detail={}
-            )
-        )
+        session.add(AuditRow(actor="management", action="app.refresh", key=key, detail={}))
         session.commit()
         return {"job_id": job_id}
 
@@ -711,20 +684,14 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         if release is None:
             raise HTTPException(status_code=409, detail="no published release")
         download = release.download or {}
-        if (
-            download.get("type") != "direct"
-            or not download.get("url")
-            or download.get("sha256")
-        ):
+        if download.get("type") != "direct" or not download.get("url") or download.get("sha256"):
             raise HTTPException(
                 status_code=409, detail="release already has a hash or is not direct"
             )
         job_id = enqueue(session, "hash_release", key)
         if job_id is None:
             raise HTTPException(status_code=409, detail="hash job already queued")
-        session.add(
-            AuditRow(actor="management", action="app.hash", key=key, detail={})
-        )
+        session.add(AuditRow(actor="management", action="app.hash", key=key, detail={}))
         session.commit()
         return {"job_id": job_id}
 
@@ -739,9 +706,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         job_id = enqueue(session, "probe_release", key)
         if job_id is None:
             raise HTTPException(status_code=409, detail="probe job already queued")
-        session.add(
-            AuditRow(actor="management", action="app.probe", key=key, detail={})
-        )
+        session.add(AuditRow(actor="management", action="app.probe", key=key, detail={}))
         session.commit()
         return {"job_id": job_id}
 
@@ -783,11 +748,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         row = session.get(OverrideRow, key)
         if row is not None:
             session.delete(row)
-            session.add(
-                AuditRow(
-                    actor="management", action="override.delete", key=key
-                )
-            )
+            session.add(AuditRow(actor="management", action="override.delete", key=key))
             session.commit()
         return {"ok": True}
 
@@ -898,10 +859,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         keys = {job.key for job in jobs if job.key != "__maintenance__"}
         if not keys:
             return {}
-        return {
-            app.key: app
-            for app in session.scalars(select(AppRow).where(AppRow.key.in_(keys)))
-        }
+        return {app.key: app for app in session.scalars(select(AppRow).where(AppRow.key.in_(keys)))}
 
     @router.get("/jobs")
     def list_jobs(
@@ -931,11 +889,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         job = session.get(JobRow, job_id)
         if job is None:
             raise HTTPException(status_code=404, detail="not found")
-        app = (
-            None
-            if job.key == "__maintenance__"
-            else session.get(AppRow, job.key)
-        )
+        app = None if job.key == "__maintenance__" else session.get(AppRow, job.key)
         release = (
             None
             if app is None
@@ -948,13 +902,11 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         )
         evidence_count = (
             session.scalar(
-                select(func.count())
-                .select_from(EvidenceRow)
-                .where(EvidenceRow.job_id == job.id)
+                select(func.count()).select_from(EvidenceRow).where(EvidenceRow.job_id == job.id)
             )
             or 0
         )
-        label, description = _job_type(job.type)
+        _label, description = _job_type(job.type)
         payload = job.payload if isinstance(job.payload, dict) else {}
         item = _job_item(job, app)
         item.update(
@@ -1000,9 +952,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
     ) -> dict:
         if session.get(JobRow, job_id) is None:
             raise HTTPException(status_code=404, detail="not found")
-        rows = session.scalars(
-            select(EvidenceRow).where(EvidenceRow.job_id == job_id)
-        ).all()
+        rows = session.scalars(select(EvidenceRow).where(EvidenceRow.job_id == job_id)).all()
         return {
             "items": [
                 {
@@ -1028,9 +978,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         path = Path(row.path).resolve()
         if not path.is_relative_to(base) or not path.is_file():
             raise HTTPException(status_code=404, detail="not found")
-        media_type = EVIDENCE_MEDIA_TYPES.get(
-            path.suffix.lower(), "application/octet-stream"
-        )
+        media_type = EVIDENCE_MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream")
         return FileResponse(path, media_type=media_type)
 
     @router.get("/site-requests")
@@ -1039,11 +987,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         _: Annotated[dict, Depends(require_session)],
         status: str | None = None,
     ) -> dict:
-        stmt = (
-            select(SiteRequestRow)
-            .order_by(SiteRequestRow.created_at.desc())
-            .limit(100)
-        )
+        stmt = select(SiteRequestRow).order_by(SiteRequestRow.created_at.desc()).limit(100)
         if status:
             stmt = stmt.where(SiteRequestRow.status == status)
         return {
@@ -1092,15 +1036,11 @@ def build_management_router(get_session, get_settings) -> APIRouter:
     ) -> dict:
         settings = get_settings()
         if not settings.signing_key_b64:
-            raise HTTPException(
-                status_code=400, detail="SIGNING_KEY_B64 not configured"
-            )
+            raise HTTPException(status_code=400, detail="SIGNING_KEY_B64 not configured")
         try:
             key = SigningKey(base64.b64decode(settings.signing_key_b64))
         except (ValueError, TypeError, binascii.Error, CryptoError) as exc:
-            raise HTTPException(
-                status_code=400, detail="invalid SIGNING_KEY_B64"
-            ) from exc
+            raise HTTPException(status_code=400, detail="invalid SIGNING_KEY_B64") from exc
         version = publish_catalog(
             session,
             key,
@@ -1148,26 +1088,16 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         session: Annotated[Session, Depends(session_dep)],
         _: Annotated[None, Depends(require_csrf)],
     ) -> dict:
-        if (
-            not body.all
-            and body.older_than_days is not None
-            and body.older_than_days < 1
-        ):
-            raise HTTPException(
-                status_code=400, detail="older_than_days must be at least 1"
-            )
+        if not body.all and body.older_than_days is not None and body.older_than_days < 1:
+            raise HTTPException(status_code=400, detail="older_than_days must be at least 1")
         settings = get_settings()
         if body.all:
             retention_days = 0
         elif body.older_than_days is not None:
             retention_days = body.older_than_days
         else:
-            retention_days = load_effective_settings(
-                session, settings
-            ).evidence_retention_days
-        removed = purge_evidence(
-            session, Path(settings.evidence_dir), utcnow(), retention_days
-        )
+            retention_days = load_effective_settings(session, settings).evidence_retention_days
+        removed = purge_evidence(session, Path(settings.evidence_dir), utcnow(), retention_days)
         session.add(
             AuditRow(
                 actor="management",
@@ -1189,9 +1119,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         _: Annotated[None, Depends(require_csrf)],
     ) -> dict:
         if not 1 <= body.keep <= 100:
-            raise HTTPException(
-                status_code=400, detail="keep must be between 1 and 100"
-            )
+            raise HTTPException(status_code=400, detail="keep must be between 1 and 100")
         settings = get_settings()
         removed = LocalStorage(settings.storage_root).prune(body.keep)
         session.add(
@@ -1212,19 +1140,13 @@ def build_management_router(get_session, get_settings) -> APIRouter:
     ) -> dict:
         invalid = [status for status in body.statuses if status not in ("done", "failed")]
         if invalid:
-            raise HTTPException(
-                status_code=400, detail="statuses may only contain done and failed"
-            )
+            raise HTTPException(status_code=400, detail="statuses may only contain done and failed")
         if body.older_than_days < 1:
-            raise HTTPException(
-                status_code=400, detail="older_than_days must be at least 1"
-            )
+            raise HTTPException(status_code=400, detail="older_than_days must be at least 1")
         settings = get_settings()
         cutoff = utcnow() - timedelta(days=body.older_than_days)
         jobs = session.scalars(
-            select(JobRow).where(
-                JobRow.status.in_(body.statuses), JobRow.created_at < cutoff
-            )
+            select(JobRow).where(JobRow.status.in_(body.statuses), JobRow.created_at < cutoff)
         ).all()
         job_ids = [job.id for job in jobs]
         if job_ids:
@@ -1269,9 +1191,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         _: Annotated[None, Depends(require_csrf)],
     ) -> dict:
         if body.older_than_days < 1:
-            raise HTTPException(
-                status_code=400, detail="older_than_days must be at least 1"
-            )
+            raise HTTPException(status_code=400, detail="older_than_days must be at least 1")
         cutoff = utcnow() - timedelta(days=body.older_than_days)
         result = session.execute(delete(AuditRow).where(AuditRow.created_at < cutoff))
         removed = result.rowcount or 0
@@ -1304,9 +1224,7 @@ def build_management_router(get_session, get_settings) -> APIRouter:
             stmt = stmt.where(AuditRow.action == action)
         if key:
             stmt = stmt.where(AuditRow.key == key)
-        rows = session.scalars(
-            stmt.order_by(AuditRow.id.desc()).limit(min(limit, 200))
-        ).all()
+        rows = session.scalars(stmt.order_by(AuditRow.id.desc()).limit(min(limit, 200))).all()
         return {
             "items": [
                 {
@@ -1332,9 +1250,9 @@ def build_management_router(get_session, get_settings) -> APIRouter:
         if status:
             stmt = stmt.where(KeywordResearchRow.status == status)
         rows = session.scalars(
-            stmt.order_by(
-                KeywordResearchRow.created_at.desc(), KeywordResearchRow.id.desc()
-            ).limit(limit)
+            stmt.order_by(KeywordResearchRow.created_at.desc(), KeywordResearchRow.id.desc()).limit(
+                limit
+            )
         ).all()
         return {"items": [_keyword_research_item(row) for row in rows]}
 

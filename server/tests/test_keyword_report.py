@@ -16,9 +16,7 @@ from app.models import KeywordSearchRow
 
 
 def _client(monkeypatch, tmp_path, **env):
-    monkeypatch.setenv(
-        "SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii")
-    )
+    monkeypatch.setenv("SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii"))
     monkeypatch.setenv("SIGNING_KEY_ID", "test-2026-11")
     monkeypatch.setenv("KEYWORD_REPORT_RATE_LIMIT", "2")
     monkeypatch.setenv("KEYWORD_REPORT_DAILY_LIMIT", "10")

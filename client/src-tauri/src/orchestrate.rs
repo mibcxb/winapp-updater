@@ -274,9 +274,15 @@ mod tests {
 
     #[test]
     fn item_uses_executable_path_for_icon() {
-        let app = local_app(Some(r"C:\Apps\Example\example.exe"), Some(r"C:\Apps\Example"));
+        let app = local_app(
+            Some(r"C:\Apps\Example\example.exe"),
+            Some(r"C:\Apps\Example"),
+        );
         let item = to_item(&app, &catalog_entry(), Confidence::High, false);
-        assert_eq!(item.icon_path.as_deref(), Some(r"C:\Apps\Example\example.exe"));
+        assert_eq!(
+            item.icon_path.as_deref(),
+            Some(r"C:\Apps\Example\example.exe")
+        );
     }
 
     #[test]

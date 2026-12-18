@@ -24,7 +24,11 @@ def test_session_tamper_and_expiry():
     assert verify_session(token, "s" * 32)["csrf"] == "abc"
     assert verify_session(token + "x", "s" * 32) is None
     expired = sign_session(
-        {"sub": "management", "csrf": "abc", "exp": int((datetime.now(UTC) - timedelta(seconds=1)).timestamp())},
+        {
+            "sub": "management",
+            "csrf": "abc",
+            "exp": int((datetime.now(UTC) - timedelta(seconds=1)).timestamp()),
+        },
         "s" * 32,
     )
     assert verify_session(expired, "s" * 32) is None

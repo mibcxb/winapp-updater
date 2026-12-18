@@ -167,9 +167,7 @@ def _refresh_app(session: Session, app: AppRow, deps: Deps, job_id: int) -> dict
                 max_bytes=deps.probe_max_bytes,
             )
         except Exception as exc:  # noqa: BLE001 - probing is best effort
-            logger.warning(
-                "binary.probe_failed", error=str(exc), app_key=app.key
-            )
+            logger.warning("binary.probe_failed", error=str(exc), app_key=app.key)
         else:
             if meta.kind and candidate.kind is None:
                 candidate.kind = meta.kind
@@ -462,9 +460,7 @@ def _analyze_site(session: Session, job: JobRow, deps: Deps) -> None:
                 candidate.evidence,
             )
         except Exception as exc:  # noqa: BLE001 - evidence failure must not fail analysis
-            logger.warning(
-                "evidence.record_failed", error=str(exc), analysis_id=analysis.id
-            )
+            logger.warning("evidence.record_failed", error=str(exc), analysis_id=analysis.id)
         outcome = evaluate(
             candidate,
             previous_version,
@@ -507,9 +503,7 @@ def _analyze_site(session: Session, job: JobRow, deps: Deps) -> None:
         raise
 
 
-def _record_result(
-    session: Session, job: JobRow, result: dict, started: float
-) -> None:
+def _record_result(session: Session, job: JobRow, result: dict, started: float) -> None:
     payload = dict(job.payload or {})
     payload["result"] = result
     payload["duration_ms"] = round((time.monotonic() - started) * 1000, 2)
@@ -520,10 +514,7 @@ def _record_result(
 
 def _probe_release(session: Session, app: AppRow, deps: Deps) -> dict:
     latest = session.scalar(
-        select(ReleaseRow)
-        .where(ReleaseRow.key == app.key)
-        .order_by(ReleaseRow.id.desc())
-        .limit(1)
+        select(ReleaseRow).where(ReleaseRow.key == app.key).order_by(ReleaseRow.id.desc()).limit(1)
     )
     download = (latest.download or {}) if latest is not None else {}
     url = download.get("url")
@@ -611,8 +602,7 @@ def _probe_release(session: Session, app: AppRow, deps: Deps) -> dict:
     result = {
         "outcome": "published" if outcome.publish else "persisted",
         "message": (
-            f"手动探测出版本 {meta.version}"
-            + ("，已发布" if outcome.publish else "，等待发布门控")
+            f"手动探测出版本 {meta.version}" + ("，已发布" if outcome.publish else "，等待发布门控")
         ),
         "version": meta.version,
         "status": app.status,
@@ -621,9 +611,7 @@ def _probe_release(session: Session, app: AppRow, deps: Deps) -> dict:
         "reasons": outcome.reasons,
     }
     if outcome.publish:
-        version = publish_catalog(
-            session, deps.signing_key, deps.key_id, deps.storage
-        )
+        version = publish_catalog(session, deps.signing_key, deps.key_id, deps.storage)
         result["catalog_version"] = version
     return result
 
@@ -724,9 +712,7 @@ def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
     except RobotsDisallowed:
         logger.info("job.robots_disallowed", job_id=job.id)
         if job.type == "analyze_site":
-            analysis = session.get(
-                AnalysisRow, job.key.removeprefix("analysis/")
-            )
+            analysis = session.get(AnalysisRow, job.key.removeprefix("analysis/"))
             if analysis is not None:
                 analysis.status = "failed"
                 analysis.error = "robots disallowed"
@@ -752,9 +738,7 @@ def handle_job(session: Session, job: JobRow, deps: Deps) -> None:
         logger.warning("job.failed", error=str(exc), job_id=job.id)
         fail(session, job.id, str(exc))
         if job.type == "analyze_site" and job.attempts >= MAX_ATTEMPTS:
-            analysis = session.get(
-                AnalysisRow, job.key.removeprefix("analysis/")
-            )
+            analysis = session.get(AnalysisRow, job.key.removeprefix("analysis/"))
             if analysis is not None:
                 analysis.status = "failed"
                 session.commit()

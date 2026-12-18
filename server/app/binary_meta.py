@@ -47,7 +47,7 @@ def _pe_metadata(path: Path) -> tuple[str | None, str | None, str | None]:
         pe.parse_data_directories(
             directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]]
         )
-    except Exception:  # noqa: BLE001 - malformed resource tables are common
+    except Exception:  # noqa: BLE001, S110 - malformed resource tables are common
         pass
 
     strings: dict[str, str] = {}
@@ -68,9 +68,7 @@ def _pe_metadata(path: Path) -> tuple[str | None, str | None, str | None]:
         if fixed:
             ms = fixed[0].dwFileVersionMS
             ls = fixed[0].dwFileVersionLS
-            version = clean_version(
-                f"{ms >> 16}.{ms & 0xFFFF}.{ls >> 16}.{ls & 0xFFFF}"
-            )
+            version = clean_version(f"{ms >> 16}.{ms & 0xFFFF}.{ls >> 16}.{ls & 0xFFFF}")
     return version, strings.get("productname"), strings.get("companyname")
 
 
@@ -109,9 +107,7 @@ def parse_summary_information(buffer: bytes) -> dict[int, str]:
     section_offset = int.from_bytes(buffer[44:48], "little")
     if section_offset + 8 > len(buffer):
         return {}
-    count = int.from_bytes(
-        buffer[section_offset + 4 : section_offset + 8], "little"
-    )
+    count = int.from_bytes(buffer[section_offset + 4 : section_offset + 8], "little")
     entries: list[tuple[int, int]] = []
     position = section_offset + 8
     for _ in range(count):
@@ -127,9 +123,9 @@ def parse_summary_information(buffer: bytes) -> dict[int, str]:
         if prop_id == 1 and offset + 6 <= len(buffer):
             value_type = int.from_bytes(buffer[offset : offset + 4], "little")
             if value_type == 2:
-                codepage = int.from_bytes(
-                    buffer[offset + 4 : offset + 6], "little", signed=True
-                ) & 0xFFFF
+                codepage = (
+                    int.from_bytes(buffer[offset + 4 : offset + 6], "little", signed=True) & 0xFFFF
+                )
 
     properties: dict[int, str] = {}
     for prop_id, offset in entries:

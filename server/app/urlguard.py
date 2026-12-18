@@ -343,9 +343,7 @@ def download_to_temp(
                         try:
                             next_url = str(httpx.URL(current).join(location))
                         except httpx.InvalidURL as exc:
-                            raise UrlRejected(
-                                f"invalid redirect: {location}"
-                            ) from exc
+                            raise UrlRejected(f"invalid redirect: {location}") from exc
                         if allow_public_redirects:
                             next_url = validate_public_url(next_url, resolver)
                             next_host = urlsplit(next_url).hostname or ""
@@ -358,9 +356,7 @@ def download_to_temp(
                         continue
                     if resp.status_code != 200:
                         raise UrlRejected(f"download status {resp.status_code}")
-                    content_type = (
-                        resp.headers.get("content-type", "").split(";")[0].strip()
-                    )
+                    content_type = resp.headers.get("content-type", "").split(";")[0].strip()
                     hasher = hashlib.sha256()
                     size = 0
                     for chunk in resp.iter_bytes():

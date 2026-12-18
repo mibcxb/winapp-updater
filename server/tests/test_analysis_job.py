@@ -356,9 +356,7 @@ def test_reload_if_needed_rebuilds_and_closes_old_crawler(monkeypatch):
     seen: dict = {}
 
     monkeypatch.setattr(worker_module, "get_runtime_version", lambda session: 5)
-    monkeypatch.setattr(
-        worker_module, "load_effective_settings", lambda session, env: new_settings
-    )
+    monkeypatch.setattr(worker_module, "load_effective_settings", lambda session, env: new_settings)
 
     def fake_build(settings):
         seen["settings"] = settings
@@ -392,9 +390,7 @@ def test_reload_if_needed_keeps_old_deps_when_build_fails(monkeypatch):
     new_settings = replace(Settings.from_env(), max_jobs_per_minute=7)
 
     monkeypatch.setattr(worker_module, "get_runtime_version", lambda session: 5)
-    monkeypatch.setattr(
-        worker_module, "load_effective_settings", lambda session, env: new_settings
-    )
+    monkeypatch.setattr(worker_module, "load_effective_settings", lambda session, env: new_settings)
 
     def bad_build(settings):
         raise SystemExit("unsupported SEARCH_PROVIDER")
@@ -422,12 +418,8 @@ def test_reload_if_needed_keeps_old_limiter_when_rate_limit_is_invalid(monkeypat
     built: list[object] = []
 
     monkeypatch.setattr(worker_module, "get_runtime_version", lambda session: 5)
-    monkeypatch.setattr(
-        worker_module, "load_effective_settings", lambda session, env: new_settings
-    )
-    monkeypatch.setattr(
-        worker_module, "build_deps", lambda settings: built.append(settings)
-    )
+    monkeypatch.setattr(worker_module, "load_effective_settings", lambda session, env: new_settings)
+    monkeypatch.setattr(worker_module, "build_deps", lambda settings: built.append(settings))
 
     deps, limiter, version = worker_module._reload_if_needed(
         object(), Settings.from_env(), old_deps, old_limiter, 4
@@ -442,9 +434,7 @@ def test_reload_if_needed_keeps_old_limiter_when_rate_limit_is_invalid(monkeypat
 def test_reload_if_needed_is_noop_when_version_unchanged(monkeypatch):
     called: list = []
     monkeypatch.setattr(worker_module, "get_runtime_version", lambda session: 3)
-    monkeypatch.setattr(
-        worker_module, "build_deps", lambda settings: called.append(settings)
-    )
+    monkeypatch.setattr(worker_module, "build_deps", lambda settings: called.append(settings))
     old_deps = SimpleNamespace(crawler=SimpleNamespace())
     limiter = worker_module.JobRateLimiter(2)
 
@@ -503,9 +493,7 @@ def _make_client(monkeypatch, tmp_path) -> tuple[TestClient, object]:
     monkeypatch.setenv("MANAGEMENT_UI_PASSWORD_HASH", hash_password("pw"))
     monkeypatch.setenv("SESSION_SECRET", "s" * 32)
     monkeypatch.setenv("CONFIG_SECRET", "c" * 32)
-    monkeypatch.setenv(
-        "SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii")
-    )
+    monkeypatch.setenv("SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii"))
     monkeypatch.setenv("EVIDENCE_DIR", str(tmp_path / "evidence"))
     engine = _engine()
     app = create_app(engine=engine, admin_token="secret", storage_root=str(tmp_path))
@@ -528,8 +516,7 @@ def test_analyses_endpoints_require_session(managed):
     assert client.get(ANALYSES_URL).status_code == 401
     assert client.get(f"{ANALYSES_URL}/{'0' * 32}").status_code == 401
     assert (
-        client.post(ANALYSES_URL, json={"target_type": "app", "app_key": "demo"}).status_code
-        == 401
+        client.post(ANALYSES_URL, json={"target_type": "app", "app_key": "demo"}).status_code == 401
     )
 
 
@@ -585,9 +572,7 @@ def test_create_get_and_list_analysis(managed):
     )
     assert missing_app.status_code == 400
 
-    without_csrf = client.post(
-        ANALYSES_URL, json={"target_type": "app", "app_key": "demo"}
-    )
+    without_csrf = client.post(ANALYSES_URL, json={"target_type": "app", "app_key": "demo"})
     assert without_csrf.status_code == 403
 
 

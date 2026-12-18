@@ -1,4 +1,4 @@
-import pytest
+from typing import ClassVar
 
 from app import binary_meta
 from app.binary_meta import (
@@ -62,7 +62,7 @@ def test_parse_summary_information_reads_product_version():
 
 def test_pe_metadata_reads_string_table(monkeypatch):
     class Table:
-        entries = {
+        entries: ClassVar[dict[bytes, bytes]] = {
             b"FileVersion": b"1.2.3.4",
             b"ProductVersion": b"1.2.3",
             b"ProductName": b"Demo",
@@ -70,11 +70,11 @@ def test_pe_metadata_reads_string_table(monkeypatch):
         }
 
     class Entry:
-        StringTable = [Table()]
+        StringTable: ClassVar[list[Table]] = [Table()]
 
     class FakePe:
-        FileInfo = [[Entry()]]
-        VS_FIXEDFILEINFO = []
+        FileInfo: ClassVar[list[list[Entry]]] = [[Entry()]]
+        VS_FIXEDFILEINFO: ClassVar[list[object]] = []
 
         def parse_data_directories(self, directories):
             return None

@@ -80,9 +80,7 @@ class Settings:
             download_hash_max_bytes=int(
                 os.getenv("DOWNLOAD_HASH_MAX_BYTES", str(200 * 1024 * 1024))
             ),
-            binary_probe_max_bytes=int(
-                os.getenv("BINARY_PROBE_MAX_BYTES", str(500 * 1024 * 1024))
-            ),
+            binary_probe_max_bytes=int(os.getenv("BINARY_PROBE_MAX_BYTES", str(500 * 1024 * 1024))),
             binary_probe_manual_max_bytes=int(
                 os.getenv("BINARY_PROBE_MANUAL_MAX_BYTES", str(2 * 1024 * 1024 * 1024))
             ),
@@ -95,15 +93,11 @@ class Settings:
             keyword_research_enabled=os.getenv("KEYWORD_RESEARCH_ENABLED", "true").lower()
             not in ("0", "false", "no"),
             keyword_research_hour=int(os.getenv("KEYWORD_RESEARCH_HOUR", "3")),
-            keyword_research_max_keywords=int(
-                os.getenv("KEYWORD_RESEARCH_MAX_KEYWORDS", "50")
-            ),
+            keyword_research_max_keywords=int(os.getenv("KEYWORD_RESEARCH_MAX_KEYWORDS", "50")),
             keyword_research_queries_per_keyword=int(
                 os.getenv("KEYWORD_RESEARCH_QUERIES_PER_KEYWORD", "2")
             ),
-            keyword_research_cooldown_days=int(
-                os.getenv("KEYWORD_RESEARCH_COOLDOWN_DAYS", "30")
-            ),
+            keyword_research_cooldown_days=int(os.getenv("KEYWORD_RESEARCH_COOLDOWN_DAYS", "30")),
             keyword_retention_days=int(os.getenv("KEYWORD_RETENTION_DAYS", "180")),
             keyword_report_rate_limit=int(os.getenv("KEYWORD_REPORT_RATE_LIMIT", "20")),
             keyword_report_daily_limit=int(os.getenv("KEYWORD_REPORT_DAILY_LIMIT", "100")),

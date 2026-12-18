@@ -66,7 +66,9 @@ impl Default for Settings {
 
 fn portable_dir_for(exe: &Path) -> Option<PathBuf> {
     let base = exe.parent()?;
-    base.join("portable.flag").is_file().then(|| base.join("data"))
+    base.join("portable.flag")
+        .is_file()
+        .then(|| base.join("data"))
 }
 
 pub fn data_dir() -> PathBuf {

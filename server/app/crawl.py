@@ -16,11 +16,10 @@ import httpx
 from app.urlguard import MAX_REDIRECTS, REDIRECT_STATUSES, UrlRejected, pin_url, validate_url
 
 
-def _robots_get(
-    url: str, headers: dict[str, str], extensions: dict[str, str]
-) -> httpx.Response:
+def _robots_get(url: str, headers: dict[str, str], extensions: dict[str, str]) -> httpx.Response:
     with httpx.Client(follow_redirects=False, timeout=10) as client:
         return client.get(url, headers=headers, extensions=extensions)
+
 
 MAX_TEXT_CHARS = 12000
 MAX_HTML_CHARS = 500_000

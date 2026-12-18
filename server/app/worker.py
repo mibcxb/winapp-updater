@@ -122,9 +122,7 @@ def _reload_if_needed(
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - keep serving old config
         # Bad runtime values must not crash-loop the worker: log once and keep
         # the previous deps/limiter until the next settings version change.
-        logger.error(
-            "runtime.reload_failed", error=str(exc), version=current
-        )
+        logger.error("runtime.reload_failed", error=str(exc), version=current)
         return deps, limiter, current
     close = getattr(deps.crawler, "close", None)
     if callable(close):
@@ -132,9 +130,7 @@ def _reload_if_needed(
     return new_deps, new_limiter, current
 
 
-def _initial_state(
-    session, env: Settings
-) -> tuple[Deps, JobRateLimiter, int]:
+def _initial_state(session, env: Settings) -> tuple[Deps, JobRateLimiter, int]:
     effective = load_effective_settings(session, env)
     deps = build_deps(effective)
     limiter = JobRateLimiter(effective.max_jobs_per_minute)

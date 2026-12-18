@@ -67,9 +67,7 @@ def _validate_key(key: str) -> str:
     if any(not segment for segment in segments):
         raise AppValidationError("key must not contain empty segments")
     if any(_KEY_SEGMENT_RE.match(segment) is None for segment in segments):
-        raise AppValidationError(
-            "key segments must match ^[a-z0-9][a-z0-9._-]*$ separated by '/'"
-        )
+        raise AppValidationError("key segments must match ^[a-z0-9][a-z0-9._-]*$ separated by '/'")
     return key
 
 
@@ -145,9 +143,7 @@ def update_app_fields(
     if app is None:
         raise AppValidationError(f"app not found: {key}")
     if status is not None and status not in APP_STATUSES:
-        raise AppValidationError(
-            "status must be one of active, landing, stale, unresolved"
-        )
+        raise AppValidationError("status must be one of active, landing, stale, unresolved")
     if tier is not None and not tier.strip():
         raise AppValidationError("tier must not be empty")
 

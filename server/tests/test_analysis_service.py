@@ -166,9 +166,7 @@ def _actions(session: Session) -> list[str]:
 def test_create_analysis_app_uses_official_site_and_enqueues(session):
     _app(session)
 
-    row = analysis_service.create_analysis(
-        session, target_type="app", app_key="demo", url=None
-    )
+    row = analysis_service.create_analysis(session, target_type="app", app_key="demo", url=None)
 
     assert row.id and len(row.id) == 32
     assert row.target_type == "app"
@@ -192,9 +190,7 @@ def test_create_analysis_app_uses_official_site_and_enqueues(session):
 def test_create_analysis_app_falls_back_to_download_page(session):
     _app(session, official_site=None, download_page="https://demo.com/download")
 
-    row = analysis_service.create_analysis(
-        session, target_type="app", app_key="demo", url=None
-    )
+    row = analysis_service.create_analysis(session, target_type="app", app_key="demo", url=None)
 
     assert row.url == "https://demo.com/download"
 
@@ -218,9 +214,7 @@ def test_create_analysis_rejects_invalid_inputs(session, kwargs):
 def test_create_analysis_app_without_any_site_conflicts(session):
     _app(session, official_site=None, download_page=None)
     with pytest.raises(analysis_service.AnalysisConflict):
-        analysis_service.create_analysis(
-            session, target_type="app", app_key="demo", url=None
-        )
+        analysis_service.create_analysis(session, target_type="app", app_key="demo", url=None)
 
 
 def test_create_analysis_url_validates_host(session, monkeypatch):
@@ -369,9 +363,7 @@ def test_url_analysis_requires_app_key(session, settings):
         )
 
 
-def test_url_analysis_persists_app_key_on_adoption(
-    session, settings, monkeypatch
-):
+def test_url_analysis_persists_app_key_on_adoption(session, settings, monkeypatch):
     _app(session, key="vendor/product")
     row = _analysis(session, app_key=None, target_type="url")
     _patch_evaluate(monkeypatch, _gate(publish=False, persist=True))
@@ -411,9 +403,7 @@ def test_adopt_unknown_app_conflicts(session, settings):
 # ---------------------------------------------------------------------------
 
 
-def test_off_domain_download_conflicts_without_allow_host(
-    session, settings, monkeypatch
-):
+def test_off_domain_download_conflicts_without_allow_host(session, settings, monkeypatch):
     app = _app(session)
     row = _analysis(
         session,
@@ -466,9 +456,7 @@ def test_allow_host_adds_domain_and_writes_release(session, settings, monkeypatc
     assert _latest_release(session).published is True
     assert result["status"] == "adopted"
 
-    audit = next(
-        a for a in session.query(AuditRow).all() if a.action == "analysis.adopt"
-    )
+    audit = next(a for a in session.query(AuditRow).all() if a.action == "analysis.adopt")
     assert audit.detail["allowed_host"] == "other.com"
 
 
@@ -495,9 +483,7 @@ def test_source_domain_is_added_to_official_hosts(session, settings, monkeypatch
     assert session.get(OverrideRow, app.key) is None
 
 
-def test_allowed_download_host_is_reused_from_existing_override(
-    session, settings, monkeypatch
-):
+def test_allowed_download_host_is_reused_from_existing_override(session, settings, monkeypatch):
     app = _app(session)
     session.add(
         OverrideRow(
@@ -591,9 +577,7 @@ def test_force_publishes_when_persist_without_publish(session, settings, monkeyp
     assert release is not None and release.published is True
     assert session.get(AnalysisRow, row.id).adopted_mode == "force"
 
-    audit = next(
-        a for a in session.query(AuditRow).all() if a.action == "analysis.adopt"
-    )
+    audit = next(a for a in session.query(AuditRow).all() if a.action == "analysis.adopt")
     assert audit.detail["note"] == "manual override"
 
 
@@ -658,9 +642,7 @@ def test_manual_verify_uses_required_hits_and_publishes(session, settings, monke
     assert result["catalog_version"]
     assert _latest_release(session).published is True
 
-    audit = next(
-        a for a in session.query(AuditRow).all() if a.action == "analysis.adopt"
-    )
+    audit = next(a for a in session.query(AuditRow).all() if a.action == "analysis.adopt")
     assert audit.detail["note"] == "checked by hand"
 
 
@@ -725,9 +707,7 @@ def test_save_conflicts_when_not_persistable(session, settings, monkeypatch):
         )
 
 
-def test_save_keeps_existing_published_release_published(
-    session, settings, monkeypatch
-):
+def test_save_keeps_existing_published_release_published(session, settings, monkeypatch):
     _app(session)
     existing = ReleaseRow(
         key="demo",
@@ -756,9 +736,7 @@ def test_save_keeps_existing_published_release_published(
     assert refreshed.published is True
 
 
-def test_publish_sets_active_status_for_unresolved_app(
-    session, settings, monkeypatch
-):
+def test_publish_sets_active_status_for_unresolved_app(session, settings, monkeypatch):
     app = _app(session, status="unresolved")
     row = _analysis(session)
     _patch_evaluate(monkeypatch, _gate(publish=True, persist=True, status="active"))
@@ -777,9 +755,7 @@ def test_publish_sets_active_status_for_unresolved_app(
     assert refreshed.last_run_at is not None
 
 
-def test_publish_sets_landing_status_for_unresolved_app(
-    session, settings, monkeypatch
-):
+def test_publish_sets_landing_status_for_unresolved_app(session, settings, monkeypatch):
     app = _app(session, status="unresolved")
     row = _analysis(session)
     _patch_evaluate(
@@ -852,15 +828,9 @@ def test_adopt_merges_existing_override(session, settings, monkeypatch):
     assert override.patch["display_name"] == "Custom Demo"
     assert override.patch["official_site"] == "https://custom.example.com/"
 
-    audit = next(
-        a for a in session.query(AuditRow).all() if a.action == "analysis.adopt"
-    )
-    assert audit.detail["override"]["before"]["download_page"] == (
-        "https://old.example.com/"
-    )
-    assert audit.detail["override"]["after"]["download_page"] == (
-        "https://demo.com/download"
-    )
+    audit = next(a for a in session.query(AuditRow).all() if a.action == "analysis.adopt")
+    assert audit.detail["override"]["before"]["download_page"] == ("https://old.example.com/")
+    assert audit.detail["override"]["after"]["download_page"] == ("https://demo.com/download")
 
 
 def test_adopt_reconstructs_candidate_sha256(session, settings, monkeypatch):
@@ -892,9 +862,7 @@ def test_catalog_failure_rolls_back_published_state(session, settings, monkeypat
 
     monkeypatch.setattr(analysis_service, "publish_catalog", boom)
 
-    with pytest.raises(
-        analysis_service.AnalysisConflict, match="catalog publish failed"
-    ):
+    with pytest.raises(analysis_service.AnalysisConflict, match="catalog publish failed"):
         analysis_service.adopt_analysis(
             session,
             row.id,
@@ -934,9 +902,7 @@ def test_publish_conflicts_without_signing_key(session, settings, monkeypatch):
     _patch_evaluate(monkeypatch, _gate(publish=True, persist=True))
     settings = replace(settings, signing_key_b64="")
 
-    with pytest.raises(
-        analysis_service.AnalysisConflict, match="SIGNING_KEY_B64 not configured"
-    ):
+    with pytest.raises(analysis_service.AnalysisConflict, match="SIGNING_KEY_B64 not configured"):
         analysis_service.adopt_analysis(
             session,
             row.id,
@@ -955,9 +921,7 @@ def test_publish_conflicts_with_malformed_signing_key(session, settings, monkeyp
     _patch_evaluate(monkeypatch, _gate(publish=True, persist=True))
     settings = replace(settings, signing_key_b64="not-base64")
 
-    with pytest.raises(
-        analysis_service.AnalysisConflict, match="SIGNING_KEY_B64 invalid"
-    ):
+    with pytest.raises(analysis_service.AnalysisConflict, match="SIGNING_KEY_B64 invalid"):
         analysis_service.adopt_analysis(
             session,
             row.id,
@@ -970,19 +934,13 @@ def test_publish_conflicts_with_malformed_signing_key(session, settings, monkeyp
     assert _latest_release(session) is None
 
 
-def test_publish_conflicts_with_wrong_length_signing_key(
-    session, settings, monkeypatch
-):
+def test_publish_conflicts_with_wrong_length_signing_key(session, settings, monkeypatch):
     _app(session)
     row = _analysis(session)
     _patch_evaluate(monkeypatch, _gate(publish=True, persist=True))
-    settings = replace(
-        settings, signing_key_b64=base64.b64encode(b"short").decode("ascii")
-    )
+    settings = replace(settings, signing_key_b64=base64.b64encode(b"short").decode("ascii"))
 
-    with pytest.raises(
-        analysis_service.AnalysisConflict, match="SIGNING_KEY_B64 invalid"
-    ):
+    with pytest.raises(analysis_service.AnalysisConflict, match="SIGNING_KEY_B64 invalid"):
         analysis_service.adopt_analysis(
             session,
             row.id,

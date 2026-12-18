@@ -200,9 +200,7 @@ def test_parse_auto_approves_github_release(tmp_path, monkeypatch):
             {"download_page_url": "https://github.com/demo/demo/releases"},
             {
                 "version": "2.0",
-                "download_url": (
-                    "https://github.com/demo/demo/releases/download/v2.0/demo.exe"
-                ),
+                "download_url": ("https://github.com/demo/demo/releases/download/v2.0/demo.exe"),
                 "kind": "exe",
                 "confidence": 0.9,
                 "evidence_quote": "Demo 2.0",
@@ -227,8 +225,6 @@ def test_parse_auto_approves_github_release(tmp_path, monkeypatch):
         "release-assets.githubusercontent.com",
     }
     assert (
-        session.query(JobRow)
-        .filter(JobRow.type == "refresh_app", JobRow.key == app.key)
-        .count()
+        session.query(JobRow).filter(JobRow.type == "refresh_app", JobRow.key == app.key).count()
         == 1
     )

@@ -90,9 +90,7 @@ def load_filter(session: Session) -> dict[str, Any]:
     }
 
 
-def save_filter(
-    session: Session, data: object, *, updated_by: str
-) -> FilterListRow:
+def save_filter(session: Session, data: object, *, updated_by: str) -> FilterListRow:
     cleaned = validate_filter(data)
     row = _row(session)
     if row is None:

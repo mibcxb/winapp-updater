@@ -257,9 +257,7 @@ pub struct LanguagePack {
 fn valid_locale_code(code: &str) -> bool {
     let len = code.len();
     (2..=32).contains(&len)
-        && code
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-')
+        && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
         && !code.starts_with('-')
         && !code.ends_with('-')
 }

@@ -177,9 +177,7 @@ def test_out_of_range_values_are_rejected(session, field, value):
     ensure_runtime_settings(session, env)
 
     with pytest.raises(RuntimeSettingsError):
-        save_runtime_settings(
-            session, {field: value}, updated_by="tester", env=env
-        )
+        save_runtime_settings(session, {field: value}, updated_by="tester", env=env)
 
     assert get_runtime_version(session) == 0
 
@@ -205,9 +203,7 @@ def test_out_of_range_values_are_rejected(session, field, value):
 def test_boundary_values_are_accepted(session, field, value):
     env = make_env()
 
-    row = save_runtime_settings(
-        session, {field: value}, updated_by="tester", env=env
-    )
+    row = save_runtime_settings(session, {field: value}, updated_by="tester", env=env)
 
     assert row.version == 1
     assert load_effective_settings(session, env).__dict__[field] == value

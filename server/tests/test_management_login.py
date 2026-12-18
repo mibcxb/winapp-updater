@@ -39,12 +39,8 @@ def _make_client(
     )
     monkeypatch.setenv("SESSION_SECRET", session_secret)
     monkeypatch.setenv("CONFIG_SECRET", "c" * 32)
-    monkeypatch.setenv(
-        "SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii")
-    )
-    app = create_app(
-        engine=engine or _engine(), admin_token="secret", storage_root=str(tmp_path)
-    )
+    monkeypatch.setenv("SIGNING_KEY_B64", base64.b64encode(bytes([7]) * 32).decode("ascii"))
+    app = create_app(engine=engine or _engine(), admin_token="secret", storage_root=str(tmp_path))
     return TestClient(app)
 
 
@@ -136,9 +132,7 @@ def test_non_ascii_csrf_token_is_rejected(client):
     _login(client)
     # Real servers receive header bytes decoded as Latin-1; httpx only allows
     # ASCII strings, so send the raw non-ASCII byte sequence.
-    response = client.post(
-        LOGOUT_URL, headers={"X-CSRF-Token": "é".encode("latin-1")}
-    )
+    response = client.post(LOGOUT_URL, headers={"X-CSRF-Token": "é".encode("latin-1")})
     assert response.status_code == 403
     assert client.get(SESSION_URL).status_code == 200
 

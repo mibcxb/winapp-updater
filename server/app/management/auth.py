@@ -42,9 +42,7 @@ def hash_password(
 ) -> str:
     if salt is None:
         salt = secrets.token_bytes(16)
-    digest = hashlib.scrypt(
-        password.encode("utf-8"), salt=salt, n=n, r=r, p=p, dklen=_SCRYPT_DKLEN
-    )
+    digest = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=n, r=r, p=p, dklen=_SCRYPT_DKLEN)
     return f"scrypt${n}${r}${p}${_b64encode(salt)}${_b64encode(digest)}"
 
 
@@ -77,9 +75,9 @@ def sign_session(claims: dict, secret: str) -> str:
         payload["iat"] = int(now.timestamp())
     if "exp" not in payload:
         payload["exp"] = int((now + _SESSION_TTL).timestamp())
-    body = json.dumps(
-        payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True
-    ).encode("utf-8")
+    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode(
+        "utf-8"
+    )
     payload_b64 = _b64url_encode(body)
     signature = hmac.new(
         secret.encode("utf-8"), payload_b64.encode("ascii"), hashlib.sha256
@@ -87,9 +85,7 @@ def sign_session(claims: dict, secret: str) -> str:
     return f"{payload_b64}.{_b64url_encode(signature)}"
 
 
-def verify_session(
-    token: str, secret: str, *, now: datetime | None = None
-) -> dict | None:
+def verify_session(token: str, secret: str, *, now: datetime | None = None) -> dict | None:
     if not isinstance(token, str):
         return None
     try:
@@ -121,9 +117,7 @@ def new_csrf() -> str:
 
 
 class LoginLimiter:
-    def __init__(
-        self, max_failures: int = 5, window_s: float = 300, lock_s: float = 300
-    ) -> None:
+    def __init__(self, max_failures: int = 5, window_s: float = 300, lock_s: float = 300) -> None:
         self.max_failures = max_failures
         self.window_s = window_s
         self.lock_s = lock_s

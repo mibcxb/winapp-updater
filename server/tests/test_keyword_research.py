@@ -317,9 +317,7 @@ def test_pick_candidates_rejects_download_aggregators(tmp_path):
     candidates, reason = _pick_candidates(deps, "demo", hits)
 
     assert reason == "candidate found"
-    assert [candidate["official_site"] for candidate in candidates] == [
-        "https://demo.example/"
-    ]
+    assert [candidate["official_site"] for candidate in candidates] == ["https://demo.example/"]
 
 
 def test_pick_candidates_boosts_domain_match_and_sorts(tmp_path):
@@ -372,9 +370,7 @@ def test_pick_candidates_boosts_known_catalog_hosts(tmp_path):
         {},
     )
 
-    candidates, _ = _pick_candidates(
-        deps, "tool", hits, known_hosts={"catalog.example"}
-    )
+    candidates, _ = _pick_candidates(deps, "tool", hits, known_hosts={"catalog.example"})
 
     assert candidates[0]["confidence"] == pytest.approx(0.6)
     assert "目录已收录" in candidates[0]["signals"]
@@ -430,9 +426,7 @@ def test_pick_candidates_matches_model_normalized_url(tmp_path):
 def test_pick_candidates_falls_back_to_same_host_hits(tmp_path):
     hits = [
         SearchHit(url="https://www.voidtools.com/zh-cn/", title="Everything"),
-        SearchHit(
-            url="https://www.voidtools.com/zh-cn/downloads/", title="下载"
-        ),
+        SearchHit(url="https://www.voidtools.com/zh-cn/downloads/", title="下载"),
     ]
     deps = _deps(
         tmp_path,
@@ -455,10 +449,7 @@ def test_pick_candidates_falls_back_to_same_host_hits(tmp_path):
 
     assert reason == "candidate found"
     assert candidates[0]["official_site"] == "https://www.voidtools.com/"
-    assert (
-        candidates[0]["download_page"]
-        == "https://www.voidtools.com/zh-cn/downloads/"
-    )
+    assert candidates[0]["download_page"] == "https://www.voidtools.com/zh-cn/downloads/"
     assert "同域匹配" in candidates[0]["signals"]
 
 
@@ -484,4 +475,3 @@ def test_pick_candidates_rejects_unknown_host(tmp_path):
 
     assert candidates == []
     assert reason == "no matching software"
-

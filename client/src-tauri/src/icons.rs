@@ -460,18 +460,18 @@ pub fn extract_exe_png(exe: &Path) -> Option<Vec<u8>> {
             } else {
                 255
             };
-            rgba.extend_from_slice(&[
-                color[offset + 2],
-                color[offset + 1],
-                color[offset],
-                alpha,
-            ]);
+            rgba.extend_from_slice(&[color[offset + 2], color[offset + 1], color[offset], alpha]);
         }
     }
 
     let image = RgbaImage::from_raw(width as u32, height as u32, rgba)?;
     let image = if width as u32 != ICON_SIZE || height as u32 != ICON_SIZE {
-        image::imageops::resize(&image, ICON_SIZE, ICON_SIZE, image::imageops::FilterType::Lanczos3)
+        image::imageops::resize(
+            &image,
+            ICON_SIZE,
+            ICON_SIZE,
+            image::imageops::FilterType::Lanczos3,
+        )
     } else {
         image
     };
@@ -588,8 +588,7 @@ mod tests {
     fn bmi_buffer_has_room_for_color_table() {
         assert!(
             std::mem::size_of::<BmiBuffer>()
-                >= std::mem::size_of::<BITMAPINFOHEADER>()
-                    + 2 * std::mem::size_of::<RGBQUAD>()
+                >= std::mem::size_of::<BITMAPINFOHEADER>() + 2 * std::mem::size_of::<RGBQUAD>()
         );
     }
 

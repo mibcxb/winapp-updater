@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from app.binary_meta import InstallerMeta
 from app.config import Settings
 from app.crawl import FakeCrawler, Link, Page, RobotsDisallowed
 from app.db import init_db
@@ -18,7 +19,6 @@ from app.scheduler import compute_next_run, enqueue_expire, schedule_due
 from app.search import FakeSearch, SearchHit
 from app.sign import derive_test_key
 from app.urlguard import HeadInfo, UrlRejected
-from app.binary_meta import InstallerMeta
 from app.worker import JobRateLimiter, build_deps
 
 
