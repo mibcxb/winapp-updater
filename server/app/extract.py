@@ -128,12 +128,17 @@ def _llm_evidence(page: Page, step: str, attempt: int, payload: dict) -> Evidenc
     )
 
 
+def _is_download_start_error(exc: Exception) -> bool:
+    return "Download is starting" in str(exc)
+
+
 def extract_release(app: dict, site_url: str, crawler: Crawler, llm: LlmClient) -> Candidate:
     evidence: list[EvidenceItem] = []
     page = crawler.fetch(site_url)
     evidence.extend(_page_evidence(page))
+    direct_download_url: str | None = None
     download_page = pick_download_page(page)
-    if download_page:
+    if download_page and not _is_windows_installer(download_page):
         system, user = build_pick_page_prompt(app, page)
         try:
             choice = llm.complete_json(system, user, {})
@@ -145,8 +150,18 @@ def extract_release(app: dict, site_url: str, crawler: Crawler, llm: LlmClient) 
         picked = _resolve_url(choice.get("download_page_url"), page.url)
         if picked and picked in _resolved_links(page):
             download_page = picked
-        page = crawler.fetch(download_page)
-        evidence.extend(_page_evidence(page))
+    if download_page:
+        if _is_windows_installer(download_page):
+            direct_download_url = download_page
+        else:
+            try:
+                page = crawler.fetch(download_page)
+            except Exception as exc:  # Playwright reports downloads as navigation errors
+                if not _is_download_start_error(exc):
+                    raise
+                direct_download_url = download_page
+            else:
+                evidence.extend(_page_evidence(page))
 
     system, user = build_extract_prompt(app, page)
     data: dict = {}
@@ -173,6 +188,8 @@ def extract_release(app: dict, site_url: str, crawler: Crawler, llm: LlmClient) 
         windows_link = _windows_installer_from_page(page)
         if windows_link:
             download_url = windows_link
+    if direct_download_url and not _is_windows_installer(download_url):
+        download_url = direct_download_url
     size = data.get("size_bytes")
     if isinstance(size, bool) or not isinstance(size, int) or not (0 < size < 2 * 1024**3):
         size = None

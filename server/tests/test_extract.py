@@ -29,6 +29,87 @@ def test_pick_download_page_prefers_same_host_download_link():
     assert pick_download_page(LANDING) == "https://demo.com/download/"
 
 
+def test_direct_installer_link_is_not_fetched_as_html():
+    home = Page(
+        url="https://demo.com/",
+        html="<html>Demo 2.0 下载</html>",
+        text="Demo 2.0 下载",
+        links=[Link(href="https://cdn.demo.com/Demo-2.0-x64.exe", text="下载")],
+    )
+    crawler = FakeCrawler({home.url: home})
+    llm = FakeLlm(
+        [
+            {
+                "version": "2.0",
+                "download_url": "https://cdn.demo.com/Demo-2.0-x64.exe",
+                "file_kind": "exe",
+                "confidence": 0.9,
+                "evidence_quote": "Demo 2.0",
+            }
+        ]
+    )
+
+    cand = extract_release(APP, home.url, crawler, llm)
+
+    assert cand.version == "2.0"
+    assert cand.download_url == "https://cdn.demo.com/Demo-2.0-x64.exe"
+    assert cand.kind == "exe"
+    assert cand.source_url == home.url
+
+
+def test_download_redirect_from_crawler_is_treated_as_direct_download():
+    home = Page(
+        url="https://demo.com/",
+        html="<html>Demo 1.0</html>",
+        text="Demo 1.0",
+        links=[Link(href="https://demo.com/download", text="下载")],
+    )
+
+    class DownloadingCrawler:
+        def fetch(self, url):
+            if url == home.url:
+                return home
+            raise RuntimeError("Page.goto: Download is starting")
+
+    llm = FakeLlm(
+        [
+            {"download_page_url": "https://demo.com/download"},
+            {
+                "version": "1.0",
+                "download_url": None,
+                "confidence": 0.9,
+                "evidence_quote": "Demo 1.0",
+            },
+        ]
+    )
+
+    cand = extract_release(APP, home.url, DownloadingCrawler(), llm)
+
+    assert cand.download_url == "https://demo.com/download"
+    assert cand.kind is None
+    assert cand.source_url == home.url
+
+
+def test_download_page_fetch_error_is_not_masked():
+    home = Page(
+        url="https://demo.com/",
+        html="<html>Demo 1.0</html>",
+        text="Demo 1.0",
+        links=[Link(href="https://demo.com/download", text="下载")],
+    )
+
+    class BrokenCrawler:
+        def fetch(self, url):
+            if url == home.url:
+                return home
+            raise RuntimeError("network exploded")
+
+    llm = FakeLlm([{"download_page_url": "https://demo.com/download"}])
+
+    with pytest.raises(RuntimeError, match="network exploded"):
+        extract_release(APP, home.url, BrokenCrawler(), llm)
+
+
 def test_extract_direct_case_resolves_relative_url():
     crawler = FakeCrawler({LANDING.url: LANDING, DOWNLOAD.url: DOWNLOAD})
     llm = FakeLlm(
