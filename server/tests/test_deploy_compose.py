@@ -111,3 +111,8 @@ def test_compose_is_valid_and_wires_init_and_runtime_services():
     assert "FROM node:22-slim AS management" in dockerfile
     assert "management_dist" in dockerfile
     assert dockerfile.index("AS management") < dockerfile.index("AS base")
+
+
+def test_remote_deploy_prunes_dangling_images():
+    script = (ROOT / "deploy" / "remote_deploy.sh").read_text(encoding="utf-8")
+    assert "docker image prune -f" in script

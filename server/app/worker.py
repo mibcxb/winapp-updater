@@ -14,9 +14,10 @@ from nacl.signing import SigningKey
 
 from app.binary_meta import probe_installer
 from app.config import Settings
-from app.crawl import DomainRateLimiter, PlaywrightCrawler
+from app.crawl import DomainRateLimiter, PlaywrightCrawler, cleanup_playwright_temp
 from app.db import make_engine, session_factory
 from app.evidence import purge_evidence
+from app.jobs import recover_stale_jobs
 from app.llm import OpenAiCompatibleClient
 from app.log import configure_logging
 from app.pipeline import Deps, run_once
@@ -141,9 +142,15 @@ def _initial_state(session, env: Settings) -> tuple[Deps, JobRateLimiter, int]:
 def main() -> None:
     configure_logging()
     settings = Settings.from_env()
+    removed_temp = cleanup_playwright_temp()
+    if removed_temp:
+        logger.info("playwright.temp_cleaned", removed=removed_temp)
     engine = make_engine(settings.database_url)
     factory = session_factory(engine)
     with factory() as session:
+        recovered = recover_stale_jobs(session)
+        if recovered:
+            logger.info("jobs.recovered_stale", count=recovered)
         deps, limiter, runtime_version = _initial_state(session, settings)
     atexit.register(deps.crawler.close)
     worker_id = f"{os.getpid()}-{uuid.uuid4().hex[:6]}"
@@ -168,6 +175,15 @@ def main() -> None:
                         effective.evidence_retention_days,
                     )
                     logger.info("evidence.purged", removed=removed)
+                    removed_temp = cleanup_playwright_temp(
+                        min_age_seconds=600,
+                        include_profiles=False,
+                    )
+                    if removed_temp:
+                        logger.info("playwright.temp_cleaned", removed=removed_temp)
+                    recovered = recover_stale_jobs(session)
+                    if recovered:
+                        logger.info("jobs.recovered_stale", count=recovered)
             else:
                 time.sleep(3)
 

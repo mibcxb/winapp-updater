@@ -10,6 +10,7 @@ from app.models import JobRow, utcnow
 
 ACTIVE = ("queued", "running")
 MAX_ATTEMPTS = 5
+STALE_RUNNING_AFTER = timedelta(hours=2)
 
 
 RETRY_DELAYS = (300, 1800, 7200, 21600, 86400)
@@ -89,6 +90,36 @@ def complete(session: Session, job_id: int) -> None:
         .values(status="done", error=None, locked_by=None, locked_at=None)
     )
     session.commit()
+
+
+def recover_stale_jobs(
+    session: Session,
+    now: datetime | None = None,
+    older_than: timedelta = STALE_RUNNING_AFTER,
+) -> int:
+    """Requeue or fail running jobs whose worker lock is too old."""
+    current = now or utcnow()
+    cutoff = current - older_than
+    recovered = 0
+    rows = session.scalars(select(JobRow).where(JobRow.status == "running")).all()
+    for job in rows:
+        locked = job.locked_at or job.created_at
+        if locked is None:
+            continue
+        if locked.tzinfo is None:
+            locked = locked.replace(tzinfo=UTC)
+        if locked > cutoff:
+            continue
+        job.attempts += 1
+        job.error = "worker lock expired"
+        job.locked_by = None
+        job.locked_at = None
+        job.run_after = current - timedelta(seconds=1)
+        job.status = "failed" if job.attempts >= MAX_ATTEMPTS else "queued"
+        recovered += 1
+    if recovered:
+        session.commit()
+    return recovered
 
 
 def fail(session: Session, job_id: int, error: str) -> int:

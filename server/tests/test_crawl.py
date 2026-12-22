@@ -1,3 +1,4 @@
+import os
 import sys
 import types
 from pathlib import Path
@@ -15,6 +16,7 @@ from app.crawl import (
     _guard_navigation,
     _guard_request,
     _guard_robots_hop,
+    cleanup_playwright_temp,
     same_host,
 )
 from app.urlguard import MAX_REDIRECTS, UrlRejected
@@ -210,11 +212,13 @@ class FakeBrowser:
         self.connected = True
         self.closed = 0
         self.pages = 0
+        self.context_kwargs = {}
 
     def is_connected(self):
         return self.connected
 
     def new_context(self, **kwargs):
+        self.context_kwargs = kwargs
         return FakeContext(self)
 
     def new_page(self, **kwargs):
@@ -278,6 +282,52 @@ def test_reuses_browser_across_fetches(tmp_path, monkeypatch):
     assert second.url == "https://example.com/b"
     assert playwright.chromium.launches == 1
     assert playwright.chromium.browser.pages == 2
+    assert playwright.chromium.browser.context_kwargs["accept_downloads"] is False
 
     crawler.close()
     assert playwright.chromium.browser.closed == 1
+
+
+def test_cleanup_playwright_temp_removes_only_stale_matching_entries(tmp_path):
+    old = 1000
+    old_artifacts = tmp_path / "playwright-artifacts-old"
+    old_profile = tmp_path / "playwright_chromiumdev_profile-old"
+    unrelated = tmp_path / "keep-me"
+    for directory in (old_artifacts, old_profile, unrelated):
+        directory.mkdir()
+        (directory / "file.bin").write_bytes(b"x")
+        os.utime(directory, (old, old))
+
+    recent = tmp_path / "playwright-artifacts-new"
+    recent.mkdir()
+    (recent / "file.bin").write_bytes(b"x")
+
+    assert cleanup_playwright_temp(tmp_path, now=old + 1000) == 2
+    assert not old_artifacts.exists()
+    assert not old_profile.exists()
+    assert unrelated.exists()
+    assert recent.exists()
+
+    assert (
+        cleanup_playwright_temp(
+            tmp_path,
+            now=old + 700,
+            min_age_seconds=600,
+            include_profiles=False,
+        )
+        == 0
+    )
+    (recent / "file.bin").unlink()
+    os.utime(recent, (old, old))
+    (recent / "file.bin").write_bytes(b"x")
+    os.utime(recent, (old, old))
+    assert (
+        cleanup_playwright_temp(
+            tmp_path,
+            now=old + 700,
+            min_age_seconds=600,
+            include_profiles=False,
+        )
+        == 1
+    )
+    assert not recent.exists()

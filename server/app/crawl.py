@@ -3,6 +3,8 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import ipaddress
+import shutil
+import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -26,6 +28,42 @@ MAX_HTML_CHARS = 500_000
 MAX_LINKS = 200
 BOT_NAME = "winapp-updater-bot"
 BOT_USER_AGENT = f"{BOT_NAME}/0.1 (+https://example.invalid/bot)"
+PLAYWRIGHT_TEMP_PREFIXES = (
+    "playwright-artifacts-",
+    "playwright_chromiumdev_profile-",
+)
+
+
+def cleanup_playwright_temp(
+    root: Path | None = None,
+    *,
+    min_age_seconds: float = 0.0,
+    include_profiles: bool = True,
+    now: float | None = None,
+) -> int:
+    """Remove stale Playwright temp directories from a worker's temp dir."""
+    base = Path(root) if root is not None else Path(tempfile.gettempdir())
+    prefixes = PLAYWRIGHT_TEMP_PREFIXES if include_profiles else (PLAYWRIGHT_TEMP_PREFIXES[0],)
+    cutoff = (time.time() if now is None else now) - min_age_seconds
+    try:
+        entries = list(base.iterdir())
+    except OSError:
+        return 0
+    removed = 0
+    for entry in entries:
+        if not entry.name.startswith(prefixes):
+            continue
+        try:
+            if entry.lstat().st_mtime > cutoff:
+                continue
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink(missing_ok=True)
+        except OSError:
+            continue
+        removed += 1
+    return removed
 
 
 class RobotsDisallowed(PermissionError):
@@ -159,6 +197,7 @@ class PlaywrightCrawler:
             locale="zh-CN",
             user_agent=BOT_USER_AGENT,
             extra_http_headers={"Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"},
+            accept_downloads=False,
         )
         return self._context
 

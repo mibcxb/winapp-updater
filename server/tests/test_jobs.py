@@ -7,7 +7,15 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.db import init_db
-from app.jobs import MAX_ATTEMPTS, backoff_seconds, claim, complete, enqueue, fail
+from app.jobs import (
+    MAX_ATTEMPTS,
+    backoff_seconds,
+    claim,
+    complete,
+    enqueue,
+    fail,
+    recover_stale_jobs,
+)
 from app.models import JobRow
 
 
@@ -153,6 +161,47 @@ def test_fail_marks_download_start_errors_as_failed_immediately():
         job = s.get(JobRow, job_id)
         assert job.attempts == MAX_ATTEMPTS
         assert job.status == "failed"
+
+
+def test_recover_stale_running_jobs_requeues_orphaned_lock():
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    init_db(engine)
+    with Session(engine) as s:
+        job_id = enqueue(s, "extract_release", "gimp/gimp")
+        assert claim(s, "dead-worker") is not None
+        job = s.get(JobRow, job_id)
+        job.locked_at = datetime.now(UTC) - timedelta(hours=3)
+        s.commit()
+
+        now = datetime.now(UTC)
+        assert recover_stale_jobs(s, now=now) == 1
+        s.expire_all()
+        recovered = s.get(JobRow, job_id)
+        assert recovered.status == "queued"
+        assert recovered.locked_by is None
+        assert recovered.locked_at is None
+        assert recovered.attempts == 1
+        assert recovered.error == "worker lock expired"
+        claimed = claim(s, "new-worker")
+        assert claimed is not None
+        assert claimed.id == job_id
+
+
+def test_recover_stale_running_jobs_skips_fresh_lock():
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    init_db(engine)
+    with Session(engine) as s:
+        job_id = enqueue(s, "extract_release", "vendor/app")
+        assert claim(s, "live-worker") is not None
+        job = s.get(JobRow, job_id)
+        job.locked_at = datetime.now(UTC) - timedelta(minutes=5)
+        s.commit()
+
+        assert recover_stale_jobs(s, now=datetime.now(UTC)) == 0
+        s.expire_all()
+        still_running = s.get(JobRow, job_id)
+        assert still_running.status == "running"
+        assert still_running.locked_by == "live-worker"
 
 
 def test_enqueue_rejects_duplicate_active_job(monkeypatch):
