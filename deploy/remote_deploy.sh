@@ -19,6 +19,7 @@ fi
 "${COMPOSE[@]}" config --quiet
 "${COMPOSE[@]}" up -d --build
 docker image prune -f
+docker builder prune -f
 "${COMPOSE[@]}" ps
 
 if command -v curl >/dev/null 2>&1; then

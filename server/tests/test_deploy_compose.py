@@ -116,3 +116,4 @@ def test_compose_is_valid_and_wires_init_and_runtime_services():
 def test_remote_deploy_prunes_dangling_images():
     script = (ROOT / "deploy" / "remote_deploy.sh").read_text(encoding="utf-8")
     assert "docker image prune -f" in script
+    assert "docker builder prune -f" in script
