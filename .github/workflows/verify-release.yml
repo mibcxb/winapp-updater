@@ -27,7 +27,9 @@ jobs:
       - name: Verify release, checksums and download site consistency
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          SITE_BASE: ${{ inputs.site_base }}
         run: |
           python scripts/verify_release_consistency.py \
-            --tag "${{ inputs.tag }}" \
-            --site-base "${{ inputs.site_base }}"
+            --tag "$RELEASE_TAG" \
+            --site-base "$SITE_BASE"
