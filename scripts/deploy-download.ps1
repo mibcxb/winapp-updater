@@ -121,22 +121,16 @@ function Invoke-SignatureVerification {
     if (-not (Test-Path -LiteralPath $verifyScript)) {
         throw "Missing signature verification script: $verifyScript"
     }
-    $verifyArgs = @(
-        "-Path", $SetupPath, $PortablePath,
-        "-Thumbprint", $PinnedPublisherThumbprint
-    )
+    $verifyParams = @{
+        Path = @($SetupPath, $PortablePath)
+        Thumbprint = $PinnedPublisherThumbprint
+    }
     if ($AllowSelfSigned) {
-        $verifyArgs += "-AllowSelfSigned"
-    }
-    $shell = Get-Command powershell -ErrorAction SilentlyContinue
-    if (-not $shell) {
-        $shell = Get-Command pwsh -ErrorAction SilentlyContinue
-    }
-    if (-not $shell) {
-        throw "PowerShell executable not found; cannot verify signatures."
+        $verifyParams.AllowSelfSigned = $true
     }
     Write-Host "Verifying artifact signatures with pinned publisher thumbprint $PinnedPublisherThumbprint ..."
-    & $shell.Source -NoProfile -ExecutionPolicy Bypass -File $verifyScript @verifyArgs
+    $global:LASTEXITCODE = 0
+    & $verifyScript @verifyParams
     if ($LASTEXITCODE -ne 0) {
         throw "Signature verification failed (exit code $LASTEXITCODE). Refusing to upload."
     }
