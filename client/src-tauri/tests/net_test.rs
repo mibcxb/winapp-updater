@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use client_lib::net::{build_client, validate_api_url, validate_proxy_url};
+use client_lib::net::{build_client, validate_api_url, validate_catalog_url, validate_proxy_url};
 
 #[test]
 fn validates_proxy_urls() {
@@ -23,6 +23,29 @@ fn validates_api_urls() {
     assert!(validate_api_url("http://api.example.com").is_err());
     assert!(validate_api_url("ftp://api.example.com").is_err());
     assert!(validate_api_url("not a url").is_err());
+}
+
+#[test]
+fn validates_catalog_urls() {
+    assert!(validate_catalog_url("https://apps.mibcxb.org/current/index.json").is_ok());
+    assert!(validate_catalog_url("https://cdn.example.com/catalog/index.json").is_ok());
+    assert!(validate_catalog_url("http://localhost:8080/current/index.json").is_ok());
+    assert!(validate_catalog_url("http://127.0.0.1:18081/index.json").is_ok());
+    assert!(validate_catalog_url("http://[::1]:18081/index.json").is_ok());
+
+    assert!(validate_catalog_url("").is_err());
+    assert!(validate_catalog_url("   ").is_err());
+    assert!(validate_catalog_url("http://apps.mibcxb.org/current/index.json").is_err());
+    assert!(validate_catalog_url("http://127.0.0.1.evil.example/index.json").is_err());
+    assert!(validate_catalog_url("http://localhost.evil.example/index.json").is_err());
+    assert!(validate_catalog_url("ftp://apps.mibcxb.org/current/index.json").is_err());
+    assert!(validate_catalog_url("not a url").is_err());
+    assert!(validate_catalog_url("https://apps.mibcxb.org/current").is_err());
+    assert!(validate_catalog_url("https://apps.mibcxb.org/").is_err());
+    assert!(validate_catalog_url("https://user:pass@apps.mibcxb.org/current/index.json").is_err());
+    assert!(validate_catalog_url("https://apps.mibcxb.org/current/index.json?x=1").is_err());
+    assert!(validate_catalog_url("https://apps.mibcxb.org/current/index.json#frag").is_err());
+    assert!(validate_catalog_url("https://apps.mibcxb.org/current/index.json extra").is_err());
 }
 
 #[test]

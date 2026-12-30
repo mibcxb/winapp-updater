@@ -1,10 +1,11 @@
 pub mod verify;
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -19,6 +20,102 @@ const BUILTIN_KEYRING: &str = include_str!("../../keys.prod.json");
 const CURRENT_POINTER: &str = "current";
 const GENERATIONS_DIR: &str = "generations";
 const KEEP_GENERATIONS: usize = 2;
+const ANCHOR_SCHEMA_VERSION: u32 = 1;
+const ANCHOR_FILE_NAME: &str = "catalog_anchor.json";
+
+#[derive(Debug, Serialize, Deserialize)]
+struct AnchorStore {
+    schema_version: u32,
+    catalogs: BTreeMap<String, String>,
+}
+
+/// Persistent rollback anchor path, kept outside the disposable catalog cache
+/// directory so clearing the cache or switching catalog URLs cannot erase it.
+pub fn anchor_file(data_dir: &Path) -> PathBuf {
+    data_dir.join(ANCHOR_FILE_NAME)
+}
+
+fn valid_anchor_timestamp(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | ':' | '.' | '+'))
+}
+
+fn load_anchor_store(path: &Path) -> Result<Option<AnchorStore>, CatalogError> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => {
+            let store: AnchorStore = serde_json::from_str(&text)
+                .map_err(|err| CatalogError::Anchor(format!("invalid anchor store: {err}")))?;
+            if store.schema_version != ANCHOR_SCHEMA_VERSION {
+                return Err(CatalogError::Anchor(format!(
+                    "unsupported anchor store schema: {}",
+                    store.schema_version
+                )));
+            }
+            for (identity, stamp) in &store.catalogs {
+                if identity.is_empty() || !valid_anchor_timestamp(stamp) {
+                    return Err(CatalogError::Anchor(
+                        "invalid anchor store entry".to_string(),
+                    ));
+                }
+            }
+            Ok(Some(store))
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(CatalogError::Anchor(format!(
+            "cannot read anchor store: {err}"
+        ))),
+    }
+}
+
+fn record_anchor(path: &Path, identity: &str, generated_at: &str) -> Result<(), CatalogError> {
+    if !valid_anchor_timestamp(generated_at) {
+        return Err(CatalogError::Anchor(
+            "invalid generated_at timestamp".to_string(),
+        ));
+    }
+    let mut store = match load_anchor_store(path)? {
+        Some(store) => store,
+        None => AnchorStore {
+            schema_version: ANCHOR_SCHEMA_VERSION,
+            catalogs: BTreeMap::new(),
+        },
+    };
+    let should_update = match store.catalogs.get(identity) {
+        Some(existing) => generated_at >= existing.as_str(),
+        None => true,
+    };
+    if !should_update {
+        return Ok(());
+    }
+    store
+        .catalogs
+        .insert(identity.to_string(), generated_at.to_string());
+    let parent = path
+        .parent()
+        .ok_or_else(|| CatalogError::Anchor("anchor path has no parent".into()))?;
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| CatalogError::Anchor("anchor path has invalid file name".into()))?;
+    crate::state::save_json(parent, name, &store)?;
+    Ok(())
+}
+
+fn catalog_identity(catalog_url: &str) -> Result<String, CatalogError> {
+    let mut url = url::Url::parse(catalog_url).map_err(|err| CatalogError::Url(err.to_string()))?;
+    url.set_query(None);
+    url.set_fragment(None);
+    let base_path = url.path().trim_end_matches("/index.json").to_string();
+    url.set_path(if base_path.is_empty() {
+        "/"
+    } else {
+        &base_path
+    });
+    Ok(url.as_str().trim_end_matches('/').to_string())
+}
 
 fn valid_shard_name(name: &str) -> bool {
     if name.is_empty() || name.len() > 128 {
@@ -231,16 +328,34 @@ pub async fn fetch_catalog(
     base_url: &str,
     keyring: &[KeyEntry],
     cache_dir: &Path,
+    anchor_path: &Path,
     proxy_url: &str,
 ) -> Result<Catalog, CatalogError> {
+    let base = base_url.trim_end_matches('/');
+    let catalog_url = format!("{base}/index.json");
+    crate::net::validate_catalog_url(&catalog_url).map_err(CatalogError::Url)?;
+    let identity = catalog_identity(&catalog_url)?;
+    let anchor_store = load_anchor_store(anchor_path)?;
+    let anchor_timestamp = anchor_store
+        .as_ref()
+        .and_then(|store| store.catalogs.get(&identity))
+        .cloned();
+
     let client = crate::net::build_client(proxy_url, Duration::from_secs(15))
         .map_err(CatalogError::Network)?;
-    let base = base_url.trim_end_matches('/');
     let bytes = get_bytes(&client, &format!("{base}/index.json")).await?;
     let index_value: Value = serde_json::from_slice(&bytes)?;
     parse_signed(&index_value, keyring)?;
     let index = parse_index(&index_value)?;
 
+    if let Some(anchor) = anchor_timestamp.as_deref() {
+        if index.generated_at.as_str() < anchor {
+            return Err(CatalogError::Rollback(
+                anchor.to_string(),
+                index.generated_at.clone(),
+            ));
+        }
+    }
     if let Ok(cached) = load_cached(cache_dir, keyring) {
         if cached.index.generated_at > index.generated_at {
             return Err(CatalogError::Rollback(
@@ -261,6 +376,10 @@ pub async fn fetch_catalog(
         entries.extend(shard.apps);
         shard_values.push((name.clone(), bytes.to_vec()));
     }
+
+    // Advance the persistent rollback anchor only after the signed index and
+    // every signed shard have been accepted.
+    record_anchor(anchor_path, &identity, &index.generated_at)?;
 
     let generations_dir = cache_dir.join(GENERATIONS_DIR);
     std::fs::create_dir_all(&generations_dir)?;

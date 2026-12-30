@@ -55,6 +55,15 @@ fn ensure_install_supported(portable: bool) -> Result<(), AppError> {
     Ok(())
 }
 
+fn catalog_base_url(value: &str) -> Result<String, AppError> {
+    crate::net::validate_catalog_url(value).map_err(|err| AppError::new("E_CATALOG_URL", err))?;
+    let trimmed = value.trim().trim_end_matches('/');
+    let base = trimmed
+        .strip_suffix("/index.json")
+        .ok_or_else(|| AppError::new("E_CATALOG_URL", "目录地址必须指向 index.json"))?;
+    Ok(base.to_string())
+}
+
 fn download_dir(data_dir: &Path, key: &str, version: &str) -> PathBuf {
     data_dir
         .join("downloads")
@@ -440,6 +449,8 @@ pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<(
     }
     crate::net::validate_api_url(settings.api_url.trim())
         .map_err(|e| AppError::new("E_API_URL", e))?;
+    crate::net::validate_catalog_url(&settings.catalog_url)
+        .map_err(|e| AppError::new("E_CATALOG_URL", e))?;
     let previous = state.settings.lock().unwrap().clone();
     let catalog_url_changed = previous.catalog_url != settings.catalog_url;
     persist_settings(&state.data_dir, &settings)
@@ -505,26 +516,43 @@ pub async fn check_updates(
 ) -> Result<UpdateReport, AppError> {
     let settings = state.settings.lock().unwrap().clone();
     let mut catalog_error = None;
-    let catalog_configured = !settings.catalog_url.trim().is_empty();
-    if !catalog_configured {
+    let catalog_base = if settings.catalog_url.trim().is_empty() {
         catalog_error = Some("请先在设置中填写目录地址".into());
-    }
+        None
+    } else {
+        match catalog_base_url(&settings.catalog_url) {
+            Ok(base) => Some(base),
+            Err(err) => {
+                catalog_error = Some(err.message);
+                None
+            }
+        }
+    };
     let cache_dir = state.data_dir.join("catalog");
     let cache_is_fresh = catalog::cache_timestamp(&cache_dir)
         .and_then(|time| time.elapsed().ok())
         .map(|age| age < Duration::from_secs(24 * 3600))
         .unwrap_or(false);
     let keyring = catalog::keyring();
-    let cached = catalog::load_cached(&cache_dir, &keyring).ok();
+    let cached = if catalog_base.is_some() {
+        catalog::load_cached(&cache_dir, &keyring).ok()
+    } else {
+        None
+    };
     let should_fetch =
-        catalog_configured && (force_catalog_refresh || !cache_is_fresh || cached.is_none());
+        catalog_base.is_some() && (force_catalog_refresh || !cache_is_fresh || cached.is_none());
+    let anchor_path = catalog::anchor_file(&state.data_dir);
     let refreshed = if should_fetch {
-        let base = settings
-            .catalog_url
-            .rsplit_once('/')
-            .map(|(base, _)| base.to_string())
-            .ok_or_else(|| AppError::new("E_CATALOG_NETWORK", "invalid catalog url"))?;
-        match catalog::fetch_catalog(&base, &keyring, &cache_dir, &settings.proxy_url).await {
+        let base = catalog_base.clone().unwrap();
+        match catalog::fetch_catalog(
+            &base,
+            &keyring,
+            &cache_dir,
+            &anchor_path,
+            &settings.proxy_url,
+        )
+        .await
+        {
             Ok(catalog) => {
                 let _ = app.emit("catalog://updated", &catalog.index.generated_at);
                 Some(catalog)
@@ -533,13 +561,19 @@ pub async fn check_updates(
                 let message = err.to_string();
                 let _ = app.emit("log://warning", &message);
                 catalog_error = Some(message);
-                cached
-                    .clone()
-                    .or_else(|| state.catalog.lock().unwrap().clone())
+                cached.clone().or_else(|| {
+                    if catalog_base.is_some() {
+                        state.catalog.lock().unwrap().clone()
+                    } else {
+                        None
+                    }
+                })
             }
         }
-    } else {
+    } else if catalog_base.is_some() {
         cached.or_else(|| state.catalog.lock().unwrap().clone())
+    } else {
+        None
     };
 
     let Some(catalog) = refreshed else {
@@ -575,6 +609,7 @@ pub async fn load_catalog(state: State<'_, AppState>) -> Result<Vec<CatalogEntry
             "请先在设置中填写目录地址",
         ));
     }
+    let base = catalog_base_url(url)?;
     let cache_dir = state.data_dir.join("catalog");
     let keyring = catalog::keyring();
     let cached = catalog::load_cached(&cache_dir, &keyring).ok();
@@ -582,14 +617,19 @@ pub async fn load_catalog(state: State<'_, AppState>) -> Result<Vec<CatalogEntry
         .and_then(|time| time.elapsed().ok())
         .map(|age| age < Duration::from_secs(24 * 3600))
         .unwrap_or(false);
+    let anchor_path = catalog::anchor_file(&state.data_dir);
     let catalog = if cache_is_fresh {
         cached.ok_or_else(|| AppError::new("E_CATALOG_CACHE", "目录缓存不可用"))?
     } else {
-        let base = url
-            .rsplit_once('/')
-            .map(|(base, _)| base.to_string())
-            .ok_or_else(|| AppError::new("E_CATALOG_NETWORK", "invalid catalog url"))?;
-        match catalog::fetch_catalog(&base, &keyring, &cache_dir, &settings.proxy_url).await {
+        match catalog::fetch_catalog(
+            &base,
+            &keyring,
+            &cache_dir,
+            &anchor_path,
+            &settings.proxy_url,
+        )
+        .await
+        {
             Ok(catalog) => catalog,
             Err(err) => {
                 cached.ok_or_else(|| AppError::new("E_CATALOG_NETWORK", err.to_string()))?
@@ -1206,6 +1246,22 @@ mod tests {
         let expected = hex::encode(Sha256::digest(payload)).to_uppercase();
         let e = entry(Some(payload.len() as u64), Some(expected));
         assert!(verify_downloaded_file(&path, &e).is_ok());
+    }
+
+    #[test]
+    fn catalog_base_requires_https_index_url() {
+        assert_eq!(
+            catalog_base_url("https://apps.mibcxb.org/current/index.json").unwrap(),
+            "https://apps.mibcxb.org/current"
+        );
+        assert_eq!(
+            catalog_base_url("http://127.0.0.1:8080/index.json").unwrap(),
+            "http://127.0.0.1:8080"
+        );
+        assert!(catalog_base_url("").is_err());
+        assert!(catalog_base_url("http://apps.mibcxb.org/current/index.json").is_err());
+        assert!(catalog_base_url("https://apps.mibcxb.org/current").is_err());
+        assert!(catalog_base_url("not a url").is_err());
     }
 }
 

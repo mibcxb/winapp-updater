@@ -33,6 +33,10 @@ pub enum CatalogError {
     Schema(String),
     #[error("catalog rolled back: {0} < {1}")]
     Rollback(String, String),
+    #[error("invalid catalog URL: {0}")]
+    Url(String),
+    #[error("catalog trust store error: {0}")]
+    Anchor(String),
     #[error("cache missing")]
     CacheMiss,
     #[error("json error: {0}")]

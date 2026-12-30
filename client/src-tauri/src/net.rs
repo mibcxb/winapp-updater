@@ -48,6 +48,55 @@ pub fn validate_api_url(value: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn is_loopback_host(url: &Url) -> bool {
+    match url.host() {
+        Some(url::Host::Domain(domain)) => domain.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    }
+}
+
+/// Validates a catalog index URL. Production catalogs must use HTTPS; plain
+/// HTTP is only accepted for exact loopback hosts used by local development
+/// and tests. Userinfo, queries, fragments and non-index.json paths are
+/// rejected so the URL cannot be confused with another endpoint.
+pub fn validate_catalog_url(value: &str) -> Result<(), String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err("目录地址不能为空".into());
+    }
+    if trimmed
+        .chars()
+        .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
+        return Err("目录地址不能包含空白或控制字符".into());
+    }
+    let url = Url::parse(trimmed).map_err(|_| "目录地址不是合法 URL".to_string())?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("目录地址不能包含用户名或密码".into());
+    }
+    if url.host_str().is_none() {
+        return Err("目录地址缺少主机".into());
+    }
+    match url.scheme() {
+        "https" => {}
+        "http" => {
+            if !is_loopback_host(&url) {
+                return Err("目录地址必须使用 HTTPS".into());
+            }
+        }
+        _ => return Err("目录地址只支持 HTTPS".into()),
+    }
+    if url.query().is_some() || url.fragment().is_some() {
+        return Err("目录地址不能包含查询或片段".into());
+    }
+    if !url.path().ends_with("/index.json") {
+        return Err("目录地址必须指向 index.json".into());
+    }
+    Ok(())
+}
+
 pub fn client_builder(proxy_url: &str) -> Result<ClientBuilder, String> {
     let mut builder = Client::builder();
     let trimmed = proxy_url.trim();

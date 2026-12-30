@@ -82,9 +82,16 @@ async fn end_to_end_fixture_to_verified_download() {
     let base = serve(files);
 
     let cache = tempfile::tempdir().unwrap();
-    let catalog = fetch_catalog(&base, &test_keyring(), cache.path(), "")
-        .await
-        .unwrap();
+    let anchors = tempfile::tempdir().unwrap();
+    let catalog = fetch_catalog(
+        &base,
+        &test_keyring(),
+        cache.path(),
+        &anchors.path().join("anchor.json"),
+        "",
+    )
+    .await
+    .unwrap();
     let cached = load_cached(cache.path(), &test_keyring()).unwrap();
     assert_eq!(cached.entries.len(), catalog.entries.len());
 
