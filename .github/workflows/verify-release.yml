@@ -1,0 +1,33 @@
+name: verify-release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to verify (for example v1.0.0)"
+        required: true
+        default: "v1.0.0"
+      site_base:
+        description: "Download site base URL"
+        required: false
+        default: "https://apps.mibcxb.org"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Verify release, checksums and download site consistency
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python scripts/verify_release_consistency.py \
+            --tag "${{ inputs.tag }}" \
+            --site-base "${{ inputs.site_base }}"

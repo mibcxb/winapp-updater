@@ -99,7 +99,7 @@ jobs:
           $files = @(
             "client/src-tauri/target/release/bundle/nsis/winapp-updater_${version}_x64-setup.exe",
             "client/src-tauri/target/release/bundle/portable/winapp-updater_${version}_x64-portable.zip",
-            "client/src-tauri/target/release/client.exe"
+            "THIRD-PARTY-NOTICES.txt"
           )
           $out = "client/src-tauri/target/release/bundle/SHA256SUMS.txt"
           $lines = foreach ($file in $files) {
