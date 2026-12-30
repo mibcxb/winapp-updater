@@ -148,6 +148,68 @@ def test_missing_and_extra_files_fail() -> None:
     assert "SHA256SUMS unexpected entry ghost.exe" in failed
 
 
+def test_tag_version_must_match_asset_filenames() -> None:
+    fixture = make_fixture()
+    fixture["release"]["tag_name"] = "v1.0.1"
+    failed = failed_names(run_checks(fixture))
+    assert "release installer filename version" in failed
+    assert "release portable filename version" in failed
+
+    fixture = make_fixture()
+    checks = MODULE.verify_release_consistency(
+        fixture["release"],
+        fixture["assets"],
+        fixture["site_release"],
+        fixture["page"],
+        expected_tag="v1.0.1",
+    )
+    failed = failed_names(checks)
+    assert "release tag matches requested tag" in failed
+    assert "release installer filename version" in failed
+    assert "release portable filename version" in failed
+
+    fixture = make_fixture()
+    checks = MODULE.verify_release_consistency(
+        fixture["release"],
+        fixture["assets"],
+        fixture["site_release"],
+        fixture["page"],
+        expected_tag="v1.0.0",
+    )
+    assert failed_names(checks) == []
+
+
+def test_required_assets_cannot_be_omitted_even_if_manifest_is_consistent() -> None:
+    fixture = make_fixture()
+    fixture["release"]["assets"] = [
+        item for item in fixture["release"]["assets"] if item["name"] != NOTICE_NAME
+    ]
+    del fixture["assets"][NOTICE_NAME]
+    notice_sha = _sha(NOTICE_BYTES)
+    fixture["assets"]["SHA256SUMS.txt"] = fixture["assets"]["SHA256SUMS.txt"].replace(
+        f"{notice_sha}  {NOTICE_NAME}\n".encode(), b""
+    )
+    failed = failed_names(run_checks(fixture))
+    assert f"required release asset {NOTICE_NAME}" in failed
+
+    fixture = make_fixture()
+    fixture["release"]["assets"] = [
+        item for item in fixture["release"]["assets"] if item["name"] != "SHA256SUMS.txt"
+    ]
+    del fixture["assets"]["SHA256SUMS.txt"]
+    failed = failed_names(run_checks(fixture))
+    assert "required release asset SHA256SUMS.txt" in failed
+    assert "SHA256SUMS release asset" in failed
+
+    fixture = make_fixture()
+    fixture["release"]["assets"] = [
+        item for item in fixture["release"]["assets"] if item["name"] != SETUP_NAME
+    ]
+    del fixture["assets"][SETUP_NAME]
+    failed = failed_names(run_checks(fixture))
+    assert "release installer asset" in failed
+
+
 def test_missing_site_metadata_and_malformed_page_fail() -> None:
     fixture = make_fixture()
     checks = MODULE.verify_release_consistency(

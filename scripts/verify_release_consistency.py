@@ -27,6 +27,11 @@ SIZE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(B|KB|MB|GB)\b")
 FACTS_SIZE_RE = re.compile(r"(?:文件大小|File size)\s*(\d+(?:\.\d+)?\s*(?:B|KB|MB|GB))")
 SIZE_UNITS = {"B": 1, "KB": 1024, "MB": 1024**2, "GB": 1024**3}
 USER_AGENT = "winapp-release-consistency/1.0"
+REQUIRED_ASSETS = ("THIRD-PARTY-NOTICES.txt", "SHA256SUMS.txt")
+
+
+def version_from_tag(tag: str) -> str:
+    return tag.removeprefix("v")
 
 
 @dataclass(frozen=True)
@@ -210,11 +215,48 @@ def verify_release_consistency(
     site_release: dict[str, Any] | None,
     site_page_html: str | None,
     *,
+    expected_tag: str | None = None,
     site_release_error: str | None = None,
     site_page_error: str | None = None,
 ) -> list[Check]:
     results: list[Check] = []
     metadata = _asset_metadata(release, results)
+
+    raw_tag = release.get("tag_name")
+    release_tag = raw_tag.strip() if isinstance(raw_tag, str) and raw_tag.strip() else None
+    effective_tag: str | None = None
+    if expected_tag is not None:
+        requested_tag = expected_tag.strip()
+        if release_tag is not None:
+            _check(
+                results,
+                "release tag matches requested tag",
+                release_tag == requested_tag,
+                f"release={release_tag}, requested={requested_tag}",
+            )
+        _check(
+            results,
+            "release tag",
+            bool(requested_tag),
+            requested_tag or "empty requested tag",
+        )
+        effective_tag = requested_tag or None
+    else:
+        _check(
+            results,
+            "release tag",
+            release_tag is not None,
+            release_tag or "missing tag_name",
+        )
+        effective_tag = release_tag
+    expected_version = version_from_tag(effective_tag) if effective_tag else None
+    if effective_tag is not None:
+        _check(
+            results,
+            "release tag version",
+            bool(expected_version),
+            f"tag={effective_tag}, version={expected_version}",
+        )
 
     setup_names = [name for name in metadata if SETUP_RE.fullmatch(name)]
     portable_names = [name for name in metadata if PORTABLE_RE.fullmatch(name)]
@@ -230,8 +272,33 @@ def verify_release_consistency(
         len(portable_names) == 1,
         ", ".join(portable_names) if portable_names else "missing unique *-portable.zip asset",
     )
+    for required in REQUIRED_ASSETS:
+        _check(
+            results,
+            f"required release asset {required}",
+            required in metadata,
+            "present" if required in metadata else "missing required release asset",
+        )
     setup_name = setup_names[0] if len(setup_names) == 1 else None
     portable_name = portable_names[0] if len(portable_names) == 1 else None
+    if setup_name:
+        setup_version = SETUP_RE.fullmatch(setup_name).group("version")  # type: ignore[union-attr]
+        if expected_version is not None:
+            _check(
+                results,
+                "release installer filename version",
+                setup_version == expected_version,
+                f"filename={setup_version}, tag={expected_version}",
+            )
+    if portable_name:
+        portable_version = PORTABLE_RE.fullmatch(portable_name).group("version")  # type: ignore[union-attr]
+        if expected_version is not None:
+            _check(
+                results,
+                "release portable filename version",
+                portable_version == expected_version,
+                f"filename={portable_version}, tag={expected_version}",
+            )
     if setup_name and portable_name:
         setup_version = SETUP_RE.fullmatch(setup_name).group("version")  # type: ignore[union-attr]
         portable_version = PORTABLE_RE.fullmatch(portable_name).group("version")  # type: ignore[union-attr]
@@ -563,12 +630,14 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:  # noqa: BLE001 - record and continue with other checks
         site_page_error = str(exc)
 
+    expected_tag = args.tag if args.tag and args.tag != "latest" else None
     results.extend(
         verify_release_consistency(
             release,
             assets,
             site_release,
             site_page_html,
+            expected_tag=expected_tag,
             site_release_error=site_release_error,
             site_page_error=site_page_error,
         )
