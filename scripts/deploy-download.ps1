@@ -2,6 +2,7 @@ param(
     [string]$HostName = "mibcxb",
     [string]$RemoteDir = "/opt/winapp-updater/build/public/download",
     [string]$RemoteSiteRoot = "",
+    [string]$RemoteTempDir = "",
     [string]$IdentityFile = "",
     [string]$SetupPath = "",
     [string]$PortablePath = "",
@@ -135,12 +136,13 @@ function Find-SiteRepo {
     $candidates = @()
     if ($SiteRepo) {
         $candidates += $SiteRepo
+    } else {
+        $candidates += @(
+            (Join-Path $Root "..\apps.mibcxb.org"),
+            (Join-Path $Root "..\..\apps.mibcxb.org"),
+            (Join-Path $Root "..\..\..\apps.mibcxb.org")
+        )
     }
-    $candidates += @(
-        (Join-Path $Root "..\apps.mibcxb.org"),
-        (Join-Path $Root "..\..\apps.mibcxb.org"),
-        (Join-Path $Root "..\..\..\apps.mibcxb.org")
-    )
     foreach ($candidate in $candidates) {
         if (-not $candidate) { continue }
         $full = [IO.Path]::GetFullPath($candidate)
@@ -207,8 +209,7 @@ function Update-SiteRelease {
     }
     $repo = Find-SiteRepo
     if (-not $repo) {
-        Write-Warning "apps.mibcxb.org repo not found; release.json and WinappUpdater/index.html were not updated."
-        return $null
+        throw "apps.mibcxb.org repo not found. Pass -SiteRepo <path> to update release.json and the download page, or pass -SkipSiteUpdate explicitly to upload artifacts only."
     }
     if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
         throw "node was not found; cannot render WinappUpdater/index.html."
@@ -314,6 +315,9 @@ if ($DryRun) {
     $drySiteRepo = $null
     if (-not $SkipSiteUpdate) {
         $drySiteRepo = Find-SiteRepo
+        if (-not $drySiteRepo) {
+            throw "apps.mibcxb.org repo not found. Pass -SiteRepo <path>, or pass -SkipSiteUpdate explicitly to dry-run artifact upload without site metadata sync."
+        }
     }
     Write-Host "Dry run; signatures verified, no files uploaded and no site files changed."
     Write-Host "Target: ${HostName}:${RemoteDir}/"
@@ -346,7 +350,7 @@ if ($DryRun) {
         Write-Host "  $drySiteRepo\WinappUpdater\index.html -> ${RemoteSiteRoot}/WinappUpdater/index.html"
         Write-Host "  $drySiteRepo\download\index.html -> ${RemoteDir}/index.html"
     } elseif (-not $SkipSiteUpdate) {
-        Write-Warning "apps.mibcxb.org repo not found; site metadata will not be updated during a real run."
+        throw "apps.mibcxb.org repo not found. Pass -SiteRepo <path>, or pass -SkipSiteUpdate explicitly."
     }
     return
 }
@@ -465,8 +469,21 @@ try {
     }
 
     $deployId = [guid]::NewGuid().ToString("N")
-    $remoteStage = "$($RemoteDir.TrimEnd('/'))/.deploy-stage-$deployId"
-    $remoteBackup = "$($RemoteDir.TrimEnd('/'))/.deploy-backup-$deployId"
+    $remoteTempBase = $RemoteTempDir
+    if (-not $remoteTempBase) {
+        $trimmedSiteRoot = $RemoteSiteRoot.TrimEnd('/')
+        $siteSlash = $trimmedSiteRoot.LastIndexOf('/')
+        if ($siteSlash -le 0) {
+            throw "Cannot derive a remote temp directory outside the webroot from RemoteSiteRoot '$RemoteSiteRoot'. Pass -RemoteTempDir explicitly."
+        }
+        $remoteTempBase = $trimmedSiteRoot.Substring(0, $siteSlash)
+    }
+    $remoteTempBase = $remoteTempBase.TrimEnd('/')
+    if (-not $remoteTempBase) {
+        throw "RemoteTempDir must not be empty."
+    }
+    $remoteStage = "$remoteTempBase/.winapp-deploy-stage-$deployId"
+    $remoteBackup = "$remoteTempBase/.winapp-deploy-backup-$deployId"
 
     try {
         Invoke-RemoteScript "mkdir -p $(ConvertTo-BashSingleQuoted $remoteStage)"
