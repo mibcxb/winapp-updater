@@ -65,6 +65,24 @@ fn rejects_signer_subject_substring_and_malformed_matches() {
 }
 
 #[test]
+fn bare_signer_expectation_only_matches_organization_field() {
+    let ou_impersonation = parse_signature_output("Valid|CN=Evil, O=Evil, OU=mibcxb");
+    assert!(!signed_by_expected(
+        &ou_impersonation,
+        &["mibcxb".to_string()]
+    ));
+
+    let organization = parse_signature_output("Valid|CN=Evil, O=mibcxb, OU=Evil");
+    assert!(signed_by_expected(&organization, &["mibcxb".to_string()]));
+    assert!(signed_by_expected(&organization, &["O=mibcxb".to_string()]));
+    assert!(!signed_by_expected(
+        &organization,
+        &["CN=mibcxb".to_string()]
+    ));
+    assert!(signed_by_expected(&organization, &["CN=Evil".to_string()]));
+}
+
+#[test]
 fn builds_interactive_installer_commands() {
     let (program, args) = installer_command(Path::new(r"C:\Temp\setup.exe"), "exe");
     assert_eq!(program, "powershell");

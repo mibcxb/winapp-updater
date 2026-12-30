@@ -258,22 +258,23 @@ fn expected_matches(raw: &str, attrs: &[SubjectAttribute]) -> bool {
         return false;
     }
 
-    // Catalog `signer_subjects` entries are typically bare attribute values
-    // (for example an organization name). Match a complete field value only.
-    if attrs.iter().any(|attr| attr.value == expected) {
-        return true;
+    // Catalog `signer_subjects` entries are typically bare organization
+    // names. Only the organizationName (`O`) attribute may satisfy a bare
+    // expectation, so values in CN/OU/L/etc. cannot impersonate a publisher.
+    if !expected.contains('=') {
+        return attrs
+            .iter()
+            .any(|attr| attr.attr_type.eq_ignore_ascii_case("O") && attr.value == expected);
     }
 
-    // Also accept an explicit single-field expectation such as `O=mibcxb`.
-    // Attribute types are case-insensitive in X.500; values stay exact.
-    if expected.contains('=') {
-        if let Some(parsed) = parse_subject(expected) {
-            if let [wanted] = parsed.as_slice() {
-                return attrs.iter().any(|attr| {
-                    attr.attr_type.eq_ignore_ascii_case(&wanted.attr_type)
-                        && attr.value == wanted.value
-                });
-            }
+    // Explicit single-field expectations such as `O=mibcxb` or `CN=...`
+    // match only the named attribute. Types are case-insensitive in X.500;
+    // values stay exact.
+    if let Some(parsed) = parse_subject(expected) {
+        if let [wanted] = parsed.as_slice() {
+            return attrs.iter().any(|attr| {
+                attr.attr_type.eq_ignore_ascii_case(&wanted.attr_type) && attr.value == wanted.value
+            });
         }
     }
 
@@ -281,7 +282,9 @@ fn expected_matches(raw: &str, attrs: &[SubjectAttribute]) -> bool {
 }
 
 /// Requires a valid signature whose subject contains one of the catalog's
-/// expected signer fields. Matching is exact per parsed subject field:
+/// expected signer fields. Bare expectations match only the `O`
+/// (organizationName) attribute; explicit `TYPE=value` expectations match
+/// the named attribute. Matching is exact per parsed subject field:
 /// substring matches and malformed subjects/expectations are rejected.
 /// An empty expectation list means "any valid signer" (the catalog did not
 /// pin a subject).
@@ -360,11 +363,40 @@ mod tests {
     fn matches_explicit_attribute_type_and_value() {
         let info = valid_signer("CN=mibcxb.org, O=mibcxb, OU=Code Signing");
         assert!(signed_by_expected(&info, &expected(&["mibcxb"])));
-        assert!(signed_by_expected(&info, &expected(&["mibcxb.org"])));
+        assert!(signed_by_expected(&info, &expected(&["CN=mibcxb.org"])));
         assert!(signed_by_expected(&info, &expected(&["O=mibcxb"])));
         assert!(signed_by_expected(&info, &expected(&["o=mibcxb"])));
+        assert!(!signed_by_expected(&info, &expected(&["mibcxb.org"])));
         assert!(!signed_by_expected(&info, &expected(&["O=mibcxb.org"])));
         assert!(!signed_by_expected(&info, &expected(&["CN=mibcxb"])));
+    }
+
+    #[test]
+    fn bare_expectation_only_matches_organization_name() {
+        let ou_only = valid_signer("CN=Evil, O=Evil, OU=mibcxb");
+        assert!(!signed_by_expected(&ou_only, &expected(&["mibcxb"])));
+        assert!(signed_by_expected(&ou_only, &expected(&["OU=mibcxb"])));
+        assert!(!signed_by_expected(&ou_only, &expected(&["CN=mibcxb"])));
+
+        let cn_only = valid_signer("CN=mibcxb, O=Evil, OU=Evil");
+        assert!(!signed_by_expected(&cn_only, &expected(&["mibcxb"])));
+
+        let organization = valid_signer("CN=Evil, O=mibcxb, OU=Evil");
+        assert!(signed_by_expected(&organization, &expected(&["mibcxb"])));
+        assert!(signed_by_expected(&organization, &expected(&["O=mibcxb"])));
+        assert!(signed_by_expected(&organization, &expected(&["o=mibcxb"])));
+        assert!(signed_by_expected(&organization, &expected(&["CN=Evil"])));
+        assert!(!signed_by_expected(
+            &organization,
+            &expected(&["CN=mibcxb"])
+        ));
+
+        let lowercase_type = valid_signer("CN=Evil, o=mibcxb, OU=Evil");
+        assert!(signed_by_expected(&lowercase_type, &expected(&["mibcxb"])));
+        assert!(signed_by_expected(
+            &lowercase_type,
+            &expected(&["O=mibcxb"])
+        ));
     }
 
     #[test]
@@ -408,8 +440,20 @@ mod tests {
         assert!(signed_by_expected(&escaped, &expected(&["Foo, Inc."])));
         assert!(!signed_by_expected(&escaped, &expected(&["Foo"])));
 
-        let quoted = valid_signer(r#"CN="Foo, Inc.", O=Bar"#);
+        let quoted = valid_signer(r#"CN=Bar, O="Foo, Inc.""#);
         assert!(signed_by_expected(&quoted, &expected(&["Foo, Inc."])));
+        assert!(signed_by_expected(&quoted, &expected(&["CN=Bar"])));
+
+        let quoted_cn = valid_signer(r#"CN="Foo, Inc.", O=Bar"#);
+        assert!(signed_by_expected(
+            &quoted_cn,
+            &expected(&[r#"CN="Foo, Inc.""#])
+        ));
+        assert!(signed_by_expected(
+            &quoted_cn,
+            &expected(&[r#"CN=Foo\, Inc."#])
+        ));
+        assert!(!signed_by_expected(&quoted_cn, &expected(&["Foo, Inc."])));
 
         let hex = valid_signer(r#"O=Demo\20Inc."#);
         assert!(signed_by_expected(&hex, &expected(&["Demo Inc."])));
