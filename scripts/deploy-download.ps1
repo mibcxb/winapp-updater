@@ -398,7 +398,8 @@ function Invoke-Remote {
 
 function Invoke-RemoteScript {
     param([string]$Script)
-    $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Script))
+    $normalized = $Script.Replace("`r`n", "`n").Replace("`r", "`n")
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($normalized))
     Invoke-Remote @($HostName, "echo $encoded | base64 -d | bash -s")
 }
 
