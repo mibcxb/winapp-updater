@@ -10,6 +10,8 @@ permissions:
 jobs:
   client:
     runs-on: windows-latest
+    env:
+      PINNED_PUBLISHER_THUMBPRINT: 3731ECF94DFD8EEC367B484BC4F75E38855830B9
     defaults:
       run:
         working-directory: client
@@ -44,6 +46,10 @@ jobs:
           if (-not $env:WINDOWS_CERT_PFX_BASE64) {
             throw "WINDOWS_CERT_PFX_BASE64 is not configured. Refusing to publish an unsigned release."
           }
+          $expectedThumbprint = ($env:PINNED_PUBLISHER_THUMBPRINT -replace "\s", "").ToUpperInvariant()
+          if (-not $expectedThumbprint) {
+            throw "PINNED_PUBLISHER_THUMBPRINT is not configured."
+          }
           $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
           try {
@@ -55,17 +61,20 @@ jobs:
           if (-not $cert.HasPrivateKey) {
             throw "Imported certificate has no private key."
           }
-          "WINDOWS_CERT_THUMBPRINT=$($cert.Thumbprint)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $actualThumbprint = ($cert.Thumbprint -replace "\s", "").ToUpperInvariant()
+          if ($actualThumbprint -ne $expectedThumbprint) {
+            throw "Imported certificate thumbprint $actualThumbprint does not match pinned publisher thumbprint $expectedThumbprint. Refusing to publish."
+          }
       - name: Build signed installer and portable package
         shell: pwsh
         working-directory: .
         env:
           WINAPP_CATALOG_URL: ${{ vars.CATALOG_URL }}
-        run: ./scripts/build-signed.ps1 -Thumbprint $env:WINDOWS_CERT_THUMBPRINT -AllowSelfSigned
+        run: ./scripts/build-signed.ps1 -Thumbprint $env:PINNED_PUBLISHER_THUMBPRINT -AllowSelfSigned
       - name: Verify signatures and timestamps
         shell: pwsh
         working-directory: .
-        run: ./scripts/verify-signatures.ps1 -Thumbprint $env:WINDOWS_CERT_THUMBPRINT -AllowSelfSigned
+        run: ./scripts/verify-signatures.ps1 -Thumbprint $env:PINNED_PUBLISHER_THUMBPRINT -AllowSelfSigned
       - name: Generate SHA256SUMS
         shell: pwsh
         working-directory: .

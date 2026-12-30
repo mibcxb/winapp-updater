@@ -50,6 +50,21 @@ fn matches_expected_signer_subject() {
 }
 
 #[test]
+fn rejects_signer_subject_substring_and_malformed_matches() {
+    let forged = parse_signature_output("Valid|CN=mibcxb-fake, O=Evil Corp");
+    assert!(!signed_by_expected(&forged, &["mibcxb".to_string()]));
+    assert!(!signed_by_expected(&forged, &["O=mibcxb".to_string()]));
+
+    let official = parse_signature_output("Valid|CN=mibcxb.org, O=mibcxb, OU=Code Signing");
+    assert!(signed_by_expected(&official, &["mibcxb".to_string()]));
+    assert!(signed_by_expected(&official, &["O=mibcxb".to_string()]));
+    assert!(!signed_by_expected(&official, &["MIBCXB".to_string()]));
+
+    let malformed = parse_signature_output("Valid|mibcxb");
+    assert!(!signed_by_expected(&malformed, &["mibcxb".to_string()]));
+}
+
+#[test]
 fn builds_interactive_installer_commands() {
     let (program, args) = installer_command(Path::new(r"C:\Temp\setup.exe"), "exe");
     assert_eq!(program, "powershell");
