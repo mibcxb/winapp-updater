@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Verify GitHub Release assets, SHA256SUMS.txt and download-site metadata.
 
 The check is read-only. It can run against the live GitHub Release and
