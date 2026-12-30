@@ -2,7 +2,7 @@
 
 **Language:** [中文](../验收记录.md) · [English](acceptance-record.md)
 
-> Status: Local automated acceptance and P0/P1/P2 security-hardening verification completed. The clean-VM manual UI acceptance in `acceptance-checklist.md`, real GitHub Actions runs, and real SSH upload remain pending. Manual rows below stay "Pending" and are not replaced by automated tests.
+> Status: Local automated acceptance, P0/P1/P2 security-hardening verification, the 2026-12-30 signed 1.0.0 rebuild, artifact upload, Release v1.0.0 asset update and online cross-check are completed. The clean-VM manual UI acceptance in `acceptance-checklist.md` and a real GitHub Actions `release.yml` release run remain pending. Manual rows below stay "Pending" and are not replaced by automated tests.
 
 | Item | Content |
 |---|---|
@@ -61,34 +61,42 @@
 | CI pinned publisher thumbprint `3731ECF94DFD8EEC367B484BC4F75E38855830B9` | `.github/workflows/release.yml` | YAML parse and static logic check; real workflow pending | Code ready |
 | Least-privilege workflows, `persist-credentials: false`, SHA-pinned actions, `workflow_dispatch` master-only, pre-release e2e/Postgres/Playwright/worker-smoke gates | `.github/workflows/*.yml` | YAML parse and uses regex; real CI run pending | Code ready |
 | Post-release Release/SHA256SUMS/download-page consistency verification (including tag version, required assets and missing release tag_name when expected tag is supplied) | `scripts/verify_release_consistency.py`, `.github/workflows/verify-release.yml` | `tests/test_release_consistency.py` 8 passed; local CLI fixture success/failure; workflow inputs passed via env | Passed (local) |
-| Deploy script mandatory signature verification, SHA256SUMS generation/upload, release.json/download-page sync, transactional backup/rollback, staging outside webroot (custom `-RemoteTempDir` inside webroot rejected), missing site repo fails by default | `scripts/deploy-download.ps1` | PowerShell syntax, `-DryRun`, temp-site `-UpdateSiteOnly`, missing-site exit 1, webroot/`..` temp dirs exit 1 | Passed (offline; real upload pending) |
+| Deploy script mandatory signature verification (both setup and portable.zip actually verified via in-process array call), SHA256SUMS generation/upload, release.json/download-page sync, transactional backup/rollback, staging outside webroot (custom `-RemoteTempDir` inside webroot rejected), missing site repo fails by default | `scripts/deploy-download.ps1` | PowerShell syntax, `-DryRun`, positive two-artifact verification, unsigned-portable temp-copy negative case exit 1, temp-site `-UpdateSiteOnly`, missing-site exit 1, webroot/`..` temp dirs exit 1; real 2026-12-30 `-SkipSiteUpdate` upload succeeded | Passed |
 | `catalog_url` HTTPS enforcement (loopback HTTP exception only), reject userinfo/query/fragment/non-index.json | `client/src-tauri/src/net.rs`, `commands.rs`, `catalog/mod.rs` | `net_test.rs`, `commands.rs` unit tests, `fetch_catalog` rejection test | Passed |
 | Persistent per-URL rollback anchor outside cache, updated after verification, fail-closed on corruption, in-process synchronization, single `/index.json` suffix strip | `client/src-tauri/src/catalog/mod.rs` | `catalog_test.rs` (first run, equal/newer, old rejected after cache clear, URL isolation, corrupt anchor fail-closed) and unit tests (concurrent updates/downgrade rejection/identity suffix) | Passed |
 | New `SECURITY.md` security policy | `SECURITY.md` | Document review | Completed |
 
+### Release close-out and online verification (2026-12-30 follow-up)
+
+- Signed 1.0.0 rebuild on Windows (publisher certificate thumbprint `3731ECF94DFD8EEC367B484BC4F75E38855830B9`): setup `3076520` / `d3d7ab82…a502`, portable.zip `3913659` / `3c5b99e8…8e68`, THIRD-PARTY-NOTICES.txt `224551` / `a11dc73d…c289`; `verify-signatures.ps1` passed for both artifacts and the EXE inside the ZIP (`-AllowSelfSigned` only relaxes the untrusted self-signed root).
+- Upload and site sync: `scripts/deploy-download.ps1 -SkipSiteUpdate -AllowSelfSigned` uploaded only artifacts/licenses/notices/SHA256SUMS.txt (SHA256SUMS 295B / `f2869931…3cc`); after apps.mibcxb.org site sync, online `release.json` (382B) and `WinappUpdater/` page (24772B) were updated.
+- Public online cross-check passed: downloaded setup/portable/notices bytes and SHA-256 match, `sha256sum -c SHA256SUMS.txt` OK for all three entries; `release.json` fields (version/setupName/portableName/size/portableSize/buildDate/hashes) match; page wording is accurate self-signed `mibcxb.org` + SmartScreen/unknown-publisher warning with no old misleading unsigned wording; downloaded EXE and ZIP inner EXE signatures/timestamps/DigiCert chain verified (Status=UnknownError only due to untrusted self-signed root).
+- GitHub Release v1.0.0 (id 487555945) assets were updated on 2026-12-30 to the new build: `SHA256SUMS.txt` 295B / `f2869931…3cc`, `THIRD-PARTY-NOTICES.txt` 224551B / `a11dc73d…c289`, portable 3913659B / `3c5b99e8…8e68`, setup 3076520B / `d3d7ab82…a502`, with no old assets remaining; Release body remains the existing Full Changelog (no stale hash notes). `verify_release_consistency.py --tag v1.0.0`: RESULT PASS (37/37); `verify-release.yml` workflow_dispatch (run 52680225570) succeeded.
+- Backup directory `/opt/winapp-updater/build/.winapp-backup-before-1.0.0-rebuild-20261230T041807Z` was removed after confirming online hashes matched expectations; download directory and site file hashes were unchanged after cleanup.
+
 ### Not executed / pending
 
-- Real GitHub Actions `release.yml` run (PFX import, pinned thumbprint assertion, client e2e, Postgres/Playwright integration, image build/push, Release creation) was not triggered; no push and no tag changes this round.
-- Real `verify-release.yml` run was not triggered; a read-only local run against the existing published `v1.0.0` returned FAIL (18/25), detecting existing drift (Release vs site hash/size mismatch, site `/download/release.json` 404, Release `SHA256SUMS.txt` containing unpublished `client.exe` and missing `THIRD-PARTY-NOTICES.txt`). No online data or published Release was modified.
-- CI Postgres migration/integration and Playwright crawler integration were not run locally (only `-m "not integration"` unit tests; 3 integration tests deselected); verify in an environment with Postgres/Playwright or CI.
-- Real SSH/scp upload and site sync were not executed (only syntax, dry run and temp-site verification as required).
-- Manual UI acceptance on a clean Win10 1809+ / Win11 x64 VM was not executed (all manual checklist rows remain pending).
-- New signed build/timestamp verification and post-release online consistency verification were not executed; existing local 1.0.0 self-signed artifacts passed signature verification during the deploy dry run with `-AllowSelfSigned`.
+- Real GitHub Actions `release.yml` run (PFX import, pinned thumbprint assertion, client e2e, Postgres/Playwright integration, image build/push, Release creation) was still not triggered; this round used a local signed build plus manual update of the existing Release v1.0.0 assets, without moving/creating tags or creating a new Release.
+- `verify-release.yml` was manually triggered on 2026-12-30 and succeeded (see above); the earlier local FAIL under old assets was resolved by the Release asset update.
+- CI Postgres migration/integration and Playwright crawler integration passed in regular GitHub Actions CI; locally only default `pytest -m "not integration"` ran (625 passed / 3 deselected), and local Postgres/Playwright services were not started separately.
+- Real SSH/scp upload was executed (artifacts/licenses/notices/SHA256SUMS.txt only, no site files touched); site pages and release.json were deployed by the apps.mibcxb.org team and passed public online cross-check.
+- Manual UI acceptance on a clean Win10 1809+ / Win11 x64 VM is still pending (all manual checklist rows remain pending).
+- New build signature/timestamp verification, online cross-check and Release consistency verification are completed; a full new `release.yml` release run remains pending the next owner approval.
 
 ## Defects
 
 | ID | Description | Severity | Status |
 |---|---|---|---|
-| P2-KNOWN-01 | Existing published `v1.0.0` assets differ from download page hashes/sizes; site `download/release.json` 404; Release `SHA256SUMS.txt` differs from current manifest rules | Medium | Pending ops/release handling; reconcile on next release approved by owner |
-| P2-KNOWN-02 | `apps.mibcxb.org` `WinappUpdater/index.template.html` hardcodes 1.0.0 download filenames and is outside this repo; deploy script now rejects mismatches after rendering | Low | Follow up in apps.mibcxb.org; this repo unchanged |
-| P2-KNOWN-03 | `apps.mibcxb.org` `WinappUpdater` template/page repeatedly says the current 1.0.0 build is not signed with a code-signing certificate / Unsigned build / not signed, while this repo's release flow and local 1.0.0 artifacts are signed with a self-signed code-signing certificate; self-signed must be described accurately, neither as unsigned nor as trusted/verified publisher | Medium | apps.mibcxb.org project manager to update wording; read-only check only, site repo unchanged |
+| P2-KNOWN-01 | Existing published `v1.0.0` assets differed from download page hashes/sizes; site `download/release.json` 404; Release `SHA256SUMS.txt` differed from current manifest rules | Medium | Resolved (2026-12-30 Release v1.0.0 assets updated to the new build, site synced, verify PASS 37/37) |
+| P2-KNOWN-02 | `apps.mibcxb.org` `WinappUpdater/index.template.html` hardcodes 1.0.0 download filenames and is outside this repo; deploy script rejects mismatches after rendering | Low | Still follow up in apps.mibcxb.org (works for current 1.0.0); this repo unchanged |
+| P2-KNOWN-03 | `apps.mibcxb.org` `WinappUpdater` template/page described the 1.0.0 build as unsigned/not signed with a code-signing certificate, while this repo's release flow and 1.0.0 artifacts are signed with a self-signed certificate | Medium | Resolved (2026-12-30 online page now accurately describes self-signed mibcxb.org / unknown publisher / SmartScreen; public check found no old misleading wording) |
 
 ## Release status and tag decision
 
-- The existing `v1.0.0` tag remains at `61df524` (published artifacts). No tag is moved, created, or deleted this round.
-- 1.1.0 hardening commits remain on `feat/1.1.0-hardening` (P0: `23092e4`, `ed2e866`; P1: `4c436ba`, `2390e65`, `b44b4d5`, `05b2ce1`; P2: `89b131d`, `d2f0e5e`, `d27adf0`, `5ac92e2`, `32ec259`, `02039c3`; plus a low-risk follow-up commit after `02039c3`: SECURITY.md wording alignment, verify-release required release tag_name check, deploy `-RemoteTempDir` webroot check; see git log / delivery report for its hash); versions stay 1.0.0; not pushed and no 1.1.0 tag/Release created.
-- Recommendation: decide the next tag/Release only after owner approval; resolve `P2-KNOWN-01/02` and actually run `release.yml` plus `verify-release.yml` verification before release.
+- The existing `v1.0.0` tag remains at `61df524` (unmoved); no tag is moved/created/deleted and no new Release is created (existing Release id 487555945 / v1.0.0 assets updated on 2026-12-30 to the signed 1.0.0 rebuild and consistent with the site).
+- 1.1.0 hardening commits were fast-forward merged into `master` and pushed (the `feat/1.1.0-hardening` branch is merged; P0/P1/P2 commits include `23092e4`, `ed2e866`, `4c436ba`, `2390e65`, `b44b4d5`, `05b2ce1`, `89b131d`, `d2f0e5e`, `d27adf0`, `5ac92e2`, `32ec259`, `02039c3`, close-out/fix commits include `c1b5fa6`, `a0f7ddd`, `dc77ba6`, `b70a7ca` and subsequent docs-state commit); version stays 1.0.0.
+- Current `master` and `origin/master` contain these commits; the feature branch is no longer an unmerged branch. Recommendation: decide the next tag/Release only after owner approval, run a full `release.yml` release and complete manual VM acceptance; consider making the `WinappUpdater` template filenames driven by release.json in apps.mibcxb.org (current 1.0.0 works).
 
 ## Conclusion
 
-Local automated acceptance and security-hardening verification passed; manual UI acceptance, real CI release/integration, real SSH upload and online verification remain pending. Overall conclusion: **Conditional pass** (local automation passed; manual and release verification pending).
+Local automated acceptance, security-hardening verification, the 2026-12-30 signed rebuild, artifact upload, Release v1.0.0 asset update, public online cross-check and verify-release workflow all passed; manual VM UI acceptance and a real full `release.yml` new release run remain pending. Overall conclusion: **Conditional pass** (code, build, Release assets and online site state verified consistent; manual/new-release flow pending).

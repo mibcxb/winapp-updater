@@ -6,7 +6,7 @@
 
 | 版本 | 支持状态 |
 |---|---|
-| 1.0.0 | 支持（当前发布版本；1.1.0 合规与发布可信加固提交位于 `feat/1.1.0-hardening` 分支，版本号仍保持 1.0.0） |
+| 1.0.0 | 支持（当前发布版本；1.1.0 合规与发布可信加固提交已合并入 `master` 并推送，版本号仍保持 1.0.0；GitHub Release v1.0.0 资产已于 2026-12-30 更新为 1.0.0 重编构建，tag v1.0.0 仍为 `61df524` 未移动，未新建 tag/Release） |
 | 更早版本 | 不支持，请升级到 1.0.0 |
 
 ## 报告漏洞
@@ -40,14 +40,14 @@ Winapp Updater 的信任边界从“目录签名”到“下载校验”再到�
 - **首次运行 TOFU**：防回滚锚在首次成功拉取并验签后建立基线；首次运行前或升级到带锚版本前没有历史锚可比较。锚文件位于当前用户应用数据目录，若被本机高权限或同用户恶意进程删除，会回到首次运行语义（存在但损坏的锚会 fail-closed）。按目录 URL 隔离意味着新 URL 的首次运行同样是 TOFU，但不会削弱已访问过的旧 URL 的锚。
 - **本地回环例外**：HTTP 回环地址仅用于本地开发/测试；release 构建的 `build.rs` 要求 `WINAPP_CATALOG_URL` 以 `https://` 开头，运行时 `save_settings`、`load_catalog`、`check_updates` 与 `fetch_catalog` 还会通过 `validate_catalog_url` 再次强制 HTTPS（仅精确回环主机例外），并要求路径以 `/index.json` 结尾、禁止 userinfo/query/fragment。
 - **服务端边界**：API 根地址默认 `http://localhost:8000` 仅用于本机开发；生产必须通过 HTTPS 反向代理/CDN 暴露服务端，不要直接暴露 API 8000 端口；管理台依赖管理员口令哈希、会话密钥与 CSRF 保护，生产需正确配置 `deploy/.env`。
-- **已发布版本与 tag**：`v1.0.0` 既有 tag/Release 保持不动；本轮加固提交位于 `feat/1.1.0-hardening` 分支，版本号仍为 1.0.0，未打新 tag/未 push。下一次发布前需处理已发现的线上下载页/Release 元数据不一致，并补齐真实 CI 与人工验收。
+- **已发布版本与 tag**：`v1.0.0` tag 保持 `61df524` 未移动，未新建 tag/Release；加固提交已 fast-forward 合并入 `master` 并推送（`feat/1.1.0-hardening` 分支已合并），版本号保持 1.0.0。GitHub Release v1.0.0（id 487555945）资产已于 2026-12-30 更新为签名重编的 1.0.0 新构建（setup/portable/notices/SHA256SUMS），并与 apps.mibcxb.org 线上 `release.json`、下载页交叉核对一致；`verify_release_consistency.py --tag v1.0.0` PASS 37/37，`verify-release.yml` 手动运行成功。真实 `release.yml` 新发布全流程与干净虚拟机人工验收仍待后续执行。
 - **站点模板**：`apps.mibcxb.org` 的 `WinappUpdater/index.template.html` 中下载文件名硬编码为 1.0.0，不在本仓库范围；部署脚本会校验渲染结果并在不一致时失败，后续需在站点仓库跟进。
 - **依赖与构建**：GitHub Actions 已固定到 commit SHA（`dtolnay/rust-toolchain` 因上游仅提供 `stable` 分支而固定到具体 commit，需要定期复核更新）；项目依赖版本仍使用语义化版本范围，尚未提供 SLSA/来源证明等供应链证明。
 
 ## English Summary
 
-- **Supported version:** 1.0.0 (hardening commits currently live on branch `feat/1.1.0-hardening` while the version remains 1.0.0).
+- **Supported version:** 1.0.0 (hardening commits have been merged into `master` and pushed while the version remains 1.0.0; GitHub Release v1.0.0 assets were updated on 2026-12-30 to the signed 1.0.0 rebuild, with tag v1.0.0 still at `61df524` and no new tag/Release created).
 - **Reporting:** Please use GitHub private vulnerability reporting / GitHub Security Advisory in `https://github.com/mibcxb/winapp-updater` (Security → Report a vulnerability). Do not open public issues containing unfixed vulnerability details, exploits, or secrets. No maintainer email address is published; do not send secrets in reports.
 - **Security model:** Ed25519-signed catalog index/shards verified with built-in public keyrings (release builds require the production `keys.prod.json` and reject test keys at compile time); HTTPS-only `catalog_url` enforced by build-time `https://` check and runtime validation (loopback HTTP exception for local development only); persistent per-catalog-URL rollback anchor outside the disposable cache, fail-closed on corruption; downloads restricted to HTTPS + allowlisted hosts with SHA-256/size and Authenticode verification using exact X.500 subject-field matching (bare expectations match only `O`); signed Windows releases with pinned publisher thumbprint `3731ECF94DFD8EEC367B484BC4F75E38855830B9`, least-privilege CI with SHA-pinned actions, and release/deploy consistency checks.
 - **Secrets:** Never commit private keys, PFX/PEM files, passwords, `.env` files, tokens, API keys, or production keyrings. Use repository Secrets for CI and keep production signing keys offline/controlled.
-- **Known boundaries:** Self-signed publisher certificates still trigger unknown-publisher/SmartScreen warnings unless the user trusts the certificate; `-AllowSelfSigned` only relaxes certificate-chain trust in build/verification scripts. Rollback protection uses trust-on-first-use for a new catalog URL or before the first anchored fetch, and a deleted local anchor file resets that user's baseline. Existing tags/Releases (including `v1.0.0` at `61df524`) remain untouched; no new tag or push is made by this hardening branch.
+- **Known boundaries:** Self-signed publisher certificates still trigger unknown-publisher/SmartScreen warnings unless the user trusts the certificate; `-AllowSelfSigned` only relaxes certificate-chain trust in build/verification scripts. Rollback protection uses trust-on-first-use for a new catalog URL or before the first anchored fetch, and a deleted local anchor file resets that user's baseline. Tag `v1.0.0` remains at `61df524` (unmoved) and no new tag/Release was created; Release v1.0.0 assets were updated to the signed 1.0.0 rebuild on 2026-12-30 and are verified consistent with the download site. A full new `release.yml` release run and clean-VM manual UI acceptance remain pending.
