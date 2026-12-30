@@ -22,6 +22,7 @@ const GENERATIONS_DIR: &str = "generations";
 const KEEP_GENERATIONS: usize = 2;
 const ANCHOR_SCHEMA_VERSION: u32 = 1;
 const ANCHOR_FILE_NAME: &str = "catalog_anchor.json";
+static ANCHOR_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[derive(Debug, Serialize, Deserialize)]
 struct AnchorStore {
@@ -76,6 +77,9 @@ fn record_anchor(path: &Path, identity: &str, generated_at: &str) -> Result<(), 
             "invalid generated_at timestamp".to_string(),
         ));
     }
+    let _guard = ANCHOR_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut store = match load_anchor_store(path)? {
         Some(store) => store,
         None => AnchorStore {
@@ -83,12 +87,13 @@ fn record_anchor(path: &Path, identity: &str, generated_at: &str) -> Result<(), 
             catalogs: BTreeMap::new(),
         },
     };
-    let should_update = match store.catalogs.get(identity) {
-        Some(existing) => generated_at >= existing.as_str(),
-        None => true,
-    };
-    if !should_update {
-        return Ok(());
+    if let Some(existing) = store.catalogs.get(identity).cloned() {
+        if generated_at < existing.as_str() {
+            return Err(CatalogError::Rollback(existing, generated_at.to_string()));
+        }
+        if generated_at == existing {
+            return Ok(());
+        }
     }
     store
         .catalogs
@@ -108,7 +113,11 @@ fn catalog_identity(catalog_url: &str) -> Result<String, CatalogError> {
     let mut url = url::Url::parse(catalog_url).map_err(|err| CatalogError::Url(err.to_string()))?;
     url.set_query(None);
     url.set_fragment(None);
-    let base_path = url.path().trim_end_matches("/index.json").to_string();
+    let base_path = url
+        .path()
+        .strip_suffix("/index.json")
+        .unwrap_or(url.path())
+        .to_string();
     url.set_path(if base_path.is_empty() {
         "/"
     } else {
@@ -510,5 +519,56 @@ mod tests {
             Err(CatalogError::Schema(_))
         ));
         assert!(parse_index(&build(serde_json::json!(["shard-aa.json"]))).is_ok());
+    }
+
+    #[test]
+    fn catalog_identity_strips_only_one_index_suffix() {
+        assert_eq!(
+            catalog_identity("https://example.com/current/index.json").unwrap(),
+            "https://example.com/current"
+        );
+        assert_eq!(
+            catalog_identity("https://example.com/index.json").unwrap(),
+            "https://example.com"
+        );
+        assert_eq!(
+            catalog_identity("https://example.com/index.json/index.json").unwrap(),
+            "https://example.com/index.json"
+        );
+        assert_ne!(
+            catalog_identity("https://example.com/index.json").unwrap(),
+            catalog_identity("https://example.com/index.json/index.json").unwrap()
+        );
+    }
+
+    #[test]
+    fn record_anchor_serializes_updates_and_rejects_downgrade() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("catalog_anchor.json");
+        let handles: Vec<_> = (0..8)
+            .map(|index| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    let identity = format!("https://example.com/catalog-{index}");
+                    record_anchor(&path, &identity, "2026-12-01T00:00:00Z").unwrap();
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle.join().unwrap();
+        }
+        let store = load_anchor_store(&path).unwrap().unwrap();
+        assert_eq!(store.catalogs.len(), 8);
+
+        let identity = "https://example.com/catalog-0";
+        assert!(matches!(
+            record_anchor(&path, identity, "2026-11-01T00:00:00Z"),
+            Err(CatalogError::Rollback(_, _))
+        ));
+        let stored = load_anchor_store(&path).unwrap().unwrap();
+        assert_eq!(
+            stored.catalogs.get(identity).map(String::as_str),
+            Some("2026-12-01T00:00:00Z")
+        );
     }
 }
