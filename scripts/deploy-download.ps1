@@ -85,6 +85,37 @@ function ConvertTo-BashSingleQuoted {
     return "'$escaped'"
 }
 
+function ConvertTo-NormalizedRemotePath {
+    param([string]$Path)
+    $trimmed = $Path.Trim()
+    if (-not $trimmed.StartsWith("/")) {
+        throw "Remote path must be an absolute POSIX path: $Path"
+    }
+    $segments = New-Object System.Collections.Generic.List[string]
+    foreach ($segment in $trimmed.Split("/")) {
+        if ($segment -eq "" -or $segment -eq ".") { continue }
+        if ($segment -eq "..") {
+            if ($segments.Count -gt 0) {
+                $segments.RemoveAt($segments.Count - 1)
+            }
+            continue
+        }
+        $segments.Add($segment)
+    }
+    return "/" + ($segments -join "/")
+}
+
+function Assert-RemoteTempDirOutsideWebroot {
+    param([string]$TempDir, [string]$SiteRoot)
+    if (-not $TempDir) { return }
+    $normalizedTemp = ConvertTo-NormalizedRemotePath $TempDir
+    $normalizedSite = ConvertTo-NormalizedRemotePath $SiteRoot
+    $sitePrefix = $normalizedSite.TrimEnd("/") + "/"
+    if ($normalizedTemp -eq $normalizedSite -or $normalizedTemp.StartsWith($sitePrefix, [StringComparison]::Ordinal)) {
+        throw "RemoteTempDir '$TempDir' must be outside the webroot '$SiteRoot'."
+    }
+}
+
 function Invoke-SignatureVerification {
     $verifyScript = Join-Path $PSScriptRoot "verify-signatures.ps1"
     if (-not (Test-Path -LiteralPath $verifyScript)) {
@@ -287,6 +318,8 @@ function Update-SiteRelease {
     }
 }
 
+Assert-RemoteTempDirOutsideWebroot -TempDir $RemoteTempDir -SiteRoot $RemoteSiteRoot
+
 if (-not $DryRun -and -not (Test-Path -LiteralPath $IdentityFile)) {
     throw "SSH identity file not found: $IdentityFile"
 }
@@ -482,6 +515,7 @@ try {
     if (-not $remoteTempBase) {
         throw "RemoteTempDir must not be empty."
     }
+    Assert-RemoteTempDirOutsideWebroot -TempDir $remoteTempBase -SiteRoot $RemoteSiteRoot
     $remoteStage = "$remoteTempBase/.winapp-deploy-stage-$deployId"
     $remoteBackup = "$remoteTempBase/.winapp-deploy-backup-$deployId"
 

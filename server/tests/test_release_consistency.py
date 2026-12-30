@@ -179,6 +179,48 @@ def test_tag_version_must_match_asset_filenames() -> None:
     assert failed_names(checks) == []
 
 
+def test_expected_tag_requires_release_tag_name(tmp_path: Path) -> None:
+    fixture = make_fixture()
+    del fixture["release"]["tag_name"]
+    checks = MODULE.verify_release_consistency(
+        fixture["release"],
+        fixture["assets"],
+        fixture["site_release"],
+        fixture["page"],
+        expected_tag="v1.0.0",
+    )
+    failed = failed_names(checks)
+    assert "release tag_name" in failed
+
+    assets_dir = tmp_path / "assets"
+    assets_dir.mkdir()
+    for name, data in fixture["assets"].items():
+        (assets_dir / name).write_bytes(data)
+    release_json = tmp_path / "release.json"
+    release_json.write_text(json.dumps(fixture["release"]), encoding="utf-8")
+    site_release = tmp_path / "release-site.json"
+    site_release.write_text(json.dumps(fixture["site_release"]), encoding="utf-8")
+    page = tmp_path / "page.html"
+    page.write_text(fixture["page"], encoding="utf-8")
+    assert (
+        MODULE.main(
+            [
+                "--release-json",
+                str(release_json),
+                "--asset-dir",
+                str(assets_dir),
+                "--site-release-json",
+                str(site_release),
+                "--site-page",
+                str(page),
+                "--tag",
+                "v1.0.0",
+            ]
+        )
+        == 1
+    )
+
+
 def test_required_assets_cannot_be_omitted_even_if_manifest_is_consistent() -> None:
     fixture = make_fixture()
     fixture["release"]["assets"] = [

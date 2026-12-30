@@ -227,6 +227,12 @@ def verify_release_consistency(
     effective_tag: str | None = None
     if expected_tag is not None:
         requested_tag = expected_tag.strip()
+        _check(
+            results,
+            "release tag_name",
+            release_tag is not None,
+            release_tag or "missing tag_name in release metadata",
+        )
         if release_tag is not None:
             _check(
                 results,
